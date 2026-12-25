@@ -23,6 +23,8 @@ agent**; none ship inside exported games.
 | pngjs | 7.0.0 | MIT | npm | PNG decode for screenshot diff | 09 |
 | sharp | 0.35.6 | Apache-2.0 | npm / lovell | Dev-time image resize/convert checks (shipped processing is Rust) | 11 |
 | free-tex-packer-core | 0.5.0 | MIT | npm / odrick | Reference atlas packer during dev; shipped packer is Rust (docs/06) | 11 |
+| @sveltejs/ts-content-mapper | 0.2.2 | MIT | npm / sveltejs | Required content mapper for svelte-check under TypeScript 7 (frontend typecheck) | 00+ |
+| @types/node | 26.6.12 | MIT | npm / DefinitelyTyped | Node type definitions for Vite/Vitest config + tests | 00+ |
 
 Downloaded agent skills (MIT, obra/superpowers @ 522986da, 2026-12-11,
 downloaded and reviewed 2026-12-25): `systematic-debugging`,
@@ -42,28 +44,48 @@ Source: github.com/KenneyNL/Starter-Kit-Match-3 @ 4ddb3d2a. See
 packs are CC0, free for commercial use, no attribution required — stage 51
 expands the library pack by pack with per-pack licence records.
 
-## Core stack pins (stage 00 re-checks latest, then pins exactly)
+## Core stack pins (pinned at stage 00, 2026-12-26)
 
-| Tool | Pin target | Licence | Role |
-|------|-----------|---------|------|
-| Rust (stable) | latest stable at stage 00, recorded in `rust-toolchain.toml` | MIT/Apache-2.0 | All heavy cores (docs/01) |
-| Tauri | 2.x (CLI @tauri-apps/cli 2.13.1 checked 2026-12-25) | MIT/Apache-2.0 | Desktop shell + export wrapper |
-| Svelte | 5.63.0 (checked 2026-12-25) | MIT | UI layer only |
-| TypeScript | 7.1.2 (checked 2026-12-25) | Apache-2.0 | UI + runtime shell |
-| Vite | 8.4.6 (checked 2026-12-25) | MIT | Frontend build |
-| wasm-pack / wasm-bindgen | 0.15.2 / matching | MIT/Apache-2.0 | Rust → WASM runtime core |
+Checked against npm/crates.io/GitHub releases on 2026-12-26, then pinned
+exactly in `package.json`, `package-lock.json`, `rust-toolchain.toml` and
+`Cargo.lock`.
+
+| Tool | Pin | Licence | Role |
+|------|-----|---------|------|
+| Rust (stable) | 1.101.0 (2026-12-24 release, `rust-toolchain.toml`; components rustfmt/clippy; target wasm32-unknown-unknown) | MIT/Apache-2.0 | All heavy cores (docs/01) |
+| Tauri | crate `tauri` 2.13.1 + `tauri-build` 2.8.1; CLI `@tauri-apps/cli` 2.13.1; `@tauri-apps/api` 2.13.0 | MIT/Apache-2.0 | Desktop shell + export wrapper |
+| Svelte | 5.63.0 | MIT | UI layer only |
+| Svelte Vite plugin | `@sveltejs/vite-plugin-svelte` 7.4.0 | MIT | Svelte compilation in Vite |
+| svelte-check | 4.8.2 | MIT | Frontend typecheck gate (with TS7 content mapper) |
+| `@tsconfig/svelte` | 5.0.9 | MIT | Svelte TS config base |
+| TypeScript | 7.1.2 | Apache-2.0 | UI + runtime shell |
+| Vite | 8.4.6 | MIT | Frontend build |
+| Node.js | 24 (CI `actions/setup-node` node-version 24) | MIT | Frontend build/test runtime |
+| Vitest | 5.1.2 (root devDependency; also in `tools/devtools`) | MIT | Frontend unit tests |
+| wasm-pack / wasm-bindgen | 0.15.2 / matching (added when WASM build lands) | MIT/Apache-2.0 | Rust → WASM runtime core |
 | CodeMirror 6 | latest 6.x at stage 19 | MIT | Direct-code editor, lazy-loaded |
-| Vazirmatn font | latest release at stage 02 | SIL OFL 1.1 | Persian UI + games |
-| Inter font | latest release at stage 02 | SIL OFL 1.1 | Latin UI |
+| Vazirmatn font | v33.003 | SIL OFL 1.1 | Persian UI + games |
+| Inter font | v4.1 | SIL OFL 1.1 | Latin UI |
 
-## Rust crates (add exact versions when first used, same commit)
+## Bundled fonts (stage 00)
 
-`serde`/`serde_json` (IR serialization), `thiserror` (typed errors),
-`image` (decode/encode), `rayon` (parallel asset work), `zip` (export
-packaging), `sha2` (asset hashing), `proptest` (property tests),
-`criterion` (benchmarks), `keyring` (OS keyring for AI key), `reqwest`
-(AI provider calls, rustls). All MIT/Apache-2.0 family; verify per crate in
-the stage that adds it and record version+licence in this table.
+| Font | Version | Licence | Source | Files |
+|------|---------|---------|--------|-------|
+| Vazirmatn variable | v33.003 (2026-12-25 check) | SIL OFL 1.1 | https://github.com/rastikerdar/vazirmatn/releases/tag/v33.003 | `public/fonts/Vazirmatn-Variable.woff2`, `public/fonts/OFL-Vazirmatn.txt` |
+| Inter variable | v4.1 (2026-12-25 check) | SIL OFL 1.1 | https://github.com/rsms/inter/releases/tag/v4.1 | `public/fonts/Inter-Variable.woff2`, `public/fonts/OFL-Inter.txt` |
+
+## Rust crates (pinned exact at first use, stage 00)
+
+| Crate | Version | Licence | Used for | Stage |
+|-------|---------|---------|----------|-------|
+| serde | 1.0.230 | MIT/Apache-2.0 | IR serialization (derive) | 00+ |
+| serde_json | 1.0.157 | MIT/Apache-2.0 | Versioned project JSON | 00+ |
+| thiserror | 2.0.24 | MIT/Apache-2.0 | Typed errors (no panics on user data) | 00+ |
+
+Tauri's transitive Rust dependencies are pinned in `Cargo.lock` (committed).
+
+Planned crates (add exact version + licence in the stage that first uses them):
+`image`, `rayon`, `zip`, `sha2`, `proptest`, `criterion`, `keyring`, `reqwest`.
 
 ## Evaluated and rejected (with reason, do not re-add silently)
 

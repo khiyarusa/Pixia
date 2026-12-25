@@ -34,6 +34,34 @@ for dirpath, dirs, files in os.walk(root):
             text = open(os.path.join(dirpath,fn),encoding="utf-8",errors="ignore").read()
             if re.search(r"(sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{20,})", text):
                 errors.append(f"possible secret in {fn}")
+
+# Licence-record checks (docs/06): every vendored asset pack and font needs a record + licence file.
+asset_src = os.path.join(root, "assets-cc0", "SOURCE.md")
+if not os.path.isfile(asset_src):
+    errors.append("missing assets-cc0/SOURCE.md")
+else:
+    text = open(asset_src, encoding="utf-8").read()
+    if "CC0" not in text or "Source" not in text:
+        errors.append("assets-cc0/SOURCE.md must record source and CC0 licence")
+fonts_dir = os.path.join(root, "public", "fonts")
+if os.path.isdir(fonts_dir):
+    files = os.listdir(fonts_dir)
+    licences = [f for f in files if "OFL" in f.upper() or "LICENSE" in f.upper()]
+    for f in files:
+        if f.endswith(".woff2") and not licences:
+            errors.append(f"font {f} has no licence file in public/fonts")
+    for f in files:
+        if f.endswith(".woff2"):
+            stem = f.split("-")[0]
+            if not any(stem.lower() in lic.lower() for lic in licences):
+                errors.append(f"font {f} has no matching licence file ({stem})")
+
+# Visual stage evidence: home screenshots exist once the app exists.
+if os.path.isfile(os.path.join(root, "package.json")):
+    shots = [f for f in os.listdir(os.path.join(root, "screenshots")) if f.endswith(".png")]
+    if len(shots) < 2:
+        errors.append(f"expected committed home screenshots, found {len(shots)} png")
+
 print(f"docs={len(docs)} stages={len(stages)} skills={len(skills)} md_lines={total}")
 if errors:
     print("FAIL:"); [print(" -",e) for e in errors]; sys.exit(1)

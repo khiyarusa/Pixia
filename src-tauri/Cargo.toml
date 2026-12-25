@@ -1,0 +1,16 @@
+[package]
+name = "pixia"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "pixia_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+pixia-ir.workspace = true

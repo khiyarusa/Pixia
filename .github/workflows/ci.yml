@@ -6,7 +6,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Docs, stages, skills, structure
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Docs, stages, skills, structure, licences
         run: python3 scripts/check_docs.py
 
   rust:
@@ -19,9 +22,16 @@ jobs:
           if [ -f Cargo.toml ]; then echo "run=true" >> "$GITHUB_OUTPUT";
           else echo "run=false" >> "$GITHUB_OUTPUT"; echo "No Cargo.toml yet - docs stage, skipping"; fi
       - if: steps.check.outputs.run == 'true'
-        uses: dtolnay/rust-toolchain@stable
+        name: Linux system deps for Tauri shell
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - if: steps.check.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: 1.101.0
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
       - if: steps.check.outputs.run == 'true'
         uses: Swatinem/rust-cache@v2
       - if: steps.check.outputs.run == 'true'
@@ -30,6 +40,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - if: steps.check.outputs.run == 'true'
         run: cargo test --workspace --all-targets
+      - if: steps.check.outputs.run == 'true'
+        name: Runtime wasm32 compile check
+        run: cargo check -p pixia-runtime-wasm --target wasm32-unknown-unknown
 
   frontend:
     runs-on: ubuntu-latest
@@ -53,3 +66,25 @@ jobs:
         run: npm test
       - if: steps.check.outputs.run == 'true'
         run: npm run build
+      - if: steps.check.outputs.run == 'true'
+        name: Bundle size budget (docs/10)
+        run: npm run budget
+      - if: steps.check.outputs.run == 'true'
+        name: Install pinned dev tools
+        run: cd tools/devtools && npm ci
+      - if: steps.check.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('tools/devtools/package-lock.json') }}
+      - if: steps.check.outputs.run == 'true'
+        name: Install Playwright Chromium headless shell
+        run: cd tools/devtools && npx playwright install --with-deps chromium-headless-shell
+      - if: steps.check.outputs.run == 'true'
+        name: Home screen screenshots + smoke checks (fa/en, 1280/1920)
+        run: npm run shots
+      - if: steps.check.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixia-screenshots
+          path: screenshots/*.png

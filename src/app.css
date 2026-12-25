@@ -1,0 +1,119 @@
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('/fonts/Vazirmatn-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Inter';
+  src: url('/fonts/Inter-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* Design tokens — docs/02-ui-ux-design-system.md (do not improvise per screen) */
+  --bg: #14161d;
+  --surface: #1d2029;
+  --surface-2: #262a36;
+  --border: #343947;
+  --text: #f2f3f7;
+  --muted: #a6abc0;
+  --accent: #ffb020;
+  --accent-ink: #1a1405;
+  --good: #3ecf6e;
+  --bad: #ff5d5d;
+  --info: #4da3ff;
+  --ai: #b78cff;
+
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --pill: 999px;
+  --shadow-panel: 0 8px 28px rgb(0 0 0 / 0.35);
+
+  --dur-panel: 180ms;
+  --dur-hover: 120ms;
+  --dur-place: 220ms;
+  --dur-tile: 90ms;
+  --dur-screen: 200ms;
+  --dur-toast-in: 160ms;
+  --dur-toast-out: 240ms;
+
+  --font-fa: 'Vazirmatn', 'Inter', system-ui, sans-serif;
+  --font-en: 'Inter', 'Vazirmatn', system-ui, sans-serif;
+
+  color-scheme: dark;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+  margin: 0;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  font-family: var(--font-fa);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--bg);
+}
+
+html[lang='en'] body {
+  font-family: var(--font-en);
+  line-height: 1.45;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--info);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: rgb(77 163 255 / 0.35);
+}
+
+[dir='rtl'] .mirror {
+  transform: scaleX(-1);
+}
+
+[dir='rtl'] .choice-card:hover .mirror {
+  transform: scaleX(-1) translateX(-3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

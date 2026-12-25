@@ -1,0 +1,10 @@
+[package]
+name = "pixia-export"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pixia-ir.workspace = true
+pixia-compiler.workspace = true
+thiserror.workspace = true

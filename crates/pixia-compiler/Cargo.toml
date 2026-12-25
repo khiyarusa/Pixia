@@ -1,0 +1,10 @@
+[package]
+name = "pixia-compiler"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pixia-ir.workspace = true
+pixia-physics.workspace = true
+thiserror.workspace = true
