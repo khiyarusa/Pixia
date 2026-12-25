@@ -10,28 +10,46 @@ jobs:
         run: python3 scripts/check_docs.py
 
   rust:
-    if: hashFiles('Cargo.toml') != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Check for Rust workspace (arrives stage 00)
+        id: check
+        run: |
+          if [ -f Cargo.toml ]; then echo "run=true" >> "$GITHUB_OUTPUT";
+          else echo "run=false" >> "$GITHUB_OUTPUT"; echo "No Cargo.toml yet - docs stage, skipping"; fi
+      - if: steps.check.outputs.run == 'true'
+        uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --all-targets
+      - if: steps.check.outputs.run == 'true'
+        uses: Swatinem/rust-cache@v2
+      - if: steps.check.outputs.run == 'true'
+        run: cargo fmt --all -- --check
+      - if: steps.check.outputs.run == 'true'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - if: steps.check.outputs.run == 'true'
+        run: cargo test --workspace --all-targets
 
   frontend:
-    if: hashFiles('package.json') != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Check for frontend package (arrives stage 00)
+        id: check
+        run: |
+          if [ -f package.json ]; then echo "run=true" >> "$GITHUB_OUTPUT";
+          else echo "run=false" >> "$GITHUB_OUTPUT"; echo "No package.json yet - docs stage, skipping"; fi
+      - if: steps.check.outputs.run == 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
-      - run: npm run check
-      - run: npm test
-      - run: npm run build
+      - if: steps.check.outputs.run == 'true'
+        run: npm ci
+      - if: steps.check.outputs.run == 'true'
+        run: npm run check
+      - if: steps.check.outputs.run == 'true'
+        run: npm test
+      - if: steps.check.outputs.run == 'true'
+        run: npm run build
