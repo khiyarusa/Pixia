@@ -3,6 +3,48 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 02 — Editor shell: canvas-first UI, fa/en RTL (2026-12-26)
+
+- Commit `9163a1a`; CI run `51860418142` green (docs, rust
+  fmt/clippy/tests/wasm32, frontend typecheck + 20 Vitest tests + build +
+  budget + Playwright golden diffs + editor smoke checks).
+- Editor shell reachable from home template/empty cards, return via brand
+  button. Exact chrome: 44px topbar (brand, project name, undo/redo, Play
+  primary with gentle pulse, Export, live fa/en), 56px rail (Scene/Assets/
+  Behaviour/Sound/Assistant, mirrors left in RTL), 32px contextual status
+  strip (zoom −/+/reset, grid toggle, honest «پیش‌نویس» draft status,
+  renderer label), 280px inspector overlay with 180ms slide/fade, Esc/close,
+  inert when closed, canvas stays full-bleed (measured canvas share 100% at
+  1280×800 and 1920×1080, >= 90% required).
+- Canvas renderer: WebGL2 batched line/fill path (3 draw batches, reused
+  typed arrays/VAOs, no per-frame allocation) with 10%–800% zoom ladder
+  including integer pixel-perfect levels, pan drag, cursor-anchored wheel
+  zoom, origin axes, 32px grid with major lines, scene page + shadow;
+  Canvas2D fallback path (forced via `?renderer=2d`, also exercised in
+  Playwright: boots, label honest, paints 46,785 lit pixels). Caught before
+  commit: WebGL line vertices were still CSS pixels, not clip space; fixed
+  in renderer and covered by golden grid screenshots.
+- Real SVG icon set extended (home, undo, redo, export, scene, assets,
+  behaviour, sound, ai, close, grid, minus, reset); tooltips + aria-labels
+  fa/en; logical CSS properties throughout; Vazirmatn in fa, Inter in en;
+  creator corner «ساختهٔ امین» discreet in editor.
+- Panels stubbed honestly (coming-soon badges, no fake controls): Scene
+  shows real size + renderer; Assets shows four real Kenney CC0 sprites;
+  Behaviour shows a sample sentence card; Sound/AI explain what is next.
+- Playwright golden harness upgraded: captures in memory and diffs against
+  committed `screenshots/*.png` with pixelmatch (per-pixel threshold 0.1,
+  max differing ratio 0.1%; diffs written to gitignored `screenshots/diffs/`
+  on failure; `npm run shots:update` refreshes goldens after eyeballing).
+  All 10 goldens clean (0 px differ): home fa/en 1280+1920, editor fa/en
+  1280+1920, inspector fa/en 1280. Assertions cover RTL/LTR mirror, 3 home
+  choices, creator corner, fonts, no horizontal overflow, exact chrome
+  sizes, inspector 280px overlay, Esc close, zoom/grid controls, Ctrl+Z/
+  Ctrl+S/F5 stubs (fa+en copy), Canvas2D fallback, zero console errors.
+- Tests: 20 Vitest across 5 files (i18n, home SSR, editor SSR, TS bridge
+  mirror, viewport math incl. fast-check cursor-anchored zoom property),
+  svelte-check 0 errors/0 warnings. Bundle report: JS 33.3 KB gzip (budget
+  120), CSS 4.2 KB gzip (budget 40), dist total 0.89 MB (budget 6 MB).
+
 ## Stage 01 — IR and Command Bus core (Rust) (2026-12-26)
 
 - Code commit `2a5165c` + test-fix `d38dc5b`; CI run `51856915119` green
@@ -95,7 +137,7 @@ here (+ screenshots for visual stages). Newest first.
 |-------|--------|----------|
 | 00 Repo, CI and toolchain pins | done | commit 173298e, CI 51852498243 green; home screenshots fa/en 1280+1920; JS 24.9 KB gzip; Rust 1.101.0 + Tauri 2.13.1 pinned (docs/08) |
 | 01 IR and Command Bus core (Rust) | done | commit d38dc5b, CI 51856915119 green; 8 commands+inverses, 200-history history.json, proptest undo-all byte-identical, golden v1 fixture, typed Tauri bridge + shared golden response, 13 Vitest |
-| 02 Editor shell: canvas-first UI, fa/en RTL | not started | — |
+| 02 Editor shell: canvas-first UI, fa/en RTL | done | commit 9163a1a, CI 51860418142 green; 44/56/32 chrome, 280px inspector overlay, canvas share 100%, WebGL2+Canvas2D, 10 pixelmatch goldens clean, 20 Vitest, JS 33.3 KB gzip |
 | 03 Scene editor: place sprites, paint tilemap | not started | — |
 | 04 Runtime core: loop, render, input | not started | — |
 | 05 Platformer physics and collision (Rust) | not started | — |
