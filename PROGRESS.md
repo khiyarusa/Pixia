@@ -3,6 +3,45 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 01 — IR and Command Bus core (Rust) (2026-12-26)
+
+- Code commit `2a5165c` + test-fix `d38dc5b`; CI run `51856915119` green
+  (docs, rust fmt/clippy `-D warnings`/workspace tests/wasm32, frontend
+  typecheck + Vitest + build + budget + Playwright shots). First CI run
+  `51856488848` was red on fast-check `-0` JSON comparison; fixed in same
+  run (`d38dc5b`) by comparing serialized JSON bytes.
+- `pixia-ir`: `Id` (stable, never reused), `Scene`, `Entity`, core component
+  set (`Transform`, `Sprite`, `Body`, `PlatformerMotor`, `Health`, `Damage`,
+  `Collectible`, `Tag`), `Asset` and `Variable` tables, `schemaVersion=1`,
+  `pixiaVersion=0.1.0`. Typed validation errors: dangling asset/variable/
+  scene refs, duplicate ids/asset names/variable names per scope, missing/
+  duplicate components, non-finite/out-of-range values, canonical component
+  order, `next_id` high-water mark. Deterministic pretty JSON with golden
+  fixture `crates/pixia-ir/tests/fixtures/project.v1.json` (byte-identical
+  round-trip + corrupted fixture rejection).
+- `pixia-commands`: typed `Command` enum (`CreateEntity`, `DeleteEntity`,
+  `MoveEntity`, `RenameEntity`, `RenameScene`, `AddComponent`,
+  `RemoveComponent`, `SetComponentField`) with `requires`/`apply`/`inverse`/
+  `changes` + fa/en labels; atomic transactions (one gesture = one Undo);
+  bounded history (200) with `history.json` save/restore; undo/redo exact
+  byte-identical IR; per-Id `ChangeEvent`s; audit log (actor/labels/timestamp/
+  commands/events). Bug caught by proptest: component order changed after
+  remove+undo; fixed with canonical component-order invariant (regression seed
+  committed in `proptest_contracts.proptest-regressions`).
+- Typed Tauri bridge: Rust commands `schema_version`, `bridge_info`,
+  `new_project`, `apply_commands` with typed `BridgeError` codes; TS
+  projection `src/lib/bridge.ts` (read-only DTOs, no `any`) + runtime guards;
+  shared golden fixture `crates/pixia-commands/tests/fixtures/bridge.apply.response.json`
+  verified by both Rust and TS tests; app touches `bridge_info()` on boot.
+- Tests: 3 Rust proptest properties (random command sequence undo-all/redo-all
+  byte-identical, random project deterministic round-trip, validation/parsing
+  totality), golden project + bridge contract tests, 3 Tauri bridge tests,
+  13 Vitest tests (incl. fast-check DTO mirror 200 runs + arbitrary JSON guard
+  100 runs), svelte-check 0 errors/0 warnings; bundle budget still JS 24.9 KB
+  gzip / CSS 2.7 KB gzip / total 0.86 MB.
+- New deps pinned + recorded: `proptest 1.12.0` (MIT/Apache-2.0, dev), root
+  `fast-check 5.0.1` (MIT). Home screenshots unchanged (fa/en 1280+1920).
+
 ## Stage 00 — Repo, CI and toolchain pins (2026-12-26)
 
 - Commit `173298e` (pushed to `main`); CI run `51852498243` green:
@@ -55,7 +94,7 @@ here (+ screenshots for visual stages). Newest first.
 | Stage | Status | Evidence |
 |-------|--------|----------|
 | 00 Repo, CI and toolchain pins | done | commit 173298e, CI 51852498243 green; home screenshots fa/en 1280+1920; JS 24.9 KB gzip; Rust 1.101.0 + Tauri 2.13.1 pinned (docs/08) |
-| 01 IR and Command Bus core (Rust) | not started | — |
+| 01 IR and Command Bus core (Rust) | done | commit d38dc5b, CI 51856915119 green; 8 commands+inverses, 200-history history.json, proptest undo-all byte-identical, golden v1 fixture, typed Tauri bridge + shared golden response, 13 Vitest |
 | 02 Editor shell: canvas-first UI, fa/en RTL | not started | — |
 | 03 Scene editor: place sprites, paint tilemap | not started | — |
 | 04 Runtime core: loop, render, input | not started | — |
