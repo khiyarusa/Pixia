@@ -3,6 +3,37 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 00 — Repo, CI and toolchain pins (2026-12-26)
+
+- Commit `173298e` (pushed to `main`); CI run `51852498243` green:
+  docs check, rust fmt/clippy `-D warnings`/workspace tests/wasm32 check,
+  frontend typecheck (0 errors, 0 warnings) + 8 Vitest tests + build +
+  bundle budget + Playwright headless Chromium screenshots.
+- Toolchain pinned exactly (recorded in `docs/08`): Rust 1.101.0
+  (`rust-toolchain.toml`, rustfmt/clippy/wasm32 target), Tauri `2.13.1` +
+  `tauri-build 2.8.1` + CLI `2.13.1` + API `2.13.0`, Svelte `5.63.0`,
+  TypeScript `7.1.2`, Vite `8.4.6`, Vitest `5.1.2`, Node 24,
+  `@sveltejs/vite-plugin-svelte 7.4.0`, `svelte-check 4.8.2`,
+  `@tsconfig/svelte 5.0.9`, `@sveltejs/ts-content-mapper 0.2.2`,
+  `@types/node 26.6.12`; Vazirmatn v33.003 + Inter v4.1 bundled with OFL
+  licence files.
+- Workspace crates stubbed with contracts and tests: `pixia-ir`,
+  `pixia-commands`, `pixia-physics`, `pixia-compiler`, `pixia-assets`,
+  `pixia-export`, `pixia-agent`, `pixia-runtime-wasm`, `src-tauri` Tauri 2
+  shell (typed `schema_version` bridge command, window 1280×800).
+- Real home screen (Svelte 5): 3 primary choices (template / continue /
+  empty), fa/en toggle with RTL/LTR mirror, real CC0 Kenney sprites in the
+  template preview, real SVG icons, exact docs/02 tokens, «ساختهٔ امین»
+  creator corner, friendly toast per choice.
+- Bundle budget report: JS 24.9 KB gzip (budget 120), CSS 2.7 KB gzip
+  (budget 40), dist total 0.86 MB (budget 6 MB).
+- Screenshots committed: `screenshots/home-fa-1280x800.png`,
+  `home-en-1280x800.png`, `home-fa-1920x1080.png`, `home-en-1920x1080.png`
+  (Playwright assertions passed: RTL/LTR, 3 cards, fonts loaded, no
+  horizontal overflow, horizontal Persian heading, zero console errors).
+- Licence records: `assets-cc0/SOURCE.md` (Kenney CC0) and
+  `public/fonts/OFL-*.txt`; CI docs check now enforces font/asset records.
+
 ## Documentation package (2026-12-25, Moz)
 
 - 15 main docs (`docs/00`..`docs/14`), 60 stage work orders
@@ -23,7 +54,7 @@ here (+ screenshots for visual stages). Newest first.
 
 | Stage | Status | Evidence |
 |-------|--------|----------|
-| 00 Repo, CI and toolchain pins | not started | — |
+| 00 Repo, CI and toolchain pins | done | commit 173298e, CI 51852498243 green; home screenshots fa/en 1280+1920; JS 24.9 KB gzip; Rust 1.101.0 + Tauri 2.13.1 pinned (docs/08) |
 | 01 IR and Command Bus core (Rust) | not started | — |
 | 02 Editor shell: canvas-first UI, fa/en RTL | not started | — |
 | 03 Scene editor: place sprites, paint tilemap | not started | — |
