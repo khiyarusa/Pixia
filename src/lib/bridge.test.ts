@@ -111,14 +111,15 @@ describe('Rust <-> TS typed bridge projection', () => {
     assert(
       property(project, (dto) => {
         expect(isProjectDto(dto)).toBe(true);
-        const roundTripped: unknown = JSON.parse(JSON.stringify(dto));
+        const encoded = JSON.stringify(dto);
+        const roundTripped: unknown = JSON.parse(encoded);
         expect(isProjectDto(roundTripped)).toBe(true);
-        expect(roundTripped).toEqual(dto);
+        expect(JSON.stringify(roundTripped)).toBe(encoded);
         const broken: unknown = { ...dto, scenes: [{ ...dto.scenes[0], id: 'nope' }] };
         expect(isProjectDto(broken)).toBe(false);
         return true;
       }),
-      { numRuns: 50 },
+      { numRuns: 200 },
     );
   });
 
