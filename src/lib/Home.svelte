@@ -4,7 +4,6 @@
   import {
     CHOICES,
     COPY,
-    isLang,
     type ChoiceId,
     type Lang,
   } from './i18n';
@@ -15,30 +14,26 @@
   import sparkleUrl from '../../assets-cc0/kenney-match3/sprites/particles/sparkle.png';
 
   interface Props {
-    initialLang?: Lang;
+    lang: Lang;
+    onToggleLang: () => void;
+    onOpen?: (choice: ChoiceId) => void;
   }
 
-  let { initialLang = 'fa' }: Props = $props();
-  // svelte-ignore state_referenced_locally
-  let lang = $state<Lang>(initialLang);
+  let { lang, onToggleLang, onOpen }: Props = $props();
   let toast = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   const t = $derived(COPY[lang]);
 
-  function applyLang(next: Lang) {
-    lang = next;
-    if (typeof document !== 'undefined') {
-      document.documentElement.lang = next;
-      document.documentElement.dir = next === 'fa' ? 'rtl' : 'ltr';
-    }
-  }
-
   function toggleLang() {
-    applyLang(lang === 'fa' ? 'en' : 'fa');
+    onToggleLang();
   }
 
   function choose(id: ChoiceId) {
+    if (id !== 'continue' && onOpen) {
+      onOpen(id);
+      return;
+    }
     toast = t.toast[id];
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
@@ -47,7 +42,6 @@
   }
 
   onMount(() => {
-    applyLang(lang);
     return () => {
       if (toastTimer) clearTimeout(toastTimer);
     };

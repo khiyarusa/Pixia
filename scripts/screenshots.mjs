@@ -1,16 +1,31 @@
 #!/usr/bin/env node
-// Real Chromium screenshots + smoke assertions for the Pixia home screen.
-// Uses the pinned dev tools in tools/devtools (Playwright 1.66.1).
+// Real Chromium screenshots + smoke/visual assertions for Pixia.
+// Uses the pinned dev tools in tools/devtools (Playwright 1.66.1, pixelmatch,
+// pngjs). Run `node scripts/screenshots.mjs` to compare against committed
+// goldens in screenshots/, or add `--update` to refresh goldens after eyeballing.
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { preview } from 'vite';
 
 const require = createRequire(new URL('../tools/devtools/package.json', import.meta.url));
 const { chromium } = require('@playwright/test');
+const pixelmatchModule = require('pixelmatch');
+const pixelmatch = pixelmatchModule.default ?? pixelmatchModule;
+const { PNG } = require('pngjs');
+
+const UPDATE = process.argv.includes('--update');
+const PIXEL_THRESHOLD = 0.1;
+const MAX_DIFF_RATIO = 0.001; // 0.1% of pixels — documented in PROGRESS.md
 
 const root = process.cwd();
 const shotsDir = join(root, 'screenshots');
+const diffsDir = join(shotsDir, 'diffs');
 mkdirSync(shotsDir, { recursive: true });
 
 const server = await preview({
@@ -31,6 +46,86 @@ function check(condition, message) {
   }
 }
 
+function captureAndCompare(name, buffer) {
+  const target = join(shotsDir, name);
+  if (UPDATE) {
+    writeFileSync(target, buffer);
+    console.log(`UPDATED: ${name}`);
+    return;
+  }
+  if (!existsSync(target)) {
+    console.error(`FAIL: missing golden ${name} (run npm run shots:update and eyeball)`);
+    failed = true;
+    return;
+  }
+  const golden = PNG.sync.read(readFileSync(target));
+  const current = PNG.sync.read(buffer);
+  if (golden.width !== current.width || golden.height !== current.height) {
+    console.error(
+      `FAIL: ${name} size mismatch golden ${golden.width}x${golden.height} vs current ${current.width}x${current.height}`,
+    );
+    failed = true;
+    return;
+  }
+  const diff = new PNG({ width: golden.width, height: golden.height });
+  const diffPixels = pixelmatch(
+    golden.data,
+    current.data,
+    diff.data,
+    golden.width,
+    golden.height,
+    { threshold: PIXEL_THRESHOLD, includeAA: true },
+  );
+  const ratio = diffPixels / (golden.width * golden.height);
+  if (ratio > MAX_DIFF_RATIO) {
+    mkdirSync(diffsDir, { recursive: true });
+    writeFileSync(join(diffsDir, name), PNG.sync.write(diff));
+    console.error(
+      `FAIL: golden ${name} differs by ${diffPixels} px (${(ratio * 100).toFixed(3)}% > ${(MAX_DIFF_RATIO * 100).toFixed(1)}%)`,
+    );
+    failed = true;
+  } else {
+    console.log(
+      `PASS: golden ${name} clean (${diffPixels} px differ, ${(ratio * 100).toFixed(3)}%)`,
+    );
+  }
+}
+
+async function waitForPaint(page) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)));
+      }),
+  );
+}
+
+async function openEditorFromHome(page) {
+  await page.locator('[data-choice="template"]').click();
+  await page.locator('.editor-root').waitFor();
+  await waitForPaint(page);
+  // Wait for canvas renderer boot (WebGL2 default, Canvas2D on forced fallback).
+  await page.waitForFunction(() => {
+    const shell = document.querySelector('.canvas-shell');
+    const kind = shell?.getAttribute('data-renderer');
+    return kind === 'webgl2' || kind === 'canvas2d';
+  });
+  await waitForPaint(page);
+}
+
+function nonBackgroundPixels(buffer) {
+  const png = PNG.sync.read(buffer);
+  let count = 0;
+  for (let i = 0; i < png.data.length; i += 4) {
+    const r = png.data[i];
+    const g = png.data[i + 1];
+    const b = png.data[i + 2];
+    if (r > 35 || g > 38 || b > 48) count += 1;
+  }
+  return count;
+}
+
 try {
   for (const viewport of [
     { width: 1280, height: 800, tag: '1280x800' },
@@ -48,9 +143,9 @@ try {
     page.on('pageerror', (err) => errors.push(`${viewport.tag}: ${err.message}`));
 
     await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
-    await page.evaluate(() => document.fonts.ready);
+    await waitForPaint(page);
 
-    // fa (default) — RTL
+    // fa home (default) — RTL
     const faInfo = await page.evaluate(() => ({
       lang: document.documentElement.lang,
       dir: document.documentElement.dir,
@@ -61,21 +156,25 @@ try {
       h1: document.querySelector('h1')?.textContent?.trim(),
       h1Box: document.querySelector('h1')?.getBoundingClientRect().toJSON(),
     }));
-    check(faInfo.lang === 'fa' && faInfo.dir === 'rtl', `${viewport.tag} fa is RTL`);
-    check(faInfo.cards === 3, `${viewport.tag} fa has exactly 3 primary choices`);
-    check(faInfo.creator === 'ساختهٔ امین', `${viewport.tag} creator corner present`);
-    check(faInfo.overflow <= 1, `${viewport.tag} fa no horizontal overflow (${faInfo.overflow})`);
+    check(faInfo.lang === 'fa' && faInfo.dir === 'rtl', `${viewport.tag} fa home is RTL`);
+    check(faInfo.cards === 3, `${viewport.tag} fa home has exactly 3 primary choices`);
+    check(faInfo.creator === 'ساختهٔ امین', `${viewport.tag} home creator corner present`);
+    check(faInfo.overflow <= 1, `${viewport.tag} fa home no horizontal overflow (${faInfo.overflow})`);
     check(faInfo.vazirmatn, `${viewport.tag} Vazirmatn font loaded`);
-    check(faInfo.h1 === 'بازی‌تو بساز', `${viewport.tag} fa hero copy`);
+    check(faInfo.h1 === 'بازی‌تو بساز', `${viewport.tag} fa home hero copy`);
     check(
       faInfo.h1Box && faInfo.h1Box.height < faInfo.h1Box.width,
       `${viewport.tag} fa hero is horizontal (not vertical letter-under-letter)`,
     );
-    await page.screenshot({ path: join(shotsDir, `home-fa-${viewport.tag}.png`) });
+    captureAndCompare(
+      `home-fa-${viewport.tag}.png`,
+      await page.screenshot(),
+    );
 
-    // toggle to English — LTR
+    // Toggle home to English — LTR
     await page.getByRole('button', { name: 'تغییر زبان' }).click();
     await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
     const enInfo = await page.evaluate(() => ({
       lang: document.documentElement.lang,
       dir: document.documentElement.dir,
@@ -84,24 +183,213 @@ try {
       h1: document.querySelector('h1')?.textContent?.trim(),
       inter: document.fonts.check('16px Inter'),
     }));
-    check(enInfo.lang === 'en' && enInfo.dir === 'ltr', `${viewport.tag} en is LTR`);
-    check(enInfo.cards === 3, `${viewport.tag} en has exactly 3 primary choices`);
-    check(enInfo.overflow <= 1, `${viewport.tag} en no horizontal overflow (${enInfo.overflow})`);
-    check(enInfo.h1 === 'Build your game', `${viewport.tag} en hero copy`);
+    check(enInfo.lang === 'en' && enInfo.dir === 'ltr', `${viewport.tag} en home is LTR`);
+    check(enInfo.cards === 3, `${viewport.tag} en home has exactly 3 primary choices`);
+    check(enInfo.overflow <= 1, `${viewport.tag} en home no horizontal overflow (${enInfo.overflow})`);
+    check(enInfo.h1 === 'Build your game', `${viewport.tag} en home hero copy`);
     check(enInfo.inter, `${viewport.tag} Inter font loaded`);
-    await page.screenshot({ path: join(shotsDir, `home-en-${viewport.tag}.png`) });
+    captureAndCompare(`home-en-${viewport.tag}.png`, await page.screenshot());
+
+    // Toggle back to fa and enter editor through the template card.
+    await page.getByRole('button', { name: 'Switch language' }).click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await openEditorFromHome(page);
+
+    const editorFa = await page.evaluate(() => {
+      const topbar = document.querySelector('.topbar')?.getBoundingClientRect();
+      const rail = document.querySelector('.rail')?.getBoundingClientRect();
+      const status = document.querySelector('.statusbar')?.getBoundingClientRect();
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      const win = { w: window.innerWidth, h: window.innerHeight };
+      const share = canvas ? (canvas.width * canvas.height) / (win.w * win.h) : 0;
+      return {
+        topbarH: topbar?.height,
+        railW: rail?.width,
+        railLeft: rail?.left,
+        statusH: status?.height,
+        share,
+        renderer: document.querySelector('.canvas-shell')?.getAttribute('data-renderer'),
+        rendererText: document.querySelector('[data-testid="renderer-kind"]')?.textContent?.trim(),
+        inspectorOpen: document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+        creator: document.querySelector('.creator')?.textContent?.trim(),
+        vazirmatn: document.fonts.check('16px Vazirmatn'),
+        title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    check(editorFa.topbarH === 44, `${viewport.tag} editor topbar is 44px (${editorFa.topbarH})`);
+    check(editorFa.railW === 56, `${viewport.tag} editor rail is 56px (${editorFa.railW})`);
+    check(editorFa.statusH === 32, `${viewport.tag} editor status strip is 32px (${editorFa.statusH})`);
+    check(editorFa.share >= 0.9, `${viewport.tag} canvas share >= 90% (${(editorFa.share * 100).toFixed(1)}%)`);
+    check(editorFa.renderer === 'webgl2', `${viewport.tag} editor uses WebGL2 renderer (${editorFa.renderer})`);
+    check(
+      (editorFa.rendererText ?? '').includes('WebGL2'),
+      `${viewport.tag} renderer status label honest (${editorFa.rendererText})`,
+    );
+    check(editorFa.railLeft < 100, `${viewport.tag} fa rail is on the left (mirrored RTL)`);
+    check(!editorFa.inspectorOpen, `${viewport.tag} inspector starts closed`);
+    check(editorFa.creator === 'ساختهٔ امین', `${viewport.tag} editor creator corner present`);
+    check(editorFa.vazirmatn, `${viewport.tag} Vazirmatn in editor`);
+    check(editorFa.overflow <= 1, `${viewport.tag} editor no horizontal overflow (${editorFa.overflow})`);
+    check(editorFa.title === 'پلتفرمر کوچولو', `${viewport.tag} project name from template choice`);
+    captureAndCompare(`editor-fa-${viewport.tag}.png`, await page.screenshot());
+
+    // Inspector overlay: open 280px panel, stays overlay (canvas still >= 90%),
+    // Esc closes it, rail button closes too.
+    await page.locator('[data-section="assets"]').click();
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+    );
+    await waitForPaint(page);
+    const inspectorFa = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="inspector"]')?.getBoundingClientRect();
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      const share = canvas
+        ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight)
+        : 0;
+      return {
+        width: panel?.width,
+        visible: panel ? panel.width > 0 : false,
+        share,
+        panelText: document.querySelector('[data-testid="inspector"]')?.textContent ?? '',
+      };
+    });
+    check(inspectorFa.width === 280, `${viewport.tag} inspector overlay is 280px (${inspectorFa.width})`);
+    check(inspectorFa.share >= 0.9, `${viewport.tag} canvas still >=90% with inspector open (${(inspectorFa.share * 100).toFixed(1)}%)`);
+    check(
+      inspectorFa.panelText.includes('کتابخانهٔ دارایی‌ها'),
+      `${viewport.tag} assets panel copy honest`,
+    );
+    if (viewport.tag === '1280x800') {
+      captureAndCompare('inspector-fa-1280x800.png', await page.screenshot());
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+    );
+    check(true, `${viewport.tag} Escape closes inspector`);
+
+    // Zoom / grid / pan real controls.
+    await page.locator('[data-testid="zoom-in"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="zoom-readout"]')?.textContent === '125%');
+    check(true, `${viewport.tag} zoom-in reaches 125%`);
+    await page.locator('[data-testid="zoom-reset"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-testid="zoom-readout"]')?.textContent === '100%');
+    check(true, `${viewport.tag} reset view returns to 100%`);
+    const canvasBox = await page.locator('.canvas-shell').boundingBox();
+    if (canvasBox) {
+      await page.mouse.move(canvasBox.x + canvasBox.width / 2, canvasBox.y + canvasBox.height / 2);
+      await page.mouse.wheel(0, -120);
+      await page.waitForTimeout(80);
+    }
+    await page.locator('[data-testid="zoom-reset"]').click();
+    await page.locator('[data-testid="grid-toggle"]').click();
+    check(
+      (await page.locator('[data-testid="grid-toggle"]').getAttribute('aria-pressed')) === 'false',
+      `${viewport.tag} grid toggle turns off`,
+    );
+    await page.locator('[data-testid="grid-toggle"]').click();
+
+    // Live language switch in editor: LTR mirror, rail moves to the right.
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    const editorEn = await page.evaluate(() => {
+      const rail = document.querySelector('.rail')?.getBoundingClientRect();
+      const title = document.querySelector('[data-testid="project-name"]')?.textContent?.trim();
+      return {
+        lang: document.documentElement.lang,
+        dir: document.documentElement.dir,
+        railLeft: rail?.left,
+        title,
+        playLabel: document.querySelector('[data-testid="play-btn"]')?.textContent?.trim(),
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      };
+    });
+    check(editorEn.lang === 'en' && editorEn.dir === 'ltr', `${viewport.tag} editor switches to LTR live`);
+    check(editorEn.railLeft > viewport.width / 2, `${viewport.tag} en rail mirrors to the right`);
+    check(editorEn.playLabel === 'Play', `${viewport.tag} en play copy`);
+    check(editorEn.overflow <= 1, `${viewport.tag} en editor no horizontal overflow`);
+    captureAndCompare(`editor-en-${viewport.tag}.png`, await page.screenshot());
+
+    if (viewport.tag === '1280x800') {
+      await page.locator('[data-section="scene"]').click();
+      await page.waitForFunction(() =>
+        document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+      );
+      await waitForPaint(page);
+      captureAndCompare('inspector-en-1280x800.png', await page.screenshot());
+      await page.locator('[data-testid="inspector-close"]').click();
+      await page.waitForFunction(
+        () => !document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+      );
+    }
+
+    // Keyboard stubs: Ctrl+Z, Ctrl+S, F5, Esc.
+    await page.keyboard.press('Control+z');
+    await waitForPaint(page);
+    const toastUndo = await page.locator('.toast.show').textContent();
+    check(
+      /واگرد|undo/i.test(toastUndo ?? ''),
+      `${viewport.tag} Ctrl+Z wired (undo stub toast)`,
+    );
+    await page.keyboard.press('Control+s');
+    const toastSave = await page.locator('.toast.show').textContent();
+    check(
+      /ذخیره|saving/i.test(toastSave ?? ''),
+      `${viewport.tag} Ctrl+S wired (save stub toast)`,
+    );
+    await page.keyboard.press('F5');
+    const toastPlay = await page.locator('.toast.show').textContent();
+    check(
+      /موتور بازی|runtime/i.test(toastPlay ?? ''),
+      `${viewport.tag} F5 wired (play stub toast)`,
+    );
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
 
     await context.close();
   }
 
-  // Interaction smoke: choosing a card shows a friendly toast.
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  // Home continue card still shows the honest "no saved game" toast.
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: 'reduce',
+  });
   const page = await context.newPage();
   await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
-  await page.locator('[data-choice="template"]').click();
-  const toast = await page.locator('.toast.show').textContent();
-  check((toast ?? '').includes('مرحلهٔ بعد'), 'template choice shows a friendly status toast');
+  await page.locator('[data-choice="continue"]').click();
+  const continueToast = await page.locator('.toast.show').textContent();
+  check(
+    (continueToast ?? '').includes('ذخیره‌شده‌ای نداری'),
+    'continue choice shows honest no-save toast',
+  );
   await context.close();
+
+  // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
+  const fallbackContext = await browser.newContext({
+    viewport: { width: 1280, height: 800 },
+    reducedMotion: 'reduce',
+  });
+  const fallbackPage = await fallbackContext.newPage();
+  fallbackPage.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`canvas2d: ${msg.text()}`);
+  });
+  fallbackPage.on('pageerror', (err) => errors.push(`canvas2d: ${err.message}`));
+  await fallbackPage.goto('http://127.0.0.1:4173/?renderer=2d', { waitUntil: 'networkidle' });
+  await openEditorFromHome(fallbackPage);
+  const fallbackInfo = await fallbackPage.evaluate(() => ({
+    renderer: document.querySelector('.canvas-shell')?.getAttribute('data-renderer'),
+    rendererText: document.querySelector('[data-testid="renderer-kind"]')?.textContent?.trim(),
+  }));
+  check(fallbackInfo.renderer === 'canvas2d', 'Canvas2D fallback boots when forced');
+  check(
+    (fallbackInfo.rendererText ?? '').includes('Canvas2D'),
+    'Canvas2D fallback label honest',
+  );
+  const fallbackShot = await fallbackPage.screenshot();
+  const painted = nonBackgroundPixels(fallbackShot);
+  check(painted > 5000, `Canvas2D fallback actually paints grid (${painted} lit px)`);
+  await fallbackContext.close();
 } finally {
   await browser.close();
   await new Promise((resolve) => server.httpServer.close(resolve));
@@ -109,4 +397,4 @@ try {
 
 check(errors.length === 0, `zero console/page errors (${errors.join('; ')})`);
 if (failed) process.exit(1);
-console.log('Screenshots + home smoke checks OK');
+console.log(UPDATE ? 'Screenshots updated OK' : 'Screenshots + golden diffs + editor smoke checks OK');

@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import Home from './Home.svelte';
 
+const noop = () => undefined;
+
 describe('Home screen (SSR markup)', () => {
   it('renders the fa home with 3 choices, SVG icons and creator corner', () => {
-    const { body } = render(Home, { props: { initialLang: 'fa' } });
+    const { body } = render(Home, {
+      props: { lang: 'fa', onToggleLang: noop },
+    });
     expect(body).toContain('بازی‌تو بساز');
     expect(body).toContain('ساختهٔ امین');
     expect(body).toContain('پلتفرمر کوچولو');
@@ -16,7 +20,9 @@ describe('Home screen (SSR markup)', () => {
   });
 
   it('renders the en home copy', () => {
-    const { body } = render(Home, { props: { initialLang: 'en' } });
+    const { body } = render(Home, {
+      props: { lang: 'en', onToggleLang: noop },
+    });
     expect(body).toContain('Build your game');
     expect(body).toContain('Tiny Platformer');
     expect(body).toContain('Continue last game');

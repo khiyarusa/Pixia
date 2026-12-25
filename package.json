@@ -12,7 +12,8 @@
     "test": "vitest run",
     "budget": "node scripts/check_budget.mjs",
     "shots": "node scripts/screenshots.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "shots:update": "node scripts/screenshots.mjs --update"
   },
   "dependencies": {
     "@tauri-apps/api": "2.13.0",

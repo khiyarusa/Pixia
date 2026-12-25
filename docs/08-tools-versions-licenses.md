@@ -19,8 +19,8 @@ agent**; none ship inside exported games.
 | Playwright Chromium headless shell | 1260 (bundled w/ 1.66.1) | BSD-style (Chromium) | Playwright CDN | Headless browser for the above | 08 |
 | Vitest | 5.1.2 | MIT | npm / vitest-dev | Frontend unit tests | 00+ |
 | fast-check | 5.0.1 | MIT | npm / dubzzz | Property-based tests (TS side: command inverse, projection mirror, serialization); in `tools/devtools` and root devDependency from stage 01 | 01, 09 |
-| pixelmatch | 8.0.0 | ISC | npm / mapbox | Golden-screenshot diffing | 09 |
-| pngjs | 7.0.0 | MIT | npm | PNG decode for screenshot diff | 09 |
+| pixelmatch | 8.0.0 | ISC | npm / mapbox | Golden-screenshot diffing (threshold 0.1, max 0.1% differing px, docs/09) | 02, 08, 09 |
+| pngjs | 7.0.0 | MIT | npm | PNG decode for screenshot diff | 02, 08, 09 |
 | sharp | 0.35.6 | Apache-2.0 | npm / lovell | Dev-time image resize/convert checks (shipped processing is Rust) | 11 |
 | free-tex-packer-core | 0.5.0 | MIT | npm / odrick | Reference atlas packer during dev; shipped packer is Rust (docs/06) | 11 |
 | @sveltejs/ts-content-mapper | 0.2.2 | MIT | npm / sveltejs | Required content mapper for svelte-check under TypeScript 7 (frontend typecheck) | 00+ |

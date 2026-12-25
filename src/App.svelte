@@ -1,14 +1,39 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Home from './lib/Home.svelte';
+  import Editor from './lib/Editor.svelte';
   import { bridgeInfo } from './lib/bridge';
-  import type { Lang } from './lib/i18n';
+  import type { ChoiceId, Lang } from './lib/i18n';
 
   interface Props {
     initialLang?: Lang;
   }
 
   let { initialLang = 'fa' }: Props = $props();
+  // svelte-ignore state_referenced_locally
+  let lang = $state<Lang>(initialLang);
+  let screen = $state<'home' | 'editor'>('home');
+  let editorChoice = $state<ChoiceId>('empty');
+
+  function toggleLang(): void {
+    lang = lang === 'fa' ? 'en' : 'fa';
+  }
+
+  function openEditor(choice: ChoiceId): void {
+    editorChoice = choice;
+    screen = 'editor';
+  }
+
+  function goHome(): void {
+    screen = 'home';
+  }
+
+  $effect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
+    }
+  });
 
   onMount(() => {
     // Touch the typed Tauri bridge on boot (browser preview has no Tauri host).
@@ -16,4 +41,8 @@
   });
 </script>
 
-<Home {initialLang} />
+{#if screen === 'home'}
+  <Home {lang} onToggleLang={toggleLang} onOpen={openEditor} />
+{:else}
+  <Editor {lang} choice={editorChoice} onToggleLang={toggleLang} onHome={goHome} />
+{/if}

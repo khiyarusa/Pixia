@@ -4,3 +4,4 @@ dist/
 .pixia/cache/
 *.log
 .DS_Store
+screenshots/diffs/
