@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc d2c8397d8671e0aa90d201e2033638342f80ad220cd21b0d9371d890a65f7880 # shrinks to ops = [RemoveComponent { entity_idx: 6, kind_idx: 1 }]

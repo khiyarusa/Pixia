@@ -18,7 +18,7 @@ agent**; none ship inside exported games.
 | @playwright/test | 1.66.1 | Apache-2.0 | npm / microsoft/playwright | Screenshot tests, automated playtest of HTML5 export in real Chromium, visual gate evidence | 08, 09, 31 |
 | Playwright Chromium headless shell | 1260 (bundled w/ 1.66.1) | BSD-style (Chromium) | Playwright CDN | Headless browser for the above | 08 |
 | Vitest | 5.1.2 | MIT | npm / vitest-dev | Frontend unit tests | 00+ |
-| fast-check | 5.0.1 | MIT | npm / dubzzz | Property-based tests (TS side: command inverse, serialization) | 01, 09 |
+| fast-check | 5.0.1 | MIT | npm / dubzzz | Property-based tests (TS side: command inverse, projection mirror, serialization); in `tools/devtools` and root devDependency from stage 01 | 01, 09 |
 | pixelmatch | 8.0.0 | ISC | npm / mapbox | Golden-screenshot diffing | 09 |
 | pngjs | 7.0.0 | MIT | npm | PNG decode for screenshot diff | 09 |
 | sharp | 0.35.6 | Apache-2.0 | npm / lovell | Dev-time image resize/convert checks (shipped processing is Rust) | 11 |
@@ -81,11 +81,12 @@ exactly in `package.json`, `package-lock.json`, `rust-toolchain.toml` and
 | serde | 1.0.230 | MIT/Apache-2.0 | IR serialization (derive) | 00+ |
 | serde_json | 1.0.157 | MIT/Apache-2.0 | Versioned project JSON | 00+ |
 | thiserror | 2.0.24 | MIT/Apache-2.0 | Typed errors (no panics on user data) | 00+ |
+| proptest (dev) | 1.12.0 | MIT/Apache-2.0 | Property tests: command inverse, serialization round-trip, validation totality | 01 |
 
 Tauri's transitive Rust dependencies are pinned in `Cargo.lock` (committed).
 
 Planned crates (add exact version + licence in the stage that first uses them):
-`image`, `rayon`, `zip`, `sha2`, `proptest`, `criterion`, `keyring`, `reqwest`.
+`image`, `rayon`, `zip`, `sha2`, `criterion`, `keyring`, `reqwest`.
 
 ## Evaluated and rejected (with reason, do not re-add silently)
 

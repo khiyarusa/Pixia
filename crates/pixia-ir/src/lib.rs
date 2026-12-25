@@ -5,31 +5,19 @@
 //! - Every node has a stable [`Id`] allocated by Rust; names are display data.
 //! - Serialization is deterministic: same project ⇒ byte-identical JSON.
 //! - Validation returns typed errors, never panics, and never mutates input.
-//!
-//! Stage 00 keeps the minimal spine needed by the workspace skeleton; stage 01
-//! grows the full scene/entity/component model and migrations.
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+
+mod types;
+pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
 pub const SCHEMA_VERSION: u32 = 1;
 
-/// Stable identity within one project. Never reused, allocated by Rust.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct Id(pub u64);
-
-impl Id {
-    pub const fn raw(self) -> u64 {
-        self.0
-    }
-}
-
-impl std::fmt::Display for Id {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.0)
-    }
-}
+/// Version of the typed Tauri bridge message schema (docs/01, stage 01).
+pub const BRIDGE_SCHEMA_VERSION: u32 = 1;
 
 /// Typed IR validation errors. User data must never cause a panic.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -38,19 +26,51 @@ pub enum ValidationError {
     UnsupportedSchema { found: u32, expected: u32 },
     #[error("project name must not be empty")]
     EmptyProjectName,
-    #[error("duplicate scene id {0}")]
-    DuplicateSceneId(Id),
+    #[error("id {0} is invalid (ids start at 1)")]
+    InvalidId(Id),
+    #[error("duplicate id {0}")]
+    DuplicateId(Id),
     #[error("next_id {next_id} must be greater than every allocated id ({max_id})")]
     NextIdTooSmall { next_id: u64, max_id: u64 },
+    #[error("{kind} {id} has an empty name")]
+    EmptyName { kind: &'static str, id: Id },
+    #[error("duplicate asset name '{0}'")]
+    DuplicateAssetName(String),
+    #[error("duplicate variable name '{name}' in scope {scope}")]
+    DuplicateVariableName { scope: String, name: String },
+    #[error("asset {id} has an empty {field}")]
+    EmptyAssetField { id: Id, field: &'static str },
+    #[error("entity {entity} references missing asset {asset}")]
+    DanglingAssetRef { entity: Id, asset: Id },
+    #[error("entity {entity} references missing variable {variable}")]
+    DanglingVariableRef { entity: Id, variable: Id },
+    #[error("variable {variable} references missing scene {scene}")]
+    DanglingSceneRef { variable: Id, scene: Id },
+    #[error("entity {0} is missing its required Transform component")]
+    MissingTransform(Id),
+    #[error("entity {entity} has more than one {kind} component")]
+    DuplicateComponent { entity: Id, kind: ComponentKind },
+    #[error("entity {0} components are not in canonical kind order")]
+    NonCanonicalComponentOrder(Id),
+    #[error("entity {entity} has an invalid {path}: {reason}")]
+    InvalidComponent {
+        entity: Id,
+        path: String,
+        reason: String,
+    },
 }
 
-/// Minimal project root. Stage 01 expands scenes → layers → entities.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Project root: versioned IR with scenes, assets and variables.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Project {
     pub schema_version: u32,
+    pub pixia_version: String,
     pub name: String,
     pub next_id: u64,
     pub scenes: Vec<Scene>,
+    pub assets: Vec<Asset>,
+    pub variables: Vec<Variable>,
 }
 
 impl Default for Project {
@@ -64,13 +84,16 @@ impl Project {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             schema_version: SCHEMA_VERSION,
+            pixia_version: env!("CARGO_PKG_VERSION").to_string(),
             name: name.into(),
             next_id: 1,
             scenes: Vec::new(),
+            assets: Vec::new(),
+            variables: Vec::new(),
         }
     }
 
-    /// Allocates a fresh id. Callers must use this instead of hand-writing ids.
+    /// Allocates a fresh id. Ids are never reused within a project.
     pub fn allocate_id(&mut self) -> Id {
         let id = Id(self.next_id);
         self.next_id += 1;
@@ -80,7 +103,8 @@ impl Project {
     /// Validates referential integrity and invariants.
     ///
     /// Requires: none.
-    /// Ensures: `Ok(())` iff the project is safe to compile or export.
+    /// Ensures: `Ok(())` iff the project is safe to compile or export;
+    /// never panics on malformed user data.
     pub fn validate(&self) -> Result<(), ValidationError> {
         if self.schema_version != SCHEMA_VERSION {
             return Err(ValidationError::UnsupportedSchema {
@@ -92,13 +116,41 @@ impl Project {
             return Err(ValidationError::EmptyProjectName);
         }
 
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen_ids = BTreeSet::new();
         let mut max_id = 0_u64;
-        for scene in &self.scenes {
-            if !seen.insert(scene.id) {
-                return Err(ValidationError::DuplicateSceneId(scene.id));
+        let mut scene_ids = BTreeSet::new();
+        let mut asset_ids = BTreeSet::new();
+        let mut variable_ids = BTreeSet::new();
+
+        fn register(
+            id: Id,
+            seen: &mut BTreeSet<Id>,
+            max_id: &mut u64,
+        ) -> Result<(), ValidationError> {
+            if id.is_zero() {
+                return Err(ValidationError::InvalidId(id));
             }
-            max_id = max_id.max(scene.id.raw());
+            if !seen.insert(id) {
+                return Err(ValidationError::DuplicateId(id));
+            }
+            *max_id = (*max_id).max(id.raw());
+            Ok(())
+        }
+
+        for scene in &self.scenes {
+            register(scene.id, &mut seen_ids, &mut max_id)?;
+            scene_ids.insert(scene.id);
+        }
+        for entity in self.scenes.iter().flat_map(|s| s.entities.iter()) {
+            register(entity.id, &mut seen_ids, &mut max_id)?;
+        }
+        for asset in &self.assets {
+            register(asset.id, &mut seen_ids, &mut max_id)?;
+            asset_ids.insert(asset.id);
+        }
+        for variable in &self.variables {
+            register(variable.id, &mut seen_ids, &mut max_id)?;
+            variable_ids.insert(variable.id);
         }
         if self.next_id <= max_id {
             return Err(ValidationError::NextIdTooSmall {
@@ -106,25 +158,273 @@ impl Project {
                 max_id,
             });
         }
+
+        // Names and tables.
+        let mut asset_names = BTreeSet::new();
+        for asset in &self.assets {
+            if asset.name.trim().is_empty() {
+                return Err(ValidationError::EmptyName {
+                    kind: "asset",
+                    id: asset.id,
+                });
+            }
+            for (field, value) in [
+                ("path", asset.path.as_str()),
+                ("source", asset.source.as_str()),
+                ("licence", asset.licence.as_str()),
+            ] {
+                if value.trim().is_empty() {
+                    return Err(ValidationError::EmptyAssetField {
+                        id: asset.id,
+                        field,
+                    });
+                }
+            }
+            if !asset_names.insert(asset.name.clone()) {
+                return Err(ValidationError::DuplicateAssetName(asset.name.clone()));
+            }
+        }
+
+        let mut variable_names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for variable in &self.variables {
+            if variable.name.trim().is_empty() {
+                return Err(ValidationError::EmptyName {
+                    kind: "variable",
+                    id: variable.id,
+                });
+            }
+            let scope_key = match &variable.scope {
+                VariableScope::Global => "global".to_string(),
+                VariableScope::Scene { scene } => {
+                    if !scene_ids.contains(scene) {
+                        return Err(ValidationError::DanglingSceneRef {
+                            variable: variable.id,
+                            scene: *scene,
+                        });
+                    }
+                    format!("scene:{}", scene.raw())
+                }
+            };
+            if !variable_names
+                .entry(scope_key.clone())
+                .or_default()
+                .insert(variable.name.clone())
+            {
+                return Err(ValidationError::DuplicateVariableName {
+                    scope: scope_key,
+                    name: variable.name.clone(),
+                });
+            }
+            if let VariableValue::Number(n) = variable.value {
+                if !n.is_finite() {
+                    return Err(ValidationError::InvalidComponent {
+                        entity: variable.id,
+                        path: format!("variable.{}.value", variable.name),
+                        reason: "must be finite".to_string(),
+                    });
+                }
+            }
+        }
+
+        for scene in &self.scenes {
+            if scene.name.trim().is_empty() {
+                return Err(ValidationError::EmptyName {
+                    kind: "scene",
+                    id: scene.id,
+                });
+            }
+            if scene.size.width == 0 || scene.size.height == 0 {
+                return Err(ValidationError::InvalidComponent {
+                    entity: scene.id,
+                    path: format!("scene.{}.size", scene.name),
+                    reason: "width and height must be positive".to_string(),
+                });
+            }
+            for entity in &scene.entities {
+                if entity.name.trim().is_empty() {
+                    return Err(ValidationError::EmptyName {
+                        kind: "entity",
+                        id: entity.id,
+                    });
+                }
+                let mut kinds = BTreeSet::new();
+                let mut last_kind: Option<ComponentKind> = None;
+                for component in &entity.components {
+                    let kind = component.kind();
+                    if !kinds.insert(kind) {
+                        return Err(ValidationError::DuplicateComponent {
+                            entity: entity.id,
+                            kind,
+                        });
+                    }
+                    if let Some(last) = last_kind {
+                        if kind < last {
+                            return Err(ValidationError::NonCanonicalComponentOrder(entity.id));
+                        }
+                    }
+                    last_kind = Some(kind);
+                    validate_component(entity.id, component, &asset_ids, &variable_ids)?;
+                }
+                if !kinds.contains(&ComponentKind::Transform) {
+                    return Err(ValidationError::MissingTransform(entity.id));
+                }
+            }
+        }
         Ok(())
     }
 }
 
-/// Minimal scene node. Stage 01 adds layers, entities and components.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Scene {
-    pub id: Id,
-    pub name: String,
+fn finite(owner: Id, path: &str, value: f32) -> Result<(), ValidationError> {
+    if value.is_finite() {
+        Ok(())
+    } else {
+        Err(ValidationError::InvalidComponent {
+            entity: owner,
+            path: path.to_string(),
+            reason: "must be finite".to_string(),
+        })
+    }
 }
 
-/// Serializes a project deterministically (canonical key order, trailing newline).
+fn non_negative(owner: Id, path: &str, value: f32) -> Result<(), ValidationError> {
+    finite(owner, path, value)?;
+    if value < 0.0 {
+        return Err(ValidationError::InvalidComponent {
+            entity: owner,
+            path: path.to_string(),
+            reason: "must not be negative".to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn positive(owner: Id, path: &str, value: f32) -> Result<(), ValidationError> {
+    finite(owner, path, value)?;
+    if value <= 0.0 {
+        return Err(ValidationError::InvalidComponent {
+            entity: owner,
+            path: path.to_string(),
+            reason: "must be positive".to_string(),
+        });
+    }
+    Ok(())
+}
+
+fn valid_color(value: &str) -> bool {
+    value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+fn validate_component(
+    entity: Id,
+    component: &Component,
+    asset_ids: &BTreeSet<Id>,
+    variable_ids: &BTreeSet<Id>,
+) -> Result<(), ValidationError> {
+    match component {
+        Component::Transform(c) => {
+            finite(entity, "transform.x", c.x)?;
+            finite(entity, "transform.y", c.y)?;
+            finite(entity, "transform.rotation", c.rotation)?;
+            finite(entity, "transform.scaleX", c.scale_x)?;
+            finite(entity, "transform.scaleY", c.scale_y)?;
+        }
+        Component::Sprite(c) => {
+            if let Some(asset) = c.asset {
+                if !asset_ids.contains(&asset) {
+                    return Err(ValidationError::DanglingAssetRef { entity, asset });
+                }
+            }
+            finite(entity, "sprite.opacity", c.opacity)?;
+            if !(0.0..=1.0).contains(&c.opacity) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "sprite.opacity".to_string(),
+                    reason: "must be between 0 and 1".to_string(),
+                });
+            }
+            if !valid_color(&c.tint) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "sprite.tint".to_string(),
+                    reason: "must be #rrggbb".to_string(),
+                });
+            }
+        }
+        Component::Body(c) => {
+            positive(entity, "body.width", c.width)?;
+            positive(entity, "body.height", c.height)?;
+            finite(entity, "body.offsetX", c.offset_x)?;
+            finite(entity, "body.offsetY", c.offset_y)?;
+        }
+        Component::PlatformerMotor(c) => {
+            non_negative(entity, "platformerMotor.moveSpeed", c.move_speed)?;
+            non_negative(entity, "platformerMotor.jumpPower", c.jump_power)?;
+            non_negative(entity, "platformerMotor.coyoteTime", c.coyote_time)?;
+            non_negative(entity, "platformerMotor.jumpBuffer", c.jump_buffer)?;
+            non_negative(entity, "platformerMotor.maxFall", c.max_fall)?;
+        }
+        Component::Health(c) => {
+            positive(entity, "health.max", c.max)?;
+            finite(entity, "health.current", c.current)?;
+            if c.current < 0.0 || c.current > c.max {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "health.current".to_string(),
+                    reason: "must be between 0 and max".to_string(),
+                });
+            }
+            non_negative(entity, "health.invincibleTime", c.invincible_time)?;
+        }
+        Component::Damage(c) => {
+            non_negative(entity, "damage.amount", c.amount)?;
+            non_negative(entity, "damage.knockback", c.knockback)?;
+            if c.team.trim().is_empty() {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "damage.team".to_string(),
+                    reason: "must not be empty".to_string(),
+                });
+            }
+        }
+        Component::Collectible(c) => {
+            if let Some(variable) = c.variable {
+                if !variable_ids.contains(&variable) {
+                    return Err(ValidationError::DanglingVariableRef { entity, variable });
+                }
+            }
+            finite(entity, "collectible.amount", c.amount)?;
+        }
+        Component::Tag(c) => {
+            for tag in &c.tags {
+                if tag.trim().is_empty() {
+                    return Err(ValidationError::InvalidComponent {
+                        entity,
+                        path: "tag.tags".to_string(),
+                        reason: "tags must not be empty".to_string(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum ProjectFileError {
+    #[error("invalid project: {0}")]
+    Validation(#[from] ValidationError),
+    #[error("invalid project JSON: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Serializes a project deterministically (canonical pretty JSON + trailing newline).
 ///
 /// Requires: `project.validate()` is `Ok`.
 /// Ensures: parsing the output yields an equal project, and serializing the
 /// same project twice yields identical bytes.
-pub fn serialize_project(project: &Project) -> Result<String, ValidationError> {
+pub fn serialize_project(project: &Project) -> Result<String, ProjectFileError> {
     project.validate()?;
-    let mut out = serde_json::to_string(project).map_err(|_| ValidationError::EmptyProjectName)?;
+    let mut out = serde_json::to_string_pretty(project)?;
     out.push('\n');
     Ok(out)
 }
@@ -132,32 +432,53 @@ pub fn serialize_project(project: &Project) -> Result<String, ValidationError> {
 /// Parses and validates a project file.
 ///
 /// Ensures: returned project satisfies IR invariants.
-pub fn deserialize_project(json: &str) -> Result<Project, ProjectParseError> {
+pub fn deserialize_project(json: &str) -> Result<Project, ProjectFileError> {
     let project: Project = serde_json::from_str(json)?;
     project.validate()?;
     Ok(project)
-}
-
-#[derive(Debug, thiserror::Error)]
-pub enum ProjectParseError {
-    #[error("invalid project JSON: {0}")]
-    Json(#[from] serde_json::Error),
-    #[error("invalid project: {0}")]
-    Validation(#[from] ValidationError),
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn sample_project() -> Project {
+        let mut project = Project::new("Sample");
+        let scene_id = project.allocate_id();
+        let entity_id = project.allocate_id();
+        let asset_id = project.allocate_id();
+        let var_id = project.allocate_id();
+        project.assets.push(Asset {
+            id: asset_id,
+            name: "Hero".into(),
+            kind: AssetKind::Sprite,
+            path: "assets/hero.png".into(),
+            source: "original".into(),
+            licence: "CC0-1.0".into(),
+        });
+        project.variables.push(Variable::global(
+            var_id,
+            "coins",
+            VariableValue::Number(0.0),
+        ));
+        let mut entity = Entity::new(entity_id, "Hero", Transform::default());
+        entity.components.push(Component::Sprite(Sprite {
+            asset: Some(asset_id),
+            ..Sprite::default()
+        }));
+        entity.components.push(Component::Collectible(Collectible {
+            variable: Some(var_id),
+            ..Collectible::default()
+        }));
+        let mut scene = Scene::new(scene_id, "Level 1");
+        scene.entities.push(entity);
+        project.scenes.push(scene);
+        project
+    }
+
     #[test]
     fn default_project_is_valid_and_round_trips_deterministically() {
-        let mut project = Project::new("Sample");
-        let id = project.allocate_id();
-        project.scenes.push(Scene {
-            id,
-            name: "Level 1".into(),
-        });
+        let project = sample_project();
         project.validate().unwrap();
 
         let first = serialize_project(&project).unwrap();
@@ -170,19 +491,10 @@ mod tests {
     fn validation_reports_duplicate_ids_without_panicking() {
         let mut project = Project::new("Bad");
         let id = Id(1);
-        project.scenes.push(Scene {
-            id,
-            name: "A".into(),
-        });
-        project.scenes.push(Scene {
-            id,
-            name: "B".into(),
-        });
+        project.scenes.push(Scene::new(id, "A"));
+        project.scenes.push(Scene::new(id, "B"));
         project.next_id = 2;
-        assert_eq!(
-            project.validate(),
-            Err(ValidationError::DuplicateSceneId(id))
-        );
+        assert_eq!(project.validate(), Err(ValidationError::DuplicateId(id)));
     }
 
     #[test]
@@ -194,6 +506,75 @@ mod tests {
         assert!(matches!(
             project.validate(),
             Err(ValidationError::UnsupportedSchema { .. })
+        ));
+    }
+
+    #[test]
+    fn validation_rejects_dangling_asset_reference() {
+        let mut project = sample_project();
+        let entity = &mut project.scenes[0].entities[0];
+        let Some(Component::Sprite(sprite)) = entity.component_mut(ComponentKind::Sprite) else {
+            panic!("sprite missing from fixture");
+        };
+        sprite.asset = Some(Id(999));
+        assert!(matches!(
+            project.validate(),
+            Err(ValidationError::DanglingAssetRef { asset: Id(999), .. })
+        ));
+    }
+
+    #[test]
+    fn validation_rejects_missing_transform() {
+        let mut project = sample_project();
+        project.scenes[0].entities[0].components.clear();
+        assert!(matches!(
+            project.validate(),
+            Err(ValidationError::MissingTransform(_))
+        ));
+    }
+
+    #[test]
+    fn validation_rejects_duplicate_variable_names() {
+        let mut project = sample_project();
+        let id = project.allocate_id();
+        project
+            .variables
+            .push(Variable::global(id, "coins", VariableValue::Number(1.0)));
+        assert!(matches!(
+            project.validate(),
+            Err(ValidationError::DuplicateVariableName { .. })
+        ));
+    }
+
+    #[test]
+    fn validation_rejects_non_finite_numbers() {
+        let mut project = sample_project();
+        let Some(Component::Transform(transform)) =
+            project.scenes[0].entities[0].component_mut(ComponentKind::Transform)
+        else {
+            panic!("transform missing from fixture");
+        };
+        transform.x = f32::NAN;
+        assert!(matches!(
+            project.validate(),
+            Err(ValidationError::InvalidComponent { .. })
+        ));
+    }
+
+    #[test]
+    fn field_get_set_round_trips() {
+        let mut component = Component::Transform(Transform::default());
+        let old = component.get_field("x").unwrap();
+        assert_eq!(old, FieldValue::Number(0.0));
+        component.set_field("x", &FieldValue::Number(42.5)).unwrap();
+        assert_eq!(component.get_field("x").unwrap(), FieldValue::Number(42.5));
+        assert!(matches!(
+            component.set_field("nope", &FieldValue::Number(1.0)),
+            Err(FieldError::UnknownField { .. })
+        ));
+        assert!(matches!(
+            component.set_field("x", &FieldValue::Bool(true)),
+            Err(FieldError::TypeMismatch { .. })
         ));
     }
 }

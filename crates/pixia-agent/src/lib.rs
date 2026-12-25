@@ -6,25 +6,10 @@
 //! - Destructive/broad/export actions need explicit confirmation; every
 //!   transaction is reversible in one Undo step and fully logged.
 //!
-//! Stage 00 defines the actor identity used by the command log.
+//! Stage 01 re-exports the shared command-log actor identity; stage 09 adds the
+//! tool surface and safety gates.
 
-/// Who executed a command. Serialized into the audit log.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Actor {
-    User,
-    Ai,
-    System,
-}
-
-impl Actor {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::User => "user",
-            Self::Ai => "ai",
-            Self::System => "system",
-        }
-    }
-}
+pub use pixia_commands::Actor;
 
 #[cfg(test)]
 mod tests {

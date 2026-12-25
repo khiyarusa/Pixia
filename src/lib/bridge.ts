@@ -1,0 +1,499 @@
+// Typed Tauri <-> Rust bridge projection (docs/01, stage 01).
+//
+// These DTOs are read-only projections of the Rust-owned IR; TypeScript never
+// owns project truth and never mutates these shapes except through commands
+// sent back over the versioned bridge. No `any` anywhere.
+import { invoke } from '@tauri-apps/api/core';
+
+export const BRIDGE_SCHEMA_VERSION = 1;
+export const IR_SCHEMA_VERSION = 1;
+
+export type IdDto = number;
+export type ActorDto = 'user' | 'ai' | 'system';
+
+export type ComponentKindDto =
+  | 'transform'
+  | 'sprite'
+  | 'body'
+  | 'platformerMotor'
+  | 'health'
+  | 'damage'
+  | 'collectible'
+  | 'tag';
+
+export interface TransformDto {
+  type: 'transform';
+  x: number;
+  y: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+  flipX: boolean;
+  flipY: boolean;
+}
+
+export interface SpriteDto {
+  type: 'sprite';
+  asset: IdDto | null;
+  frame: number;
+  tint: string;
+  opacity: number;
+  sortingLayer: number;
+  orderInLayer: number;
+}
+
+export interface BodyDto {
+  type: 'body';
+  kind: 'static' | 'kinematic' | 'dynamic';
+  shape: 'aabb' | 'circle' | 'capsule';
+  width: number;
+  height: number;
+  offsetX: number;
+  offsetY: number;
+  layer: number;
+  mask: number;
+}
+
+export interface PlatformerMotorDto {
+  type: 'platformerMotor';
+  moveSpeed: number;
+  jumpPower: number;
+  coyoteTime: number;
+  jumpBuffer: number;
+  maxFall: number;
+}
+
+export interface HealthDto {
+  type: 'health';
+  max: number;
+  current: number;
+  invincibleTime: number;
+}
+
+export interface DamageDto {
+  type: 'damage';
+  amount: number;
+  knockback: number;
+  team: string;
+}
+
+export interface CollectibleDto {
+  type: 'collectible';
+  variable: IdDto | null;
+  amount: number;
+  respawn: boolean;
+}
+
+export interface TagDto {
+  type: 'tag';
+  tags: string[];
+}
+
+export type ComponentDto =
+  | TransformDto
+  | SpriteDto
+  | BodyDto
+  | PlatformerMotorDto
+  | HealthDto
+  | DamageDto
+  | CollectibleDto
+  | TagDto;
+
+export interface EntityDto {
+  id: IdDto;
+  name: string;
+  components: ComponentDto[];
+}
+
+export interface SceneDto {
+  id: IdDto;
+  name: string;
+  size: { width: number; height: number };
+  background: string | null;
+  entities: EntityDto[];
+}
+
+export interface AssetDto {
+  id: IdDto;
+  name: string;
+  kind: 'sprite' | 'tileset' | 'sound' | 'music' | 'font';
+  path: string;
+  source: string;
+  licence: string;
+}
+
+export type VariableScopeDto =
+  | { kind: 'global' }
+  | { kind: 'scene'; scene: IdDto };
+
+export type VariableValueDto =
+  | { type: 'number'; value: number }
+  | { type: 'bool'; value: boolean }
+  | { type: 'text'; value: string };
+
+export interface VariableDto {
+  id: IdDto;
+  name: string;
+  scope: VariableScopeDto;
+  value: VariableValueDto;
+}
+
+export interface ProjectDto {
+  schemaVersion: number;
+  pixiaVersion: string;
+  name: string;
+  nextId: number;
+  scenes: SceneDto[];
+  assets: AssetDto[];
+  variables: VariableDto[];
+}
+
+export type FieldValueDto =
+  | { type: 'number'; value: number }
+  | { type: 'int'; value: number }
+  | { type: 'bool'; value: boolean }
+  | { type: 'text'; value: string }
+  | { type: 'id'; value: IdDto | null };
+
+export type CommandDto =
+  | { type: 'createEntity'; scene: IdDto; entity: EntityDto }
+  | {
+      type: 'deleteEntity';
+      scene: IdDto;
+      entity: IdDto;
+      restoreNextId?: number;
+    }
+  | { type: 'moveEntity'; entity: IdDto; x: number; y: number }
+  | { type: 'renameEntity'; entity: IdDto; name: string }
+  | { type: 'renameScene'; scene: IdDto; name: string }
+  | { type: 'addComponent'; entity: IdDto; component: ComponentDto }
+  | { type: 'removeComponent'; entity: IdDto; kind: ComponentKindDto }
+  | {
+      type: 'setComponentField';
+      entity: IdDto;
+      kind: ComponentKindDto;
+      field: string;
+      value: FieldValueDto;
+    };
+
+export type ChangeKindDto =
+  | 'entityCreated'
+  | 'entityDeleted'
+  | 'entityMoved'
+  | 'entityRenamed'
+  | 'sceneRenamed'
+  | 'componentAdded'
+  | 'componentRemoved'
+  | 'fieldSet';
+
+export interface ChangeEventDto {
+  kind: ChangeKindDto;
+  sceneId?: IdDto;
+  entityId?: IdDto;
+  componentKind?: ComponentKindDto;
+  field?: string;
+}
+
+export interface TransactionDto {
+  labelFa: string;
+  labelEn: string;
+  actor: ActorDto;
+  timestampMs: number;
+  commands: CommandDto[];
+  inverses: CommandDto[];
+  events: ChangeEventDto[];
+}
+
+export interface BridgeInfoDto {
+  bridgeVersion: number;
+  irSchemaVersion: number;
+  historySchemaVersion: number;
+  defaultHistoryLimit: number;
+}
+
+export interface ApplyResponseDto {
+  project: ProjectDto;
+  transaction: TransactionDto;
+  undoDepth: number;
+  redoDepth: number;
+}
+
+export interface BridgeErrorDto {
+  code: string;
+  message: string;
+}
+
+// ---- Typed invocation wrappers ----
+
+export function bridgeInfo(): Promise<BridgeInfoDto> {
+  return invoke<BridgeInfoDto>('bridge_info');
+}
+
+export function newProject(name: string): Promise<ProjectDto> {
+  return invoke<ProjectDto>('new_project', { name });
+}
+
+export function applyCommands(
+  project: ProjectDto,
+  actor: ActorDto,
+  commands: CommandDto[],
+): Promise<ApplyResponseDto> {
+  return invoke<ApplyResponseDto>('apply_commands', { project, actor, commands });
+}
+
+// ---- Read-only structural guards (used by tests/workbench, never mutate) ----
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+function isBool(value: unknown): value is boolean {
+  return typeof value === 'boolean';
+}
+
+const COMPONENT_KINDS: readonly string[] = [
+  'transform',
+  'sprite',
+  'body',
+  'platformerMotor',
+  'health',
+  'damage',
+  'collectible',
+  'tag',
+];
+
+export function isComponentDto(value: unknown): value is ComponentDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'transform':
+      return (
+        isFiniteNumber(value.x) &&
+        isFiniteNumber(value.y) &&
+        isFiniteNumber(value.rotation) &&
+        isFiniteNumber(value.scaleX) &&
+        isFiniteNumber(value.scaleY) &&
+        isBool(value.flipX) &&
+        isBool(value.flipY)
+      );
+    case 'sprite':
+      return (
+        (value.asset === null || isFiniteNumber(value.asset)) &&
+        isFiniteNumber(value.frame) &&
+        isString(value.tint) &&
+        isFiniteNumber(value.opacity) &&
+        isFiniteNumber(value.sortingLayer) &&
+        isFiniteNumber(value.orderInLayer)
+      );
+    case 'body':
+      return (
+        ['static', 'kinematic', 'dynamic'].includes(String(value.kind)) &&
+        ['aabb', 'circle', 'capsule'].includes(String(value.shape)) &&
+        isFiniteNumber(value.width) &&
+        isFiniteNumber(value.height) &&
+        isFiniteNumber(value.offsetX) &&
+        isFiniteNumber(value.offsetY) &&
+        isFiniteNumber(value.layer) &&
+        isFiniteNumber(value.mask)
+      );
+    case 'platformerMotor':
+      return (
+        isFiniteNumber(value.moveSpeed) &&
+        isFiniteNumber(value.jumpPower) &&
+        isFiniteNumber(value.coyoteTime) &&
+        isFiniteNumber(value.jumpBuffer) &&
+        isFiniteNumber(value.maxFall)
+      );
+    case 'health':
+      return (
+        isFiniteNumber(value.max) &&
+        isFiniteNumber(value.current) &&
+        isFiniteNumber(value.invincibleTime)
+      );
+    case 'damage':
+      return (
+        isFiniteNumber(value.amount) &&
+        isFiniteNumber(value.knockback) &&
+        isString(value.team)
+      );
+    case 'collectible':
+      return (
+        (value.variable === null || isFiniteNumber(value.variable)) &&
+        isFiniteNumber(value.amount) &&
+        isBool(value.respawn)
+      );
+    case 'tag':
+      return Array.isArray(value.tags) && value.tags.every(isString);
+    default:
+      return false;
+  }
+}
+
+export function isEntityDto(value: unknown): value is EntityDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    Array.isArray(value.components) &&
+    value.components.every(isComponentDto)
+  );
+}
+
+export function isSceneDto(value: unknown): value is SceneDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    isRecord(value.size) &&
+    isFiniteNumber(value.size.width) &&
+    isFiniteNumber(value.size.height) &&
+    (value.background === null || isString(value.background)) &&
+    Array.isArray(value.entities) &&
+    value.entities.every(isEntityDto)
+  );
+}
+
+export function isAssetDto(value: unknown): value is AssetDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    ['sprite', 'tileset', 'sound', 'music', 'font'].includes(String(value.kind)) &&
+    isString(value.path) &&
+    isString(value.source) &&
+    isString(value.licence)
+  );
+}
+
+export function isVariableDto(value: unknown): value is VariableDto {
+  if (!isRecord(value) || !isFiniteNumber(value.id) || !isString(value.name)) {
+    return false;
+  }
+  if (!isRecord(value.scope) || !isString(value.scope.kind)) return false;
+  const scopeOk =
+    value.scope.kind === 'global' ||
+    (value.scope.kind === 'scene' && isFiniteNumber(value.scope.scene));
+  if (!scopeOk || !isRecord(value.value) || !isString(value.value.type)) {
+    return false;
+  }
+  const valueOk =
+    (value.value.type === 'number' && isFiniteNumber(value.value.value)) ||
+    (value.value.type === 'bool' && isBool(value.value.value)) ||
+    (value.value.type === 'text' && isString(value.value.value));
+  return valueOk;
+}
+
+export function isProjectDto(value: unknown): value is ProjectDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.schemaVersion) &&
+    isString(value.pixiaVersion) &&
+    isString(value.name) &&
+    isFiniteNumber(value.nextId) &&
+    Array.isArray(value.scenes) &&
+    value.scenes.every(isSceneDto) &&
+    Array.isArray(value.assets) &&
+    value.assets.every(isAssetDto) &&
+    Array.isArray(value.variables) &&
+    value.variables.every(isVariableDto)
+  );
+}
+
+export function isFieldValueDto(value: unknown): value is FieldValueDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'number':
+    case 'int':
+      return isFiniteNumber(value.value);
+    case 'bool':
+      return isBool(value.value);
+    case 'text':
+      return isString(value.value);
+    case 'id':
+      return value.value === null || isFiniteNumber(value.value);
+    default:
+      return false;
+  }
+}
+
+export function isCommandDto(value: unknown): value is CommandDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'createEntity':
+      return isFiniteNumber(value.scene) && isEntityDto(value.entity);
+    case 'deleteEntity':
+      return (
+        isFiniteNumber(value.scene) &&
+        isFiniteNumber(value.entity) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
+    case 'moveEntity':
+      return (
+        isFiniteNumber(value.entity) &&
+        isFiniteNumber(value.x) &&
+        isFiniteNumber(value.y)
+      );
+    case 'renameEntity':
+      return isFiniteNumber(value.entity) && isString(value.name);
+    case 'renameScene':
+      return isFiniteNumber(value.scene) && isString(value.name);
+    case 'addComponent':
+      return isFiniteNumber(value.entity) && isComponentDto(value.component);
+    case 'removeComponent':
+      return (
+        isFiniteNumber(value.entity) && COMPONENT_KINDS.includes(String(value.kind))
+      );
+    case 'setComponentField':
+      return (
+        isFiniteNumber(value.entity) &&
+        COMPONENT_KINDS.includes(String(value.kind)) &&
+        isString(value.field) &&
+        isFieldValueDto(value.value)
+      );
+    default:
+      return false;
+  }
+}
+
+export function isTransactionDto(value: unknown): value is TransactionDto {
+  return (
+    isRecord(value) &&
+    isString(value.labelFa) &&
+    isString(value.labelEn) &&
+    ['user', 'ai', 'system'].includes(String(value.actor)) &&
+    isFiniteNumber(value.timestampMs) &&
+    Array.isArray(value.commands) &&
+    value.commands.every(isCommandDto) &&
+    Array.isArray(value.inverses) &&
+    value.inverses.every(isCommandDto) &&
+    Array.isArray(value.events) &&
+    value.events.every((event) => isRecord(event) && isString(event.kind))
+  );
+}
+
+export function isApplyResponseDto(value: unknown): value is ApplyResponseDto {
+  return (
+    isRecord(value) &&
+    isProjectDto(value.project) &&
+    isTransactionDto(value.transaction) &&
+    isFiniteNumber(value.undoDepth) &&
+    isFiniteNumber(value.redoDepth)
+  );
+}
+
+export function isBridgeInfoDto(value: unknown): value is BridgeInfoDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.bridgeVersion) &&
+    isFiniteNumber(value.irSchemaVersion) &&
+    isFiniteNumber(value.historySchemaVersion) &&
+    isFiniteNumber(value.defaultHistoryLimit)
+  );
+}

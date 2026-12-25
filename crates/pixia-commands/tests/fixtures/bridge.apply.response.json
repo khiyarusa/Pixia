@@ -1,0 +1,181 @@
+{
+  "project": {
+    "schemaVersion": 1,
+    "pixiaVersion": "0.1.0",
+    "name": "Golden Slice",
+    "nextId": 6,
+    "scenes": [
+      {
+        "id": 1,
+        "name": "Level 1",
+        "size": {
+          "width": 960,
+          "height": 540
+        },
+        "background": null,
+        "entities": [
+          {
+            "id": 2,
+            "name": "Hero",
+            "components": [
+              {
+                "type": "transform",
+                "x": 180.0,
+                "y": 216.0,
+                "rotation": 0.0,
+                "scaleX": 1.0,
+                "scaleY": 1.0,
+                "flipX": false,
+                "flipY": false
+              },
+              {
+                "type": "sprite",
+                "asset": 4,
+                "frame": 0,
+                "tint": "#ffffff",
+                "opacity": 0.75,
+                "sortingLayer": 0,
+                "orderInLayer": 0
+              },
+              {
+                "type": "body",
+                "kind": "dynamic",
+                "shape": "aabb",
+                "width": 32.0,
+                "height": 32.0,
+                "offsetX": 0.0,
+                "offsetY": 0.0,
+                "layer": 1,
+                "mask": 4294967295
+              },
+              {
+                "type": "platformerMotor",
+                "moveSpeed": 180.0,
+                "jumpPower": 420.0,
+                "coyoteTime": 0.1,
+                "jumpBuffer": 0.12,
+                "maxFall": 900.0
+              },
+              {
+                "type": "health",
+                "max": 100.0,
+                "current": 100.0,
+                "invincibleTime": 1.0
+              }
+            ]
+          },
+          {
+            "id": 3,
+            "name": "Coin",
+            "components": [
+              {
+                "type": "transform",
+                "x": 320.0,
+                "y": 180.0,
+                "rotation": 0.0,
+                "scaleX": 1.0,
+                "scaleY": 1.0,
+                "flipX": false,
+                "flipY": false
+              },
+              {
+                "type": "collectible",
+                "variable": 5,
+                "amount": 1.0,
+                "respawn": true
+              },
+              {
+                "type": "tag",
+                "tags": [
+                  "pickup",
+                  "coin"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "assets": [
+      {
+        "id": 4,
+        "name": "Hero",
+        "kind": "sprite",
+        "path": "assets/hero.png",
+        "source": "original Pixia art",
+        "licence": "CC0-1.0"
+      }
+    ],
+    "variables": [
+      {
+        "id": 5,
+        "name": "coins",
+        "scope": {
+          "kind": "global"
+        },
+        "value": {
+          "type": "number",
+          "value": 0.0
+        }
+      }
+    ]
+  },
+  "transaction": {
+    "labelFa": "2 تغییر",
+    "labelEn": "2 edits",
+    "actor": "user",
+    "timestampMs": 1798236116291,
+    "commands": [
+      {
+        "type": "moveEntity",
+        "entity": 2,
+        "x": 180.0,
+        "y": 216.0
+      },
+      {
+        "type": "setComponentField",
+        "entity": 2,
+        "kind": "sprite",
+        "field": "opacity",
+        "value": {
+          "type": "number",
+          "value": 0.75
+        }
+      }
+    ],
+    "inverses": [
+      {
+        "type": "moveEntity",
+        "entity": 2,
+        "x": 120.0,
+        "y": 240.5
+      },
+      {
+        "type": "setComponentField",
+        "entity": 2,
+        "kind": "sprite",
+        "field": "opacity",
+        "value": {
+          "type": "number",
+          "value": 1.0
+        }
+      }
+    ],
+    "events": [
+      {
+        "kind": "entityMoved",
+        "sceneId": 1,
+        "entityId": 2
+      },
+      {
+        "kind": "fieldSet",
+        "sceneId": 1,
+        "entityId": 2,
+        "componentKind": "sprite",
+        "field": "opacity"
+      }
+    ]
+  },
+  "undoDepth": 1,
+  "redoDepth": 0
+}
