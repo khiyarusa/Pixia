@@ -83,6 +83,9 @@ exactly in `package.json`, `package-lock.json`, `rust-toolchain.toml` and
 | thiserror | 2.0.24 | MIT/Apache-2.0 | Typed errors (no panics on user data) | 00+ |
 | proptest (dev) | 1.12.0 | MIT/Apache-2.0 | Property tests: command inverse, serialization round-trip, validation totality | 01 |
 | criterion (dev) | 0.8.2 | MIT/Apache-2.0 | Physics tick benchmarks (docs/10 budgets) | 05 |
+| png | 0.18.1 | MIT/Apache-2.0 | Decode/encode PNG for export atlas packing | 08 |
+| base64 | 0.23.1 | MIT/Apache-2.0 | Encode output bundle for the WASM bridge (same length-prefixed JSON protocol) | 08 |
+| crc32fast | 1.5.6 | MIT/Apache-2.0 | CRC32 for deterministic stored-zip export | 08 |
 
 Tauri's transitive Rust dependencies are pinned in `Cargo.lock` (committed).
 

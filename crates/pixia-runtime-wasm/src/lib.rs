@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 4;
+pub const ABI_VERSION: u32 = 5;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -195,6 +195,34 @@ pub extern "C" fn pixia_runtime_last_sound_ptr() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_last_sound_len() -> u32 {
     with_engine(|| 0, |engine| engine.last_sound_len() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Loads pre-compiled baked data JSON directly into the engine (exported
+/// games ship data.json and do not re-run the IR compiler). Returns
+/// `[u32 len LE][{"ok":bool,"error":...} JSON]`.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_load_baked(ptr: *mut u8, len: usize) -> *mut u8 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let response = match std::str::from_utf8(&input_box)
+        .ok()
+        .and_then(|text| serde_json::from_str::<pixia_compiler::BakedData>(text).ok())
+    {
+        Some(data) => {
+            ENGINE.with(|cell| {
+                *cell.borrow_mut() = Some(RuntimeEngine::from_baked(data, 0x5049_5849));
+            });
+            "{\"ok\":true}".to_string()
+        }
+        None => "{\"ok\":false,\"error\":{\"code\":\"badData\",\"message\":\"baked data JSON was invalid\"}}".to_string(),
+    };
+    let mut out = Vec::with_capacity(4 + response.len());
+    out.extend_from_slice(&(response.len() as u32).to_le_bytes());
+    out.extend_from_slice(response.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
 }
 
 #[cfg(test)]

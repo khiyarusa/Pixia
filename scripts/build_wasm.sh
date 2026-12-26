@@ -2,6 +2,7 @@
 # Build the browser-preview WASM artifacts from the real Rust crates:
 # - pixia_core.wasm: Command Bus / IR session (editor bridge)
 # - pixia_runtime.wasm: compiler + deterministic simulation (runtime shell)
+# - pixia_export.wasm: HTML5 packager (atlas, strip, credits, deterministic zip)
 # Usage: scripts/build_wasm.sh [--check]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -41,3 +42,4 @@ if [[ "${1:-}" == "--check" ]]; then
 fi
 build_one pixia-commands pixia_commands src/lib/wasm/pixia_core.wasm
 build_one pixia-runtime-wasm pixia_runtime_wasm src/lib/wasm/pixia_runtime.wasm
+build_one pixia-export pixia_export src/lib/wasm/pixia_export.wasm

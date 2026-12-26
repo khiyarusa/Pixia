@@ -11,6 +11,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
 import { preview } from 'vite';
 
 const require = createRequire(new URL('../tools/devtools/package.json', import.meta.url));
@@ -113,6 +116,57 @@ async function startRuntime(page) {
   }
   await page.waitForFunction(
     () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-started') === 'true',
+  );
+}
+
+// Deterministic scripted playtest: drives real keyboard events synchronised
+// to simulation ticks (right held, jump 4 of every 36 ticks — same script as
+// the native Rust playtest, independent of wall-clock jitter).
+async function scriptedPlay(page, selector, until) {
+  return page.evaluate(
+    ({ selector, until }) =>
+      new Promise((resolve) => {
+        const root = document.querySelector(selector);
+        if (!root) {
+          resolve({ error: 'missing runtime root' });
+          return;
+        }
+        const send = (type, code) => {
+          window.dispatchEvent(
+            new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }),
+          );
+        };
+        send('keydown', 'ArrowRight');
+        let spaceDown = false;
+        const started = performance.now();
+        const timer = setInterval(() => {
+          const tick = Number(root.getAttribute('data-tick-count') ?? '0');
+          const want = tick % 36 < 4;
+          if (want !== spaceDown) {
+            spaceDown = want;
+            send(spaceDown ? 'keydown' : 'keyup', 'Space');
+          }
+          const scene = root.getAttribute('data-active-scene');
+          const goal = root.getAttribute('data-goal');
+          const done =
+            (until === 'scene1' && scene === '1') ||
+            (until === 'goal' && goal === 'true') ||
+            performance.now() - started > 25000;
+          if (done) {
+            clearInterval(timer);
+            send('keyup', 'Space');
+            send('keyup', 'ArrowRight');
+            resolve({
+              tick,
+              scene,
+              goal,
+              vars: root.getAttribute('data-variables'),
+              timeout: performance.now() - started > 25000,
+            });
+          }
+        }, 1);
+      }),
+    { selector, until },
   );
 }
 
@@ -1135,27 +1189,12 @@ try {
     );
     check(perf.drawCalls <= 40, `sample draw calls <= 40 (${perf.drawCalls})`);
 
-    await page.keyboard.down('ArrowRight');
-    let finishedLevelOne = false;
-    let deadline = Date.now() + 16000;
-    while (Date.now() < deadline) {
-      await page.keyboard.down('Space');
-      await page.waitForTimeout(75);
-      await page.keyboard.up('Space');
-      await page.waitForTimeout(525);
-      const scene = await page
-        .locator('[data-testid="runtime-shell"]')
-        .getAttribute('data-active-scene');
-      if (scene === '1') {
-        finishedLevelOne = true;
-        break;
-      }
-    }
-    check(finishedLevelOne, `${viewport.tag} scripted inputs finish level 1`);
-    const playVars = await page
-      .locator('[data-testid="runtime-shell"]')
-      .getAttribute('data-variables');
-    const coinCount = Number((playVars ?? '0').split(',')[0] ?? '0');
+    const levelOneRun = await scriptedPlay(page, '[data-testid="runtime-shell"]', 'scene1');
+    check(
+      levelOneRun.scene === '1' && !levelOneRun.timeout,
+      `${viewport.tag} scripted inputs finish level 1`,
+    );
+    const coinCount = Number((levelOneRun.vars ?? '0').split(',')[0] ?? '0');
     check(coinCount >= 5, `${viewport.tag} playtest collects >= 5 coins (${coinCount})`);
     const afterLevelOne = await page.evaluate(() => {
       const shell = document.querySelector('[data-testid="runtime-shell"]');
@@ -1167,23 +1206,11 @@ try {
     check(afterLevelOne.scene === '1', `${viewport.tag} level 2 becomes active after goal`);
     check(afterLevelOne.health > 0, `${viewport.tag} hero survives level 1 (${afterLevelOne.health} hp)`);
 
-    let won = false;
-    deadline = Date.now() + 16000;
-    while (Date.now() < deadline) {
-      await page.keyboard.down('Space');
-      await page.waitForTimeout(75);
-      await page.keyboard.up('Space');
-      await page.waitForTimeout(525);
-      const goal = await page
-        .locator('[data-testid="runtime-shell"]')
-        .getAttribute('data-goal');
-      if (goal === 'true') {
-        won = true;
-        break;
-      }
-    }
-    await page.keyboard.up('ArrowRight');
-    check(won, `${viewport.tag} scripted inputs finish level 2 and win`);
+    const levelTwoRun = await scriptedPlay(page, '[data-testid="runtime-shell"]', 'goal');
+    check(
+      levelTwoRun.goal === 'true' && !levelTwoRun.timeout,
+      `${viewport.tag} scripted inputs finish level 2 and win`,
+    );
     await page.waitForSelector('[data-testid="runtime-win"]');
     await waitForPaint(page);
     const winFa = await page.evaluate(() => ({
@@ -1208,6 +1235,235 @@ try {
       `${viewport.tag} en win screen title`,
     );
     captureAndCompare(`win-en-${viewport.tag}.png`, await page.screenshot());
+    await context.close();
+  }
+
+  // ---- Stage 08: HTML5 export dialog, zip download, file:// + static-host playtest ----
+  {
+    const exportDir = '/tmp/opencode/pixia-export-stage08';
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`export-ui: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`export-ui: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await waitForPaint(page);
+    const dialogFa = await page.evaluate(() => ({
+      title: document.querySelector('[data-testid="export-dialog"] h2')?.textContent?.trim(),
+      targets: document.querySelectorAll('.target-row .target').length,
+      disabledTargets: document.querySelectorAll('.target-row .target:disabled').length,
+      steps: document.querySelectorAll('[data-testid="export-steps"] li').length,
+      icons: document.querySelectorAll('.icon-picker .icon-option').length,
+      dir: document.querySelector('[data-testid="export-dialog"]')?.getAttribute('dir'),
+    }));
+    check(dialogFa.title === 'خروجی HTML5', 'export dialog fa title');
+    check(dialogFa.targets === 3 && dialogFa.disabledTargets === 2, 'export dialog offers web now + desktop/android labelled soon');
+    check(dialogFa.steps === 3, 'export dialog shows 3 progress steps');
+    check(dialogFa.icons === 4, 'export dialog offers 4 real game icons');
+    check(dialogFa.dir === 'rtl', 'export dialog mirrors RTL in fa');
+    captureAndCompare('export-dialog-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="export-close"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await waitForPaint(page);
+    const dialogEn = await page.evaluate(() => ({
+      title: document.querySelector('[data-testid="export-dialog"] h2')?.textContent?.trim(),
+      dir: document.querySelector('[data-testid="export-dialog"]')?.getAttribute('dir'),
+      overflow: (() => {
+        const dlg = document.querySelector('.export-dialog');
+        return dlg ? dlg.scrollWidth - dlg.clientWidth : 0;
+      })(),
+    }));
+    check(dialogEn.title === 'HTML5 export', 'export dialog en title');
+    check(dialogEn.dir === 'ltr', 'export dialog mirrors LTR in en');
+    check(dialogEn.overflow <= 1, 'export dialog en no horizontal overflow');
+    captureAndCompare('export-dialog-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="export-close"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+
+    const downloadZip = async (fileName) => {
+      await page.locator('[data-testid="export-start"]').click();
+      await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+      const reportText = await page.locator('[data-testid="export-size-report"]').innerText();
+      const dlPromise = page.waitForEvent('download');
+      await page.locator('[data-testid="export-download"]').click();
+      const dl = await dlPromise;
+      await dl.saveAs(fileName);
+      return reportText;
+    };
+    const zipA = '/tmp/opencode/pixia-export-a.zip';
+    const zipB = '/tmp/opencode/pixia-export-b.zip';
+    const reportText = await downloadZip(zipA);
+    check(/ستم|MB|KB/.test(reportText), 'export size report shows readable sizes');
+    check(/پوستهٔ بازی/.test(reportText), 'export size report lists shell category in fa');
+    check(/حذف/.test(reportText), 'export report shows stripped unused assets');
+    captureAndCompare('export-done-fa-1280x800.png', await page.screenshot());
+
+    // Second export from the same project must be byte-identical.
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await downloadZip(zipB);
+    const hashA = createHash('sha256').update(readFileSync(zipA)).digest('hex');
+    const hashB = createHash('sha256').update(readFileSync(zipB)).digest('hex');
+    check(hashA === hashB, `two exports are byte-identical (sha256 ${hashA.slice(0, 12)})`);
+    check(await page.locator('[data-testid="export-run-now"]').isVisible(), 'export dialog offers run-now');
+
+    // Unzip the real exported artifact and inspect its contents.
+    execFileSync('rm', ['-rf', exportDir]);
+    execFileSync('mkdir', ['-p', exportDir]);
+    execFileSync('unzip', ['-q', zipA, '-d', exportDir]);
+    for (const required of [
+      'index.html',
+      'game.js',
+      'game-data.js',
+      'game.css',
+      'game.wasm',
+      'data.json',
+      'assets/atlas.png',
+      'CREDITS.txt',
+      'README.txt',
+      'manifest.json',
+    ]) {
+      check(existsSync(join(exportDir, required)), `export contains ${required}`);
+    }
+    const credits = readFileSync(join(exportDir, 'CREDITS.txt'), 'utf8');
+    check(credits.includes('CC0-1.0'), 'export CREDITS.txt records CC0 project assets');
+    check(credits.includes('Open Font License'), 'export CREDITS.txt records font licences');
+    const manifest = JSON.parse(readFileSync(join(exportDir, 'manifest.json'), 'utf8'));
+    check(manifest.entry === 'index.html' && manifest.offline === true, 'export manifest marks offline HTML5 entry');
+    const bundleBytes = manifest.files.reduce((sum, f) => sum + f.size, 0);
+    check(bundleBytes < 6 * 1024 * 1024, `export bundle total < 6 MB (${(bundleBytes / 1048576).toFixed(2)} MB)`);
+    const jsGzip = execFileSync('bash', ['-c', `gzip -9c '${join(exportDir, 'game.js')}' | wc -c`]).toString().trim();
+    const wasmGzip = execFileSync('bash', ['-c', `gzip -9c '${join(exportDir, 'game.wasm')}' | wc -c`]).toString().trim();
+    check(Number(jsGzip) <= 120 * 1024, `export game.js <= 120 KB gzip (${(Number(jsGzip) / 1024).toFixed(1)} KB)`);
+    check(Number(wasmGzip) <= 600 * 1024, `export game.wasm <= 600 KB gzip (${(Number(wasmGzip) / 1024).toFixed(1)} KB)`);
+
+    // file:// boot + full playtest (offline, no server) in a clean page.
+    const filePage = await context.newPage();
+    filePage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`export-file: ${msg.text()}`);
+    });
+    filePage.on('pageerror', (err) => errors.push(`export-file: ${err.message}`));
+    await filePage.goto(`file://${join(exportDir, 'index.html')}`);
+    await filePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    await waitForPaint(filePage);
+    const exportedInfo = await filePage.evaluate(() => ({
+      renderer: document.getElementById('game-root')?.getAttribute('data-renderer'),
+      startVisible: Boolean(document.querySelector('[data-testid="runtime-start-screen"]')),
+      loadingGone: !document.querySelector('[data-testid="export-loading"]'),
+      dir: document.documentElement.dir,
+      lang: document.documentElement.lang,
+    }));
+    check(exportedInfo.renderer === 'webgl2' || exportedInfo.renderer === 'canvas2d', 'exported game boots from file:// with real renderer');
+    check(exportedInfo.startVisible && exportedInfo.loadingGone, 'exported game shows start menu after loading');
+    check(exportedInfo.lang === 'fa' && exportedInfo.dir === 'rtl', 'exported game defaults fa RTL');
+    captureAndCompare('exported-menu-fa-1280x800.png', await filePage.screenshot());
+
+    await filePage.locator('[data-testid="export-lang"]').click();
+    await filePage.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(filePage);
+    check(
+      (await filePage.locator('[data-testid="runtime-start"]').textContent())?.includes('Start game'),
+      'exported game switches to English live',
+    );
+    await filePage.locator('[data-testid="runtime-start"]').click();
+    await filePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
+    );
+    await waitForPaint(filePage);
+    captureAndCompare('exported-gameplay-en-1280x800.png', await filePage.screenshot());
+
+    // Drive the real exported game with keyboard to finish level 1 (>=5 coins).
+    const exportLevelOne = await scriptedPlay(filePage, '#game-root', 'scene1');
+    check(
+      exportLevelOne.scene === '1' && !exportLevelOne.timeout,
+      'exported game file:// playtest finishes level 1',
+    );
+    const exportCoins = Number((exportLevelOne.vars ?? '0').split(',')[0] ?? '0');
+    check(exportCoins >= 5, `exported playtest collects >= 5 coins (${exportCoins})`);
+    const exportLevelTwo = await scriptedPlay(filePage, '#game-root', 'goal');
+    check(
+      exportLevelTwo.goal === 'true' && !exportLevelTwo.timeout,
+      'exported game file:// playtest finishes level 2 and wins',
+    );
+    await filePage.waitForSelector('[data-testid="runtime-win"]');
+    await waitForPaint(filePage);
+    const exportedWin = await filePage.evaluate(() => ({
+      title: document.querySelector('[data-testid="runtime-win"] h2')?.textContent?.trim(),
+      coins: document.querySelector('[data-testid="runtime-win-coins"]')?.textContent?.trim(),
+    }));
+    check(exportedWin.title === 'You win!', 'exported game win screen title en');
+    check(/Coins/.test(exportedWin.coins ?? ''), 'exported game win screen shows coins');
+    await filePage.close();
+
+    // Static-host boot test (no absolute paths, relative files only).
+    const exportPort = 4189;
+    const types = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'text/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json',
+      '.wasm': 'application/wasm',
+      '.png': 'image/png',
+      '.wav': 'audio/wav',
+      '.txt': 'text/plain; charset=utf-8',
+      '.woff2': 'font/woff2',
+    };
+    const staticServer = createServer((req, res) => {
+      const urlPath = decodeURIComponent((req.url ?? '/').split('?')[0]);
+      const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
+      const full = join(exportDir, rel);
+      if (!full.startsWith(exportDir) || !existsSync(full)) {
+        res.writeHead(404);
+        res.end('not found');
+        return;
+      }
+      const ext = full.slice(full.lastIndexOf('.'));
+      res.writeHead(200, { 'content-type': types[ext] ?? 'application/octet-stream' });
+      res.end(readFileSync(full));
+    });
+    await new Promise((resolve) => staticServer.listen(exportPort, '127.0.0.1', resolve));
+    const hostPage = await context.newPage();
+    hostPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`export-host: ${msg.text()}`);
+    });
+    hostPage.on('pageerror', (err) => errors.push(`export-host: ${err.message}`));
+    await hostPage.goto(`http://127.0.0.1:${exportPort}/index.html?lang=en`);
+    await hostPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    check(
+      (await hostPage.locator('[data-testid="runtime-start"]').textContent())?.includes('Start game'),
+      'exported game boots on a plain static host with a lang query',
+    );
+    await hostPage.close();
+    await new Promise((resolve) => staticServer.close(resolve));
     await context.close();
   }
 

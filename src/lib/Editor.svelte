@@ -4,6 +4,7 @@
   import EditorCanvas from './EditorCanvas.svelte';
   import RuntimePreview from './RuntimePreview.svelte';
   import BehaviourPanel from './BehaviourPanel.svelte';
+  import ExportDialog from './ExportDialog.svelte';
   import {
     COPY,
     type ChoiceId,
@@ -137,6 +138,7 @@
   let rendererKind = $state<RendererKind>('canvas2d');
   let loadedName = $state('');
   let toast = $state('');
+  let exportOpen = $state(false);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -360,7 +362,11 @@
   }
 
   function triggerExport(): void {
-    showToast(t.exportStub);
+    if (!project) return;
+    if (assetDrag) assetDrag = null;
+    if (playing) playing = false;
+    activePanel = null;
+    exportOpen = true;
   }
 
   function triggerSave(): void {
@@ -684,6 +690,13 @@
         target.isContentEditable);
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    if (exportOpen) {
+      if (event.key === 'Escape') {
+        exportOpen = false;
+        event.preventDefault();
+      }
+      return;
+    }
     if (playing) {
       if (event.key === 'Escape' || event.key === 'F5') {
         event.preventDefault();
@@ -1382,6 +1395,10 @@
       </span>
     </div>
   </footer>
+
+  {#if exportOpen && project}
+    <ExportDialog {lang} {project} onClose={() => (exportOpen = false)} />
+  {/if}
 
   <div class="toast {toast !== '' ? 'show' : ''}" role="status" aria-live="polite">
     {toast}

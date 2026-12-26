@@ -1,0 +1,203 @@
+// HTML5 export bridge: gathers project assets/fonts/shell, calls the Rust
+// packager (pixia_export.wasm), and offers zip download + run-now preview.
+// Rust owns validation, atlas packing, stripping, credits and deterministic zip.
+import exportWasmUrl from './wasm/pixia_export.wasm?url';
+import runtimeWasmUrl from './wasm/pixia_runtime.wasm?url';
+import gameJsSource from './export-game.js?raw';
+import gameCssSource from './export-game.css?raw';
+import type { ProjectDto } from './bridge';
+
+const assetModules = import.meta.glob('../../assets-cc0/**/*.{png,wav}', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+}) as Record<string, string>;
+
+const FONT_FILES = [
+  'Vazirmatn-Variable.woff2',
+  'Inter-Variable.woff2',
+  'OFL-Vazirmatn.txt',
+  'OFL-Inter.txt',
+] as const;
+
+export interface ExportedFileInfo {
+  path: string;
+  size: number;
+  hash: string;
+}
+
+export interface ExportReport {
+  title: string;
+  engine: string;
+  schemaVersion: number;
+  sceneCount: number;
+  files: ExportedFileInfo[];
+  totalBytes: number;
+  zipBytes: number;
+  zipHash: string;
+  categories: Record<string, number>;
+  stripped: string[];
+  warnings: string[];
+}
+
+export interface ExportResult {
+  zipBytes: Uint8Array;
+  runHtml: string;
+  report: ExportReport;
+  fileName: string;
+}
+
+interface ExportResponseDto {
+  ok: boolean;
+  zipBase64?: string;
+  runHtml?: string;
+  report?: ExportReport;
+  error?: { code: string; message: string };
+}
+
+interface ExportWasmExports {
+  memory: WebAssembly.Memory;
+  pixia_alloc: (len: number) => number;
+  pixia_free: (ptr: number, len: number) => void;
+  pixia_export_call: (ptr: number, len: number) => number;
+}
+
+let exportWasmPromise: Promise<ExportWasmExports> | null = null;
+
+async function loadExportWasm(): Promise<ExportWasmExports> {
+  if (!exportWasmPromise) {
+    exportWasmPromise = (async () => {
+      const response = await fetch(exportWasmUrl);
+      if (!response.ok) throw new Error(`Export packager failed to load (${response.status})`);
+      const bytes = await response.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes, {});
+      return instance.exports as unknown as ExportWasmExports;
+    })().catch((error: unknown) => {
+      exportWasmPromise = null;
+      throw error;
+    });
+  }
+  return exportWasmPromise;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(text: string): Uint8Array {
+  const binary = atob(text);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+function assetModuleUrl(assetPath: string): string | undefined {
+  const suffix = `/${assetPath}`;
+  for (const [key, url] of Object.entries(assetModules)) {
+    if (key.endsWith(suffix)) return url;
+  }
+  return undefined;
+}
+
+async function fetchBase64(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Could not load export input (${response.status})`);
+  return bytesToBase64(new Uint8Array(await response.arrayBuffer()));
+}
+
+export function exportFileName(projectName: string): string {
+  const slug = projectName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0600-\u06FF]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${slug || 'pixia-game'}-html5.zip`;
+}
+
+/**
+ * Runs the real Rust HTML5 packager for the current project.
+ * Progress: 0 = validate/prepare, 1 = pack assets, 2 = wasm emit, 3 = done.
+ */
+export async function exportHtml5(
+  project: ProjectDto,
+  onProgress?: (step: number) => void,
+  outputName?: string,
+  icon?: string,
+): Promise<ExportResult> {
+  onProgress?.(0);
+  const neededPaths = new Set<string>();
+  for (const asset of project.assets) {
+    if (/\.(png|wav)$/i.test(asset.path)) neededPaths.add(asset.path);
+  }
+  const assetFiles: Record<string, string> = {};
+  for (const path of neededPaths) {
+    const url = assetModuleUrl(path);
+    if (!url) throw new Error(`Asset is not bundled: ${path}`);
+    assetFiles[path] = await fetchBase64(url);
+  }
+  const fonts: Record<string, string> = {};
+  for (const name of FONT_FILES) {
+    const url = new URL(`fonts/${name}`, document.baseURI).href;
+    fonts[name] = await fetchBase64(url);
+  }
+  const runtimeWasm = await fetchBase64(runtimeWasmUrl);
+  onProgress?.(1);
+  const wasm = await loadExportWasm();
+  const request = {
+    project,
+    assetFiles,
+    runtimeWasm,
+    gameJs: gameJsSource,
+    fonts,
+    gameCss: gameCssSource,
+    icon: icon ?? 'logo',
+  };
+  const encoded = new TextEncoder().encode(JSON.stringify(request));
+  const inPtr = wasm.pixia_alloc(encoded.length);
+  new Uint8Array(wasm.memory.buffer, inPtr, encoded.length).set(encoded);
+  const outPtr = wasm.pixia_export_call(inPtr, encoded.length);
+  const view = new DataView(wasm.memory.buffer);
+  const length = view.getUint32(outPtr, true);
+  const payload = new Uint8Array(wasm.memory.buffer, outPtr + 4, length);
+  const text = new TextDecoder().decode(payload);
+  wasm.pixia_free(outPtr, 4 + length);
+  onProgress?.(2);
+  const response = JSON.parse(text) as ExportResponseDto;
+  if (!response.ok || !response.zipBase64 || !response.runHtml || !response.report) {
+    const message = response.error?.message ?? 'Export failed';
+    throw new Error(message);
+  }
+  const zipBytes = base64ToBytes(response.zipBase64);
+  onProgress?.(3);
+  const title = outputName?.trim() || project.name;
+  return {
+    zipBytes,
+    runHtml: response.runHtml,
+    report: response.report,
+    fileName: exportFileName(title),
+  };
+}
+
+export function downloadExportZip(result: ExportResult): void {
+  const blob = new Blob([result.zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = result.fileName;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export function openExportedGame(result: ExportResult): void {
+  const blob = new Blob([result.runHtml], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  window.open(url, '_blank', 'noopener');
+}

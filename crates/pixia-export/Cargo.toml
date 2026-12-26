@@ -4,7 +4,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+crate-type = ["rlib", "cdylib"]
+
 [dependencies]
 pixia-ir.workspace = true
 pixia-compiler.workspace = true
 thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png = "0.18.1"
+base64 = "0.23.1"
+crc32fast = "1.5.6"
+
+[dev-dependencies]
+pixia-commands = { path = "../pixia-commands" }

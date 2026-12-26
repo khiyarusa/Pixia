@@ -88,6 +88,32 @@ export interface EditorCopy {
   saveStub: string;
   playStub: string;
   exportStub: string;
+  exportUi: {
+    dialogTitle: string;
+    dialogSubtitle: string;
+    targetWeb: string;
+    targetDesktop: string;
+    targetAndroid: string;
+    soon: string;
+    nameLabel: string;
+    iconLabel: string;
+    start: string;
+    steps: string[];
+    exporting: string;
+    done: string;
+    totalSize: string;
+    zipSize: string;
+    runNow: string;
+    downloadZip: string;
+    close: string;
+    strippedTitle: string;
+    strippedNone: string;
+    filesTitle: string;
+    warningsTitle: string;
+    errorPrefix: string;
+    runBlocked: string;
+    category: Record<string, string>;
+  };
   runtimeLoading: string;
   runtimeError: string;
   runtimeHint: string;
@@ -254,6 +280,40 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'ذخیرهٔ پروژه توی مرحله‌های بعد فعال می‌شه.',
       playStub: 'موتور بازی توی مرحلهٔ بعد راه می‌افته.',
       exportStub: 'خروجی گرفتن توی مرحلهٔ بعد فعال می‌شه.',
+      exportUi: {
+        dialogTitle: 'خروجی HTML5',
+        dialogSubtitle: 'یه بازی مستقل بساز که بدون اینترنت و با دوبار کلیک روی index.html اجرا می‌شه.',
+        targetWeb: 'وب (HTML5)',
+        targetDesktop: 'کامپیوتر',
+        targetAndroid: 'اندروید',
+        soon: 'به‌زودی',
+        nameLabel: 'اسم فایل خروجی',
+        iconLabel: 'آیکون بازی',
+        start: 'خروجی HTML5 بگیر',
+        steps: ['بررسی پروژه', 'چیدن تصویرها و صداها', 'ساخت فایل نهایی'],
+        exporting: 'داریم آماده می‌کنیم…',
+        done: 'آماده‌ست!',
+        totalSize: 'حجم کل',
+        zipSize: 'حجم فایل زیپ',
+        runNow: 'همین‌جا اجرا کن',
+        downloadZip: 'دانلود زیپ',
+        close: 'بستن',
+        strippedTitle: 'چیزهای استفاده‌نشده که حذف شدن',
+        strippedNone: 'همه‌چیز استفاده شده.',
+        filesTitle: 'فایل‌های خروجی',
+        warningsTitle: 'نکته‌ها',
+        errorPrefix: 'خروجی ساخته نشد: ',
+        runBlocked: 'مرورگر پنجرهٔ بازی رو باز نکرد؛ فایل زیپ رو دانلود کن.',
+        category: {
+          shell: 'پوستهٔ بازی',
+          wasm: 'هستهٔ شبیه‌سازی',
+          data: 'دادهٔ کامپایل‌شده',
+          atlas: 'اطلس تصویرها',
+          audio: 'صداها',
+          fonts: 'فونت‌ها',
+          docs: 'راهنما و مجوزها',
+        },
+      },
       runtimeLoading: 'داریم بازی رو آماده می‌کنیم…',
       runtimeError: 'بازی بالا نیومد؛ دوباره «اجرا کن» رو بزن.',
       runtimeHint: 'با کلیدهای جهت‌نما یا WASD حرکت کن؛ Space بپر، Shift بدو، Esc برگرد.',
@@ -460,6 +520,40 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'Project saving turns on in a later stage.',
       playStub: 'The game runtime lands in the next stage.',
       exportStub: 'Export turns on in the next stage.',
+      exportUi: {
+        dialogTitle: 'HTML5 export',
+        dialogSubtitle: 'Build a standalone game that runs offline by double-clicking index.html.',
+        targetWeb: 'Web (HTML5)',
+        targetDesktop: 'Desktop',
+        targetAndroid: 'Android',
+        soon: 'Soon',
+        nameLabel: 'Output file name',
+        iconLabel: 'Game icon',
+        start: 'Export HTML5',
+        steps: ['Validate project', 'Pack images and audio', 'Build final files'],
+        exporting: 'Building…',
+        done: 'Ready!',
+        totalSize: 'Total size',
+        zipSize: 'Zip size',
+        runNow: 'Run now',
+        downloadZip: 'Download zip',
+        close: 'Close',
+        strippedTitle: 'Unused items stripped',
+        strippedNone: 'Everything is used.',
+        filesTitle: 'Exported files',
+        warningsTitle: 'Notes',
+        errorPrefix: 'Export failed: ',
+        runBlocked: 'The browser blocked the game window — download the zip instead.',
+        category: {
+          shell: 'Game shell',
+          wasm: 'Simulation core',
+          data: 'Compiled data',
+          atlas: 'Image atlas',
+          audio: 'Audio',
+          fonts: 'Fonts',
+          docs: 'Docs & licences',
+        },
+      },
       runtimeLoading: 'Getting your game ready…',
       runtimeError: 'The game could not start — hit Play again.',
       runtimeHint: 'Arrow keys or WASD to move, Space to jump, Shift to run, Esc to stop.',

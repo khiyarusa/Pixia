@@ -1,0 +1,860 @@
+/* Pixia standalone HTML5 game shell (stage 08).
+ * Same Rust/WASM simulation core as the editor preview; classic script so the
+ * exported folder runs offline from file:// with no fetch/module CORS. */
+(function () {
+  'use strict';
+  var B = window.__PIXIA_BUNDLE__;
+  if (!B) return;
+  var data = B.data;
+  var ABI = 5;
+  var FIXED_DT = 1 / 60;
+  var MAX_VERTICES = 16384;
+  var VERTEX_FLOATS = 8;
+  var QUAD = [[0, 0], [1, 0], [0, 1], [1, 0], [1, 1], [0, 1]];
+  var T = {
+    fa: {
+      loading: 'در حال بارگذاری…',
+      subtitle: 'دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.',
+      start: 'شروع بازی',
+      controls: 'با کلیدهای جهت‌ها یا A/D برو، Space برای پرش، Shift برای دویدن.',
+      coins: 'سکه',
+      winTitle: 'بردی!',
+      winSubtitle: 'هر دو مرحله رو تموم کردی.',
+      replay: 'دوباره بازی کن',
+      hint: 'با جهت‌ها یا A/D برو، Space پرش، Shift دویدن',
+      lang: 'English',
+    },
+    en: {
+      loading: 'Loading…',
+      subtitle: 'Two short levels — grab the coins and reach the flag.',
+      start: 'Start game',
+      controls: 'Arrow keys or WASD to move, Space to jump, Shift to run.',
+      coins: 'Coins',
+      winTitle: 'You win!',
+      winSubtitle: 'You cleared both levels.',
+      replay: 'Play again',
+      hint: 'Arrows/WASD move · Space jump · Shift run',
+      lang: 'فارسی',
+    },
+  };
+  var lang = 'fa';
+  try {
+    var q = new URLSearchParams(window.location.search).get('lang');
+    if (q === 'fa' || q === 'en') lang = q;
+    else if (B.lang === 'fa' || B.lang === 'en') lang = B.lang;
+  } catch (e) { /* default fa */ }
+  var root = document.getElementById('game-root');
+  if (!root) return;
+
+  function el(tag, attrs, html) {
+    var node = document.createElement(tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (Object.prototype.hasOwnProperty.call(attrs, k)) node.setAttribute(k, attrs[k]);
+      }
+    }
+    if (html !== undefined) node.innerHTML = html;
+    return node;
+  }
+  var HEART_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.1C.9 8.3 3 5 6.4 5c2 0 3.7 1.1 4.6 2.6h2C13.9 6.1 15.6 5 17.6 5 21 5 23.1 8.3 21.6 11.9 19.5 16.4 12 21 12 21z"/></svg>';
+  var COIN_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/></svg>';
+  var PLAY_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5-12-7.5z"/></svg>';
+  var RESET_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/></svg>';
+  var SPARK_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2z"/></svg>';
+
+  var canvas = el('canvas', { id: 'game-canvas' });
+  var badge = el('div', { class: 'export-badge', html: '<i></i>Pixia' });
+  var langBtn = el('button', { class: 'lang-btn', type: 'button', 'data-testid': 'export-lang' });
+  var hud = el('div', { class: 'runtime-hud', 'data-testid': 'runtime-hud' });
+  var hint = el('div', { class: 'runtime-hint' });
+  var creator = el('div', { class: 'creator-corner', html: 'ساختهٔ امین' });
+  var layer = el('div', { id: 'screen-layer' });
+  root.appendChild(canvas);
+  root.appendChild(badge);
+  root.appendChild(langBtn);
+  root.appendChild(hud);
+  root.appendChild(hint);
+  root.appendChild(creator);
+  root.appendChild(layer);
+  hud.style.display = 'none';
+  hint.style.display = 'none';
+
+  function tr() { return T[lang]; }
+  function applyLangDom() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
+    langBtn.textContent = tr().lang;
+    hint.textContent = tr().hint;
+    hud.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    var loadingText = document.querySelector('.loading-text');
+    if (loadingText) loadingText.textContent = tr().loading;
+  }
+  langBtn.addEventListener('click', function () {
+    lang = lang === 'fa' ? 'en' : 'fa';
+    applyLangDom();
+    if (state === 'start') renderStart();
+    else if (state === 'win') renderWin();
+  });
+  applyLangDom();
+
+  function b64ToBytes(text) {
+    var bin = atob(text);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function hexRgb(value) {
+    if (typeof value === 'string' && value.length === 7 && value[0] === '#') {
+      var r = parseInt(value.slice(1, 3), 16);
+      var g = parseInt(value.slice(3, 5), 16);
+      var b = parseInt(value.slice(5, 7), 16);
+      if (!isNaN(r) && !isNaN(g) && !isNaN(b)) return [r / 255, g / 255, b / 255];
+    }
+    return [1, 1, 1];
+  }
+
+  /* ---------------- Renderer (WebGL2 batch + Canvas2D fallback) ---------------- */
+  function GameRenderer(canvasEl, atlasCanvas) {
+    this.canvas = canvasEl;
+    this.atlas = atlasCanvas;
+    this.gl = null;
+    this.ctx2d = null;
+    this.kind = 'canvas2d';
+    this.cssWidth = 1;
+    this.cssHeight = 1;
+    this.deviceWidth = 1;
+    this.deviceHeight = 1;
+    this.sceneWidth = 960;
+    this.sceneHeight = 540;
+    this.sceneBackground = [12 / 255, 14 / 255, 20 / 255];
+    this.tiles = [];
+    this.entities = [];
+    this.tileMap = {};
+    this.backgroundRect = null;
+    this.playerStateIndex = null;
+    this.sceneIndex = -1;
+    this.cameraX = 0;
+    this.lastPlayerVy = 0;
+    this.drawCalls = 0;
+    this.vertexData = new Float32Array(MAX_VERTICES * VERTEX_FLOATS);
+    this.particles = [];
+    for (var i = 0; i < 64; i += 1) {
+      this.particles.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, born: 0, life: 24, color: [1, 1, 1], size: 4 });
+    }
+    this.nextParticle = 0;
+    var gl = null;
+    try {
+      gl = canvasEl.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'low-power' });
+    } catch (e) { gl = null; }
+    if (gl && this.initWebGL(gl)) {
+      this.gl = gl;
+      this.kind = 'webgl2';
+    } else {
+      this.ctx2d = canvasEl.getContext('2d');
+      if (!this.ctx2d) throw new Error('No renderer context');
+      this.kind = 'canvas2d';
+    }
+  }
+  GameRenderer.prototype.initWebGL = function (gl) {
+    var vs = '#version 300 es\nin vec2 a_position; in vec2 a_uv; in vec4 a_color; out vec2 v_uv; out vec4 v_color;\nvoid main(){ gl_Position = vec4(a_position, 0.0, 1.0); v_uv = a_uv; v_color = a_color; }';
+    var fs = '#version 300 es\nprecision mediump float; uniform sampler2D u_texture; in vec2 v_uv; in vec4 v_color; out vec4 o;\nvoid main(){ o = v_color.a < 0.0 ? vec4(v_color.rgb, 1.0) : texture(u_texture, v_uv) * v_color; }';
+    function compile(type, src) {
+      var sh = gl.createShader(type);
+      if (!sh) return null;
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) return null;
+      return sh;
+    }
+    var vsh = compile(gl.VERTEX_SHADER, vs);
+    var fsh = compile(gl.FRAGMENT_SHADER, fs);
+    if (!vsh || !fsh) return false;
+    var prog = gl.createProgram();
+    gl.attachShader(prog, vsh);
+    gl.attachShader(prog, fsh);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return false;
+    this.program = prog;
+    this.vao = gl.createVertexArray();
+    this.vbo = gl.createBuffer();
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.vertexData.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, VERTEX_FLOATS * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, VERTEX_FLOATS * 4, 8);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, VERTEX_FLOATS * 4, 16);
+    gl.bindVertexArray(null);
+    this.texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas);
+    gl.useProgram(prog);
+    gl.uniform1i(gl.getUniformLocation(prog, 'u_texture'), 0);
+    return true;
+  };
+  GameRenderer.prototype.resize = function (w, h, dpr) {
+    var d = Math.min(2, dpr || 1);
+    var width = Math.max(1, Math.round(w * d));
+    var height = Math.max(1, Math.round(h * d));
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
+    this.cssWidth = Math.max(1, w);
+    this.cssHeight = Math.max(1, h);
+    this.deviceWidth = width;
+    this.deviceHeight = height;
+    if (this.gl) this.gl.viewport(0, 0, width, height);
+  };
+  GameRenderer.prototype.setScene = function (index) {
+    var scene = data.scenes[index] || data.scenes[0];
+    this.sceneIndex = index;
+    this.sceneWidth = Math.max(1, (scene && scene.width) || 960);
+    this.sceneHeight = Math.max(1, (scene && scene.height) || 540);
+    this.sceneBackground = scene && scene.background ? hexRgb(scene.background) : [12 / 255, 14 / 255, 20 / 255];
+    this.tiles = [];
+    this.entities = [];
+    this.tileMap = {};
+    this.backgroundRect = null;
+    this.playerStateIndex = null;
+    this.cameraX = 0;
+    this.lastPlayerVy = 0;
+    for (var p = 0; p < this.particles.length; p += 1) this.particles[p].active = false;
+    var rectByAsset = {};
+    var framesByAsset = {};
+    for (var i = 0; i < data.assets.length; i += 1) {
+      var asset = data.assets[i];
+      if (asset.atlas) rectByAsset[asset.id] = asset.atlas;
+      framesByAsset[asset.id] = asset.frames || 1;
+      if (asset.path && /background\.png$/.test(asset.path) && asset.atlas) this.backgroundRect = asset.atlas;
+    }
+    for (var t = 0; t < data.tileAssets.length; t += 1) {
+      var ta = data.tileAssets[t];
+      var tr = rectByAsset[ta.assetId];
+      if (tr) this.tileMap[ta.tile] = tr;
+    }
+    if (!scene) return;
+    for (var l = 0; l < scene.layers.length; l += 1) {
+      var layer = scene.layers[l];
+      if (!layer.visible || layer.kind === 'collision') continue;
+      for (var c = 0; c < layer.cells.length; c += 1) {
+        var cell = layer.cells[c];
+        if (cell.tile === 0) continue;
+        var rect = this.tileMap[cell.tile];
+        if (!rect) continue;
+        this.tiles.push({ x: cell.x * layer.tileSize, y: cell.y * layer.tileSize, size: layer.tileSize, rect: rect });
+      }
+    }
+    var stateIndex = 0;
+    var visuals = [];
+    for (var e = 0; e < scene.entities.length; e += 1) {
+      var entity = scene.entities[e];
+      var transform = null;
+      var sprite = null;
+      var tags = [];
+      for (var k = 0; k < entity.components.length; k += 1) {
+        var comp = entity.components[k];
+        if (comp.type === 'transform') transform = comp;
+        else if (comp.type === 'sprite') sprite = comp;
+        else if (comp.type === 'tag') tags = comp.tags || [];
+      }
+      if (!transform) continue;
+      var er = sprite && sprite.asset !== null && sprite.asset !== undefined ? rectByAsset[sprite.asset] : null;
+      if (sprite && er) {
+        var isPlayer = tags.indexOf('player') >= 0;
+        var isEnemy = tags.indexOf('enemy') >= 0;
+        if (isPlayer && this.playerStateIndex === null) this.playerStateIndex = stateIndex;
+        visuals.push({
+          stateIndex: stateIndex,
+          rect: er,
+          x: transform.x,
+          y: transform.y,
+          opacity: Math.min(1, Math.max(0, sprite.opacity)),
+          rotation: transform.rotation,
+          scaleX: transform.scaleX,
+          scaleY: transform.scaleY,
+          tint: hexRgb(sprite.tint),
+          order: sprite.sortingLayer * 1000 + sprite.orderInLayer,
+          frames: (sprite.asset !== null ? framesByAsset[sprite.asset] : 1) || 1,
+          isPlayer: isPlayer,
+          isEnemy: isEnemy,
+        });
+      }
+      stateIndex += 1;
+    }
+    visuals.sort(function (a, b) { return a.order - b.order || a.stateIndex - b.stateIndex; });
+    this.entities = visuals;
+  };
+  GameRenderer.prototype.toClipX = function (x, scale, offsetX) {
+    return ((x * scale + offsetX) / this.cssWidth) * 2 - 1;
+  };
+  GameRenderer.prototype.toClipY = function (y, scale, offsetY) {
+    return 1 - ((y * scale + offsetY) / this.cssHeight) * 2;
+  };
+  GameRenderer.prototype.frameFor = function (visual, prev, cur, alpha, tick) {
+    if (visual.frames <= 1) return 0;
+    var o = visual.stateIndex * 8;
+    var vx = (prev[o + 3] || 0) + ((cur[o + 3] || 0) - (prev[o + 3] || 0)) * alpha;
+    var vy = (prev[o + 4] || 0) + ((cur[o + 4] || 0) - (prev[o + 4] || 0)) * alpha;
+    if (visual.isPlayer && visual.frames >= 5) {
+      if (vy < -30) return 3;
+      if (vy > 40) return 4;
+      if (Math.abs(vx) > 15) return 1 + (Math.floor(tick / 6) % 2);
+      return 0;
+    }
+    if (visual.isEnemy && visual.frames >= 2) return Math.floor(tick / 10) % 2;
+    return 0;
+  };
+  GameRenderer.prototype.emitParticle = function (x, y, vx, vy, tick, life, size, color) {
+    var p = this.particles[this.nextParticle];
+    this.nextParticle = (this.nextParticle + 1) % this.particles.length;
+    p.active = true; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.born = tick; p.life = life; p.size = size; p.color = color;
+  };
+  GameRenderer.prototype.burst = function (x, y, tick, count, gold) {
+    for (var i = 0; i < count; i += 1) {
+      var angle = ((-0.5 + (i + 0.5) / count) * Math.PI) / 1.4;
+      var speed = gold ? 1.6 + (i % 3) * 0.35 : 0.9 + (i % 2) * 0.3;
+      var color = gold ? (i % 2 === 0 ? [1, 0.78, 0.25] : [1, 0.93, 0.62]) : [0.78, 0.85, 0.98];
+      this.emitParticle(x, y, Math.sin(angle) * speed, -Math.cos(angle) * speed, tick, gold ? 26 : 18, gold ? 4 : 3, color);
+    }
+  };
+  GameRenderer.prototype.spawnCollectBurst = function (prev, cur, tick) {
+    if (this.playerStateIndex === null) return;
+    var o = this.playerStateIndex * 8;
+    this.burst((cur[o + 1] || 0) + 20, (cur[o + 2] || 0) + 14, tick, 9, true);
+  };
+  GameRenderer.prototype.render = function (prev, cur, alpha, tick) {
+    var scale, offsetX, offsetY;
+    var follow = this.sceneWidth > 960 && this.playerStateIndex !== null;
+    if (follow) {
+      scale = this.cssHeight / this.sceneHeight;
+      var viewW = this.cssWidth / scale;
+      var o = this.playerStateIndex * 8;
+      var px = (prev[o + 1] || 0) + ((cur[o + 1] || 0) - (prev[o + 1] || 0)) * alpha;
+      var vx = (prev[o + 3] || 0) + ((cur[o + 3] || 0) - (prev[o + 3] || 0)) * alpha;
+      var look = Math.max(-80, Math.min(80, vx * 0.18));
+      var maxCam = Math.max(0, this.sceneWidth - viewW);
+      var desired = Math.max(0, Math.min(maxCam, px + 16 + look - viewW * 0.45));
+      var dz = viewW * 0.1;
+      var diff = desired - this.cameraX;
+      if (diff > dz) this.cameraX += diff - dz;
+      else if (diff < -dz) this.cameraX += diff + dz;
+      this.cameraX = Math.max(0, Math.min(maxCam, this.cameraX));
+      offsetX = -this.cameraX * scale;
+      offsetY = 0;
+    } else {
+      scale = Math.min(this.cssWidth / this.sceneWidth, this.cssHeight / this.sceneHeight);
+      offsetX = (this.cssWidth - this.sceneWidth * scale) / 2;
+      offsetY = (this.cssHeight - this.sceneHeight * scale) / 2;
+      this.cameraX = 0;
+    }
+    var bgOffset = this.backgroundRect ? -this.cameraX * 0.35 : 0;
+    if (this.playerStateIndex !== null) {
+      var po = this.playerStateIndex * 8;
+      var pvy = (prev[po + 4] || 0) + ((cur[po + 4] || 0) - (prev[po + 4] || 0)) * alpha;
+      if (this.lastPlayerVy > 140 && Math.abs(pvy) < 12) {
+        var lx = (prev[po + 1] || 0) + ((cur[po + 1] || 0) - (prev[po + 1] || 0)) * alpha;
+        var ly = (prev[po + 2] || 0) + ((cur[po + 2] || 0) - (prev[po + 2] || 0)) * alpha;
+        this.burst(lx + 20, ly + 44, tick, 6, false);
+      }
+      this.lastPlayerVy = pvy;
+    }
+    if (this.gl) this.renderWebGL(prev, cur, alpha, tick, scale, offsetX, offsetY, bgOffset);
+    else this.renderCanvas2D(prev, cur, alpha, tick, scale, offsetX, offsetY, bgOffset);
+  };
+  GameRenderer.prototype.renderWebGL = function (prev, cur, alpha, tick, scale, offsetX, offsetY, bgOffset) {
+    var gl = this.gl;
+    if (!gl) return;
+    gl.viewport(0, 0, this.deviceWidth, this.deviceHeight);
+    gl.clearColor(this.sceneBackground[0], this.sceneBackground[1], this.sceneBackground[2], 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    var arr = this.vertexData;
+    var vc = 0;
+    var aw = this.atlas.width, ah = this.atlas.height;
+    if (this.backgroundRect) {
+      var bg = this.backgroundRect;
+      var viewW = this.cssWidth / scale;
+      var startK = Math.floor((this.cameraX - bgOffset) / this.sceneWidth) - 1;
+      var endK = Math.ceil((this.cameraX + viewW - bgOffset) / this.sceneWidth) + 1;
+      var u1 = bg.x / aw, v1 = bg.y / ah, u2 = (bg.x + bg.width) / aw, v2 = (bg.y + bg.height) / ah;
+      for (var k = startK; k <= endK && vc + 6 <= MAX_VERTICES; k += 1) {
+        var bx = bgOffset + k * this.sceneWidth;
+        var bx1 = this.toClipX(bx, scale, offsetX), bx2 = this.toClipX(bx + this.sceneWidth, scale, offsetX);
+        var by1 = this.toClipY(0, scale, offsetY), by2 = this.toClipY(this.sceneHeight, scale, offsetY);
+        for (var q = 0; q < 6; q += 1) {
+          var ux = QUAD[q][0], uy = QUAD[q][1];
+          var oo = vc * VERTEX_FLOATS;
+          arr[oo] = ux === 0 ? bx1 : bx2; arr[oo + 1] = uy === 0 ? by1 : by2;
+          arr[oo + 2] = ux === 0 ? u1 : u2; arr[oo + 3] = uy === 0 ? v1 : v2;
+          arr[oo + 4] = 0.55; arr[oo + 5] = 0.55; arr[oo + 6] = 0.62; arr[oo + 7] = 1;
+          vc += 1;
+        }
+      }
+    }
+    for (var t = 0; t < this.tiles.length && vc + 6 <= MAX_VERTICES; t += 1) {
+      var tile = this.tiles[t];
+      var tx1 = this.toClipX(tile.x, scale, offsetX), tx2 = this.toClipX(tile.x + tile.size, scale, offsetX);
+      var ty1 = this.toClipY(tile.y, scale, offsetY), ty2 = this.toClipY(tile.y + tile.size, scale, offsetY);
+      var tu1 = tile.rect.x / aw, tv1 = tile.rect.y / ah, tu2 = (tile.rect.x + tile.rect.width) / aw, tv2 = (tile.rect.y + tile.rect.height) / ah;
+      for (var q2 = 0; q2 < 6; q2 += 1) {
+        var ux2 = QUAD[q2][0], uy2 = QUAD[q2][1], o2 = vc * VERTEX_FLOATS;
+        arr[o2] = ux2 === 0 ? tx1 : tx2; arr[o2 + 1] = uy2 === 0 ? ty1 : ty2;
+        arr[o2 + 2] = ux2 === 0 ? tu1 : tu2; arr[o2 + 3] = uy2 === 0 ? tv1 : tv2;
+        arr[o2 + 4] = 1; arr[o2 + 5] = 1; arr[o2 + 6] = 1; arr[o2 + 7] = 1;
+        vc += 1;
+      }
+    }
+    for (var i = 0; i < this.entities.length && vc + 6 <= MAX_VERTICES; i += 1) {
+      var visual = this.entities[i];
+      var eo = visual.stateIndex * 8;
+      var px = prev[eo + 1] !== undefined ? prev[eo + 1] : visual.x;
+      var py = prev[eo + 2] !== undefined ? prev[eo + 2] : visual.y;
+      var cx = cur[eo + 1] !== undefined ? cur[eo + 1] : px;
+      var cy = cur[eo + 2] !== undefined ? cur[eo + 2] : py;
+      var x = px + (cx - px) * alpha, y = py + (cy - py) * alpha;
+      var pr = prev[eo + 5] !== undefined ? prev[eo + 5] : visual.rotation;
+      var cr = cur[eo + 5] !== undefined ? cur[eo + 5] : pr;
+      var rot = pr + (cr - pr) * alpha;
+      var sx = (prev[eo + 6] !== undefined ? prev[eo + 6] : visual.scaleX) + ((cur[eo + 6] !== undefined ? cur[eo + 6] : visual.scaleX) - (prev[eo + 6] !== undefined ? prev[eo + 6] : visual.scaleX)) * alpha;
+      var sy = (prev[eo + 7] !== undefined ? prev[eo + 7] : visual.scaleY) + ((cur[eo + 7] !== undefined ? cur[eo + 7] : visual.scaleY) - (prev[eo + 7] !== undefined ? prev[eo + 7] : visual.scaleY)) * alpha;
+      var w = (visual.rect.width / visual.frames) * sx, h = visual.rect.height * sy;
+      var frame = this.frameFor(visual, prev, cur, alpha, tick);
+      var fw = visual.rect.width / visual.frames;
+      var rx = visual.rect.x + frame * fw;
+      var su1 = rx / aw, sv1 = visual.rect.y / ah, su2 = (rx + fw) / aw, sv2 = (visual.rect.y + visual.rect.height) / ah;
+      var cenX = x + w / 2, cenY = y + h / 2;
+      var cos = Math.cos((rot * Math.PI) / 180), sin = Math.sin((rot * Math.PI) / 180);
+      for (var q3 = 0; q3 < 6; q3 += 1) {
+        var ux3 = QUAD[q3][0], uy3 = QUAD[q3][1];
+        var wx = ux3 === 0 ? x : x + w, wy = uy3 === 0 ? y : y + h;
+        var dx = wx - cenX, dy = wy - cenY;
+        var rpx = rot === 0 ? wx : cenX + dx * cos - dy * sin;
+        var rpy = rot === 0 ? wy : cenY + dx * sin + dy * cos;
+        var o3 = vc * VERTEX_FLOATS;
+        arr[o3] = this.toClipX(rpx, scale, offsetX); arr[o3 + 1] = this.toClipY(rpy, scale, offsetY);
+        arr[o3 + 2] = ux3 === 0 ? su1 : su2; arr[o3 + 3] = uy3 === 0 ? sv1 : sv2;
+        arr[o3 + 4] = visual.tint[0]; arr[o3 + 5] = visual.tint[1]; arr[o3 + 6] = visual.tint[2]; arr[o3 + 7] = visual.opacity;
+        vc += 1;
+      }
+    }
+    for (var pi = 0; pi < this.particles.length && vc + 6 <= MAX_VERTICES; pi += 1) {
+      var p = this.particles[pi];
+      if (!p.active) continue;
+      var age = tick - p.born;
+      if (age < 0 || age > p.life) continue;
+      var ppx = p.x + p.vx * age, ppy = p.y + p.vy * age + 0.045 * age * age;
+      var size = Math.max(1, p.size * (1 - age / p.life));
+      var x1 = this.toClipX(ppx - size / 2, scale, offsetX), x2 = this.toClipX(ppx + size / 2, scale, offsetX);
+      var y1 = this.toClipY(ppy - size / 2, scale, offsetY), y2 = this.toClipY(ppy + size / 2, scale, offsetY);
+      for (var q4 = 0; q4 < 6; q4 += 1) {
+        var ux4 = QUAD[q4][0], uy4 = QUAD[q4][1], o4 = vc * VERTEX_FLOATS;
+        arr[o4] = ux4 === 0 ? x1 : x2; arr[o4 + 1] = uy4 === 0 ? y1 : y2;
+        arr[o4 + 2] = 0; arr[o4 + 3] = 0;
+        arr[o4 + 4] = p.color[0]; arr[o4 + 5] = p.color[1]; arr[o4 + 6] = p.color[2]; arr[o4 + 7] = -1;
+        vc += 1;
+      }
+    }
+    if (vc === 0) { this.drawCalls = 0; return; }
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, arr.subarray(0, vc * VERTEX_FLOATS));
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.drawArrays(gl.TRIANGLES, 0, vc);
+    gl.bindVertexArray(null);
+    this.drawCalls = 1;
+  };
+  GameRenderer.prototype.renderCanvas2D = function (prev, cur, alpha, tick, scale, offsetX, offsetY, bgOffset) {
+    var ctx = this.ctx2d;
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.deviceWidth, this.deviceHeight);
+    ctx.fillStyle = 'rgb(' + Math.round(this.sceneBackground[0] * 255) + ',' + Math.round(this.sceneBackground[1] * 255) + ',' + Math.round(this.sceneBackground[2] * 255) + ')';
+    ctx.fillRect(0, 0, this.deviceWidth, this.deviceHeight);
+    var ratio = this.deviceWidth / this.cssWidth;
+    ctx.setTransform(ratio, 0, 0, ratio, offsetX * ratio, offsetY * ratio);
+    ctx.imageSmoothingEnabled = false;
+    var calls = 0;
+    if (this.backgroundRect) {
+      var bg = this.backgroundRect;
+      var viewW = this.cssWidth / scale;
+      var startK = Math.floor((this.cameraX - bgOffset) / this.sceneWidth) - 1;
+      var endK = Math.ceil((this.cameraX + viewW - bgOffset) / this.sceneWidth) + 1;
+      ctx.globalAlpha = 0.55;
+      for (var k = startK; k <= endK; k += 1) {
+        var bx = bgOffset + k * this.sceneWidth;
+        ctx.drawImage(this.atlas, bg.x, bg.y, bg.width, bg.height, bx * scale, 0, this.sceneWidth * scale, this.sceneHeight * scale);
+        calls += 1;
+      }
+      ctx.globalAlpha = 1;
+    }
+    for (var t = 0; t < this.tiles.length; t += 1) {
+      var tile = this.tiles[t], r = tile.rect;
+      ctx.drawImage(this.atlas, r.x, r.y, r.width, r.height, tile.x * scale, tile.y * scale, tile.size * scale, tile.size * scale);
+      calls += 1;
+    }
+    for (var i = 0; i < this.entities.length; i += 1) {
+      var v = this.entities[i], eo = v.stateIndex * 8;
+      var px = prev[eo + 1] !== undefined ? prev[eo + 1] : v.x;
+      var py = prev[eo + 2] !== undefined ? prev[eo + 2] : v.y;
+      var cx = cur[eo + 1] !== undefined ? cur[eo + 1] : px;
+      var cy = cur[eo + 2] !== undefined ? cur[eo + 2] : py;
+      var x = px + (cx - px) * alpha, y = py + (cy - py) * alpha;
+      var pr = prev[eo + 5] !== undefined ? prev[eo + 5] : v.rotation;
+      var cr = cur[eo + 5] !== undefined ? cur[eo + 5] : pr;
+      var rot = pr + (cr - pr) * alpha;
+      var sx = (prev[eo + 6] !== undefined ? prev[eo + 6] : v.scaleX) + ((cur[eo + 6] !== undefined ? cur[eo + 6] : v.scaleX) - (prev[eo + 6] !== undefined ? prev[eo + 6] : v.scaleX)) * alpha;
+      var sy = (prev[eo + 7] !== undefined ? prev[eo + 7] : v.scaleY) + ((cur[eo + 7] !== undefined ? cur[eo + 7] : v.scaleY) - (prev[eo + 7] !== undefined ? prev[eo + 7] : v.scaleY)) * alpha;
+      var w = (v.rect.width / v.frames) * sx, h = v.rect.height * sy;
+      var frame = this.frameFor(v, prev, cur, alpha, tick);
+      var fw = v.rect.width / v.frames, rx = v.rect.x + frame * fw;
+      ctx.save();
+      ctx.globalAlpha = v.opacity;
+      ctx.translate((x + w / 2) * scale, (y + h / 2) * scale);
+      if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
+      ctx.drawImage(this.atlas, rx, v.rect.y, fw, v.rect.height, (-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
+      ctx.restore();
+      calls += 1;
+    }
+    for (var pi = 0; pi < this.particles.length; pi += 1) {
+      var p = this.particles[pi];
+      if (!p.active) continue;
+      var age = tick - p.born;
+      if (age < 0 || age > p.life) continue;
+      var ppx = p.x + p.vx * age, ppy = p.y + p.vy * age + 0.045 * age * age;
+      var size = Math.max(1, p.size * (1 - age / p.life));
+      ctx.fillStyle = 'rgb(' + Math.round(p.color[0] * 255) + ',' + Math.round(p.color[1] * 255) + ',' + Math.round(p.color[2] * 255) + ')';
+      ctx.fillRect((ppx - size / 2) * scale, (ppy - size / 2) * scale, size * scale, size * scale);
+    }
+    this.drawCalls = calls;
+  };
+
+  /* ---------------- Runtime bridge ---------------- */
+  var wasm = null;
+  var statePtr = 0, stateLen = 0, stateView = null;
+  var prev = null, current = null;
+  var renderer = null;
+  var state = 'loading';
+  var keys = {};
+  var musicStarted = false;
+  var lastCoin = 0;
+  var lastSoundSerial = 0;
+  var raf = 0, lastTime = 0, accumulator = 0;
+  var fpsFrames = 0, fpsElapsed = 0, frameWorkTotal = 0, fps = 0, frameMs = 0, statsLast = 0;
+  var lastScene = -1;
+
+  function readState() {
+    if (!stateView || stateView.buffer !== wasm.memory.buffer) {
+      stateView = new Float32Array(wasm.memory.buffer, statePtr, stateLen);
+    }
+    current.set(stateView);
+  }
+  function loadEngine() {
+    var bytes = new TextEncoder().encode(JSON.stringify(data));
+    var ptr = wasm.pixia_alloc(bytes.length);
+    new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+    var out = wasm.pixia_runtime_load_baked(ptr, bytes.length);
+    var view = new DataView(wasm.memory.buffer);
+    var len = view.getUint32(out, true);
+    var text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, out + 4, len));
+    wasm.pixia_free(out, 4 + len);
+    var res = JSON.parse(text);
+    if (!res.ok) throw new Error((res.error && res.error.message) || 'load failed');
+    statePtr = wasm.pixia_runtime_state_ptr();
+    stateLen = wasm.pixia_runtime_state_len();
+    stateView = null;
+    if (!current || current.length !== stateLen || !prev || prev.length !== stateLen) {
+      current = new Float32Array(stateLen);
+      prev = new Float32Array(stateLen);
+    }
+    readState();
+    prev.set(current);
+    lastCoin = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
+    lastSoundSerial = 0;
+    lastScene = -1;
+    accumulator = 0;
+  }
+  function audioPlay(clip) {
+    try {
+      var b64 = B.audio && B.audio[clip];
+      if (!b64) return;
+      var a = new Audio('data:audio/wav;base64,' + b64);
+      a.volume = clip === 'music' ? 0.32 : 0.72;
+      var p = a.play();
+      if (p && p.catch) p.catch(function () {});
+    } catch (e) { /* audio best-effort */ }
+  }
+  function startMusic() {
+    if (musicStarted) return;
+    musicStarted = true;
+    if (B.audio && B.audio.music) {
+      try {
+        var a = new Audio('data:audio/wav;base64,' + B.audio.music);
+        a.loop = true; a.volume = 0.32;
+        window.__pixiaMusic = a;
+        var p = a.play();
+        if (p && p.catch) p.catch(function () {});
+      } catch (e) { /* ignore */ }
+    }
+  }
+  function inputMask() {
+    var mask = 0;
+    if (keys.ArrowLeft || keys.KeyA) mask |= 1;
+    if (keys.ArrowRight || keys.KeyD) mask |= 2;
+    if (keys.ArrowUp || keys.KeyW) mask |= 4;
+    if (keys.ArrowDown || keys.KeyS) mask |= 8;
+    if (keys.Space || keys.KeyZ || keys.ArrowUp || keys.KeyW) mask |= 16;
+    if (keys.ShiftLeft || keys.ShiftRight) mask |= 32;
+    return mask;
+  }
+  var GAME_CODES = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyZ: 1, Space: 1, ShiftLeft: 1, ShiftRight: 1 };
+  window.addEventListener('keydown', function (e) {
+    if (GAME_CODES[e.code]) { keys[e.code] = true; if (state === 'play') e.preventDefault(); }
+  });
+  window.addEventListener('keyup', function (e) {
+    if (GAME_CODES[e.code]) keys[e.code] = false;
+  });
+  window.addEventListener('blur', function () { keys = {}; });
+  window.addEventListener('resize', function () {
+    if (renderer) syncSize();
+  });
+  function syncSize() {
+    var w = window.innerWidth, h = window.innerHeight;
+    renderer.resize(w, h, window.devicePixelRatio || 1);
+  }
+
+  function updateHud() {
+    if (!wasm) return;
+    var maxHp = Math.round(wasm.pixia_runtime_player_max_health());
+    var hp = wasm.pixia_runtime_player_health();
+    var html = '';
+    if (maxHp > 0) {
+      html += '<span class="hud-hearts" data-testid="hud-hearts">';
+      for (var i = 0; i < maxHp; i += 1) {
+        html += '<span class="hud-heart' + (i < Math.ceil(hp) ? ' on' : '') + '">' + HEART_SVG + '</span>';
+      }
+      html += '</span>';
+    }
+    var vc = wasm.pixia_runtime_variable_count();
+    var vars = [];
+    for (var v = 0; v < vc; v += 1) vars.push(wasm.pixia_runtime_variable_value(v));
+    for (var j = 0; j < vc; j += 1) {
+      var names = (data.variables || []).map(function (x) { return x.name; });
+      var label = names[j] === 'coins' ? tr().coins : names[j];
+      var value = Math.round(vars[j] * 100) / 100;
+      html += '<span class="hud-chip" data-testid="hud-var-' + j + '">' + (names[j] === 'coins' ? '<span class="hud-coin">' + COIN_SVG + '</span>' : '') + '<span class="hud-name">' + label + '</span><strong>' + value + '</strong></span>';
+    }
+    hud.innerHTML = html;
+    var goal = wasm.pixia_runtime_goal_reached() !== 0;
+    root.setAttribute('data-player-health', hp.toFixed(1));
+    root.setAttribute('data-player-max-health', wasm.pixia_runtime_player_max_health().toFixed(1));
+    root.setAttribute('data-active-scene', String(wasm.pixia_runtime_active_scene()));
+    root.setAttribute('data-variables', vars.join(','));
+    root.setAttribute('data-goal', goal ? 'true' : 'false');
+    root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
+  }
+  function updateStats() {
+    var vc = wasm.pixia_runtime_variable_count();
+    var vars = [];
+    for (var i = 0; i < vc; i += 1) vars.push(wasm.pixia_runtime_variable_value(i));
+    root.setAttribute('data-fps', fps.toFixed(1));
+    root.setAttribute('data-frame-ms', frameMs.toFixed(3));
+    root.setAttribute('data-draw-calls', String(renderer.drawCalls));
+    root.setAttribute('data-renderer', renderer.kind);
+    root.setAttribute('data-active-scene', String(wasm.pixia_runtime_active_scene()));
+    root.setAttribute('data-variables', vars.join(','));
+    root.setAttribute('data-player-health', wasm.pixia_runtime_player_health().toFixed(1));
+    root.setAttribute('data-player-max-health', wasm.pixia_runtime_player_max_health().toFixed(1));
+    root.setAttribute('data-goal', wasm.pixia_runtime_goal_reached() !== 0 ? 'true' : 'false');
+    root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
+    updateHud();
+  }
+
+  function clearScreens() { layer.innerHTML = ''; }
+  function renderStart() {
+    clearScreens();
+    var card = el('div', { class: 'screen-card' });
+    card.appendChild(el('span', { class: 'logo' }, 'Pixia'));
+    card.appendChild(el('h2', null, data.projectName || 'Pixia Game'));
+    card.appendChild(el('p', null, tr().subtitle));
+    var btn = el('button', { class: 'screen-btn', type: 'button', 'data-testid': 'runtime-start' }, PLAY_SVG + '<span>' + tr().start + '</span>');
+    btn.addEventListener('click', startGame);
+    card.appendChild(btn);
+    card.appendChild(el('p', { class: 'screen-controls' }, tr().controls));
+    var screen = el('div', { class: 'screen start-screen', 'data-testid': 'runtime-start-screen' });
+    screen.appendChild(card);
+    layer.appendChild(screen);
+  }
+  function renderWin() {
+    clearScreens();
+    var card = el('div', { class: 'screen-card win-card' });
+    card.appendChild(el('span', { class: 'logo win-mark' }, SPARK_SVG + ' Pixia'));
+    card.appendChild(el('h2', null, tr().winTitle));
+    card.appendChild(el('p', null, tr().winSubtitle));
+    var coins = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
+    card.appendChild(el('span', { class: 'win-coins', 'data-testid': 'runtime-win-coins' }, COIN_SVG + '<strong>' + Math.round(coins * 100) / 100 + '</strong><span>' + tr().coins + '</span>'));
+    var btn = el('button', { class: 'screen-btn', type: 'button', 'data-testid': 'runtime-replay' }, RESET_SVG + '<span>' + tr().replay + '</span>');
+    btn.addEventListener('click', replay);
+    card.appendChild(btn);
+    var screen = el('div', { class: 'screen win-screen', 'data-testid': 'runtime-win' });
+    screen.appendChild(card);
+    layer.appendChild(screen);
+  }
+  function startGame() {
+    if (state !== 'start') return;
+    state = 'play';
+    clearScreens();
+    hud.style.display = 'flex';
+    hint.style.display = 'block';
+    root.setAttribute('data-started', 'true');
+    startMusic();
+    if (renderer.sceneIndex !== 0) {
+      renderer.setScene(0);
+      readState();
+      prev.set(current);
+    }
+    renderer.render(prev, current, 0, wasm.pixia_runtime_tick_count());
+    updateStats();
+    startLoop();
+  }
+  function replay() {
+    try {
+      loadEngine();
+      renderer.setScene(0);
+      readState();
+      prev.set(current);
+    } catch (e) { /* keep last state */ }
+    state = 'play';
+    clearScreens();
+    root.setAttribute('data-goal', 'false');
+    startLoop();
+  }
+  function finishWin() {
+    state = 'win';
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    if (window.__pixiaMusic) { try { window.__pixiaMusic.pause(); } catch (e) {} window.__pixiaMusic = null; }
+    updateStats();
+    renderWin();
+  }
+
+  function frame(now) {
+    if (state !== 'play') { raf = 0; return; }
+    var frameStart = performance.now();
+    var elapsed = Math.min(100, Math.max(0, now - lastTime));
+    lastTime = now;
+    accumulator += elapsed / 1000;
+    var steps = 0;
+    while (accumulator >= FIXED_DT && steps < 5) {
+      prev.set(current);
+      wasm.pixia_runtime_set_input(inputMask());
+      wasm.pixia_runtime_step();
+      readState();
+      accumulator -= FIXED_DT;
+      steps += 1;
+    }
+    if (accumulator > FIXED_DT * 5) accumulator = 0;
+    var sceneIdx = wasm.pixia_runtime_active_scene();
+    if (sceneIdx !== lastScene) {
+      lastScene = sceneIdx;
+      renderer.setScene(sceneIdx);
+      readState();
+      prev.set(current);
+      lastCoin = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
+    }
+    var tick = wasm.pixia_runtime_tick_count();
+    var serial = wasm.pixia_runtime_sound_serial();
+    if (serial !== lastSoundSerial) {
+      lastSoundSerial = serial;
+      if (serial > 0) {
+        var sp = wasm.pixia_runtime_last_sound_ptr();
+        var sl = wasm.pixia_runtime_last_sound_len();
+        if (sp && sl) {
+          var bytes = new Uint8Array(wasm.memory.buffer, sp, sl);
+          var clip = new TextDecoder().decode(bytes);
+          if (clip) audioPlay(clip);
+        }
+      }
+    }
+    if (steps > 0 && wasm.pixia_runtime_variable_count() > 0) {
+      var coins = wasm.pixia_runtime_variable_value(0);
+      if (coins > lastCoin + 0.001) renderer.spawnCollectBurst(prev, current, tick);
+      lastCoin = coins;
+    }
+    if (wasm.pixia_runtime_goal_reached() !== 0) {
+      renderer.render(prev, current, 1, tick);
+      finishWin();
+      return;
+    }
+    var alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
+    renderer.render(prev, current, alpha, tick);
+    fpsFrames += 1;
+    fpsElapsed += elapsed;
+    frameWorkTotal += performance.now() - frameStart;
+    if (now - statsLast >= 250) {
+      fps = fpsElapsed > 0 ? (fpsFrames * 1000) / fpsElapsed : 0;
+      frameMs = fpsFrames > 0 ? frameWorkTotal / fpsFrames : 0;
+      fpsFrames = 0; fpsElapsed = 0; frameWorkTotal = 0; statsLast = now;
+      updateStats();
+    }
+    raf = requestAnimationFrame(frame);
+  }
+  function startLoop() {
+    if (raf) cancelAnimationFrame(raf);
+    lastTime = performance.now();
+    statsLast = lastTime;
+    accumulator = 0;
+    fpsFrames = 0; fpsElapsed = 0; frameWorkTotal = 0;
+    state = 'play';
+    raf = requestAnimationFrame(frame);
+  }
+
+  async function boot() {
+    try {
+      var bytes = b64ToBytes(B.wasm);
+      var instantiated = await WebAssembly.instantiate(bytes, {});
+      wasm = instantiated.instance ? instantiated.instance.exports : instantiated.exports;
+      if (wasm.pixia_abi_version() !== ABI) throw new Error('ABI mismatch');
+      loadEngine();
+      var img = new Image();
+      img.src = B.atlas;
+      await new Promise(function (resolve, reject) {
+        img.onload = resolve;
+        img.onerror = reject;
+      });
+      var atlasCanvas = document.createElement('canvas');
+      atlasCanvas.width = img.naturalWidth;
+      atlasCanvas.height = img.naturalHeight;
+      var actx = atlasCanvas.getContext('2d');
+      actx.imageSmoothingEnabled = false;
+      actx.drawImage(img, 0, 0);
+      renderer = new GameRenderer(canvas, atlasCanvas);
+      syncSize();
+      renderer.setScene(0);
+      readState();
+      prev.set(current);
+      renderer.render(prev, current, 0, 0);
+      var loading = document.getElementById('loading-screen');
+      if (loading && loading.parentNode) loading.parentNode.removeChild(loading);
+      state = 'start';
+      root.setAttribute('data-export-ready', 'true');
+      root.setAttribute('data-started', 'false');
+      root.setAttribute('data-renderer', renderer.kind);
+      updateHud();
+      renderStart();
+    } catch (err) {
+      var loadingEl = document.getElementById('loading-screen');
+      if (loadingEl) {
+        loadingEl.innerHTML = '<div class="screen-card"><div class="logo">Pixia</div><p>خطا در بارگذاری بازی / Game failed to load</p><p style="font-size:12px">' + String(err && err.message ? err.message : err) + '</p></div>';
+      }
+      root.setAttribute('data-export-error', 'true');
+    }
+  }
+  boot();
+})();

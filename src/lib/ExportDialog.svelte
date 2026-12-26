@@ -1,0 +1,643 @@
+<script lang="ts">
+  import { untrack } from 'svelte';
+  import Icon from './Icon.svelte';
+  import { COPY, type Lang } from './i18n';
+  import type { ProjectDto } from './bridge';
+  import {
+    downloadExportZip,
+    exportFileName,
+    exportHtml5,
+    openExportedGame,
+    type ExportResult,
+  } from './export';
+
+  interface Props {
+    lang: Lang;
+    project: ProjectDto;
+    onClose: () => void;
+  }
+
+  let { lang, project, onClose }: Props = $props();
+  const copy = $derived(COPY[lang].editor);
+  const ui = $derived(copy.exportUi);
+
+  const ICONS = [
+    { id: 'logo', labelFa: 'پیکسیا', labelEn: 'Pixia' },
+    { id: 'sparkle', labelFa: 'درخشش', labelEn: 'Spark' },
+    { id: 'heart', labelFa: 'قلب', labelEn: 'Heart' },
+    { id: 'coin', labelFa: 'سکه', labelEn: 'Coin' },
+  ] as const;
+
+  let outputName = $state(untrack(() => project.name));
+  let icon = $state<(typeof ICONS)[number]['id']>('logo');
+  let step = $state(-1); // completed steps 0..2, 3 = all done
+  let busy = $state(false);
+  let error = $state('');
+  let result = $state<ExportResult | null>(null);
+  let runBlocked = $state(false);
+
+  const CATEGORY_ORDER = ['shell', 'wasm', 'atlas', 'audio', 'data', 'fonts', 'docs'];
+  const report = $derived(result?.report ?? null);
+
+  function formatBytes(bytes: number | undefined): string {
+    if (bytes === undefined) return '—';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  async function startExport(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    error = '';
+    result = null;
+    runBlocked = false;
+    step = 0;
+    try {
+      const built = await exportHtml5(
+        project,
+        (next) => {
+          step = next;
+        },
+        outputName,
+        icon,
+      );
+      result = built;
+      step = 3;
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+      step = -1;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function close(): void {
+    if (busy) return;
+    onClose();
+  }
+
+  function runNow(): void {
+    if (!result) return;
+    runBlocked = false;
+    const before = window.open('', '_blank');
+    // Use the real self-contained exported HTML via blob URL.
+    if (before) before.close();
+    openExportedGame(result);
+  }
+</script>
+
+<div
+  class="export-backdrop"
+  role="presentation"
+  onclick={(event) => {
+    if (event.target === event.currentTarget) close();
+  }}
+>
+  <div
+    class="export-dialog"
+    role="dialog"
+    aria-modal="true"
+    aria-label={ui.dialogTitle}
+    data-testid="export-dialog"
+    dir={lang === 'fa' ? 'rtl' : 'ltr'}
+  >
+    <header class="dialog-head">
+      <div>
+        <h2>{ui.dialogTitle}</h2>
+        <p>{ui.dialogSubtitle}</p>
+      </div>
+      <button
+        type="button"
+        class="dialog-close"
+        onclick={close}
+        aria-label={ui.close}
+        title={ui.close}
+        data-testid="export-close"
+        disabled={busy}
+      >
+        <Icon name="close" size={18} />
+      </button>
+    </header>
+
+    <div class="target-row" role="tablist" aria-label="target">
+      <button type="button" class="target active" role="tab" aria-selected="true" data-testid="export-target-web">
+        <Icon name="globe" size={17} />
+        <span>{ui.targetWeb}</span>
+      </button>
+      <button type="button" class="target" role="tab" aria-selected="false" disabled>
+        <Icon name="scene" size={17} />
+        <span>{ui.targetDesktop}</span>
+        <em>{ui.soon}</em>
+      </button>
+      <button type="button" class="target" role="tab" aria-selected="false" disabled>
+        <Icon name="play" size={17} />
+        <span>{ui.targetAndroid}</span>
+        <em>{ui.soon}</em>
+      </button>
+    </div>
+
+    <div class="options-row">
+      <label class="field">
+        <span>{ui.nameLabel}</span>
+        <input
+          type="text"
+          value={outputName}
+          data-testid="export-name"
+          disabled={busy}
+          oninput={(event) => {
+            outputName = event.currentTarget.value;
+          }}
+        />
+      </label>
+      <div class="field icon-field">
+        <span>{ui.iconLabel}</span>
+        <div class="icon-picker">
+          {#each ICONS as option (option.id)}
+            <button
+              type="button"
+              class="icon-option {icon === option.id ? 'selected' : ''}"
+              aria-pressed={icon === option.id}
+              aria-label={lang === 'fa' ? option.labelFa : option.labelEn}
+              title={lang === 'fa' ? option.labelFa : option.labelEn}
+              data-testid="export-icon-{option.id}"
+              onclick={() => {
+                icon = option.id;
+              }}
+            >
+              <Icon name={option.id} size={19} />
+            </button>
+          {/each}
+        </div>
+      </div>
+    </div>
+
+    <ol class="steps" data-testid="export-steps">
+      {#each ui.steps as label, index (label)}
+        <li
+          class="step {step > index ? 'done' : ''} {step === index && busy ? 'active' : ''}"
+          data-testid="export-step-{index}"
+        >
+          <span class="step-mark">
+            {#if step > index}
+              <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            {:else}
+              {index + 1}
+            {/if}
+          </span>
+          <span>{label}</span>
+        </li>
+      {/each}
+    </ol>
+
+    {#if busy}
+      <p class="status-line" role="status">{ui.exporting}</p>
+    {/if}
+    {#if error}
+      <p class="error-line" role="alert" data-testid="export-error">{ui.errorPrefix}{error}</p>
+    {/if}
+
+    {#if report && result}
+      <div class="report" data-testid="export-size-report">
+        <div class="totals">
+          <div class="total-pill">
+            <span>{ui.totalSize}</span>
+            <strong data-testid="export-total-size">{formatBytes(report.totalBytes)}</strong>
+          </div>
+          <div class="total-pill">
+            <span>{ui.zipSize}</span>
+            <strong data-testid="export-zip-size">{formatBytes(report.zipBytes)}</strong>
+          </div>
+          <div class="total-pill">
+            <span>{ui.filesTitle}</span>
+            <strong>{report.files.length}</strong>
+          </div>
+        </div>
+        <div class="categories">
+          {#each CATEGORY_ORDER as key (key)}
+            <div class="category-row">
+              <span>{ui.category[key] ?? key}</span>
+              <div class="category-bar">
+                <i style="width: {Math.max(2, Math.round(((report.categories[key] ?? 0) / Math.max(1, report.totalBytes)) * 100))}%"></i>
+              </div>
+              <strong>{formatBytes(report.categories[key] ?? 0)}</strong>
+            </div>
+          {/each}
+        </div>
+        <div class="stripped" data-testid="export-stripped">
+          <span class="report-label">{ui.strippedTitle}</span>
+          {#if report.stripped.length === 0}
+            <p>{ui.strippedNone}</p>
+          {:else}
+            <p>{report.stripped.join(' · ')}</p>
+          {/if}
+        </div>
+        {#if report.warnings.length > 0}
+          <details class="warnings">
+            <summary>{ui.warningsTitle}</summary>
+            <ul>
+              {#each report.warnings as warning (warning)}
+                <li>{warning}</li>
+              {/each}
+            </ul>
+          </details>
+        {/if}
+        <p class="done-line" data-testid="export-done">{ui.done}</p>
+        {#if runBlocked}
+          <p class="error-line">{ui.runBlocked}</p>
+        {/if}
+      </div>
+    {/if}
+
+    <footer class="dialog-actions">
+      {#if result}
+        <button type="button" class="btn-primary" data-testid="export-run-now" onclick={runNow}>
+          <Icon name="play" size={16} />
+          <span>{ui.runNow}</span>
+        </button>
+        <button type="button" class="btn-secondary" data-testid="export-download" onclick={() => result && downloadExportZip(result)}>
+          <Icon name="export" size={16} />
+          <span>{ui.downloadZip}</span>
+        </button>
+        <button type="button" class="btn-ghost" data-testid="export-close-done" onclick={close}>
+          {ui.close}
+        </button>
+      {:else}
+        <button
+          type="button"
+          class="btn-primary"
+          data-testid="export-start"
+          onclick={() => void startExport()}
+          disabled={busy || !outputName.trim()}
+        >
+          <Icon name="export" size={16} />
+          <span>{busy ? ui.exporting : ui.start}</span>
+        </button>
+        <button type="button" class="btn-ghost" onclick={close} disabled={busy}>
+          {ui.close}
+        </button>
+      {/if}
+    </footer>
+  </div>
+</div>
+
+<style>
+  .export-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgb(6 8 12 / 0.68);
+    backdrop-filter: blur(3px);
+  }
+  .export-dialog {
+    width: min(600px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 22px 24px;
+    border-radius: 18px;
+    border: 1px solid var(--border);
+    background: var(--surface, #1d2029);
+    color: var(--text, #eef1f8);
+    box-shadow: var(--shadow-panel, 0 24px 60px rgb(0 0 0 / 0.5));
+    animation: dialog-in 180ms ease-out both;
+  }
+  @keyframes dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.985);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  .dialog-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .dialog-head h2 {
+    margin: 0 0 4px;
+    font-size: 20px;
+    line-height: 1.35;
+  }
+  .dialog-head p {
+    margin: 0;
+    color: var(--muted, #9aa4bb);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+  .dialog-close {
+    display: inline-grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .dialog-close:hover:not(:disabled) {
+    background: var(--surface-2, #262a35);
+    color: var(--text);
+  }
+  .target-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .target {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 42px;
+    padding: 8px 10px;
+    border-radius: 11px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .target.active {
+    border-color: rgb(77 163 255 / 0.65);
+    background: rgb(77 163 255 / 0.14);
+    color: var(--text);
+    font-weight: 600;
+  }
+  .target:disabled {
+    opacity: 0.62;
+    cursor: default;
+  }
+  .target em {
+    font-style: normal;
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.08);
+  }
+  .options-row {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr;
+    gap: 12px;
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .field input {
+    height: 38px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg, #0c0e14);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+  .field input:focus {
+    outline: 2px solid rgb(77 163 255 / 0.45);
+    outline-offset: 1px;
+  }
+  .icon-picker {
+    display: flex;
+    gap: 6px;
+  }
+  .icon-option {
+    display: inline-grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg, #0c0e14);
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .icon-option.selected {
+    border-color: rgb(77 163 255 / 0.7);
+    color: var(--accent, #4da3ff);
+    background: rgb(77 163 255 / 0.12);
+  }
+  .steps {
+    list-style: none;
+    margin: 0;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgb(255 255 255 / 0.025);
+  }
+  .step {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .step-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .step.active {
+    color: var(--text);
+  }
+  .step.active .step-mark {
+    border-color: var(--accent);
+    color: var(--accent);
+    box-shadow: 0 0 0 3px rgb(77 163 255 / 0.16);
+  }
+  .step.done {
+    color: var(--text);
+  }
+  .step.done .step-mark {
+    border-color: transparent;
+    background: rgb(125 242 199 / 0.18);
+    color: var(--ok, #7df2c7);
+  }
+  .status-line {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .error-line {
+    margin: 0;
+    color: var(--danger, #ff6b6b);
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .report {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid rgb(125 242 199 / 0.28);
+    background: rgb(125 242 199 / 0.05);
+  }
+  .totals {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .total-pill {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: rgb(255 255 255 / 0.05);
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .total-pill strong {
+    color: var(--text);
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .categories {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .category-row {
+    display: grid;
+    grid-template-columns: 118px 1fr 66px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .category-row strong {
+    color: var(--text);
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+  .category-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.08);
+    overflow: hidden;
+  }
+  .category-bar i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--accent), var(--ok));
+  }
+  .stripped p {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.7;
+    word-break: break-word;
+  }
+  .report-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .warnings summary {
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .warnings ul {
+    margin: 6px 0 0;
+    padding-inline-start: 18px;
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.7;
+  }
+  .done-line {
+    margin: 0;
+    color: var(--ok, #7df2c7);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    justify-content: flex-end;
+  }
+  .btn-primary,
+  .btn-secondary,
+  .btn-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-primary {
+    border: 0;
+    background: linear-gradient(180deg, #62b1ff, #3f93f2);
+    color: #081221;
+    box-shadow: 0 8px 18px rgb(77 163 255 / 0.28);
+  }
+  .btn-primary:disabled {
+    opacity: 0.55;
+    cursor: default;
+    box-shadow: none;
+  }
+  .btn-secondary {
+    border: 1px solid var(--border);
+    background: var(--surface-2, #262a35);
+    color: var(--text);
+  }
+  .btn-ghost {
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    color: var(--text);
+  }
+  @media (max-width: 560px) {
+    .options-row,
+    .totals {
+      grid-template-columns: 1fr;
+    }
+    .target-row {
+      grid-template-columns: 1fr;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .export-dialog {
+      animation: none;
+    }
+  }
+</style>

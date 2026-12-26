@@ -13,7 +13,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 4;
+export const RUNTIME_ABI_VERSION = 5;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
