@@ -6,6 +6,7 @@
   import BehaviourPanel from './BehaviourPanel.svelte';
   import ExportDialog from './ExportDialog.svelte';
   import AgentPanel from './AgentPanel.svelte';
+  import AssetImportDialog from './AssetImportDialog.svelte';
   import {
     COPY,
     type ChoiceId,
@@ -24,7 +25,8 @@
     getLastCoreCallMs,
   } from './core';
   import { saveRecentProject, writeAutosave } from './storage';
-  import { assetUrl, loadAssetImages } from './assets';
+  import { assetUrl, loadAssetImages, registerImportedAsset } from './assets';
+  import { saveImportedAsset, type ImportEntry } from './storage';
   import { DEFAULT_SPRITE_SCALE, TILE_GRID, TILE_PALETTE } from './sceneConst';
   import { formatZoom } from './viewport';
   import type { RendererKind } from './renderer';
@@ -154,6 +156,12 @@
   let loadedName = $state('');
   let toast = $state('');
   let exportOpen = $state(false);
+  let importOpen = $state(false);
+  let importSeedFiles = $state<File[]>([]);
+  let assetSearch = $state('');
+  let assetCategory = $state<'all' | 'characters' | 'items' | 'scenery' | 'imported'>('all');
+  let assetStyle = $state<'all' | 'pixel' | 'smooth'>('all');
+  let importedToastCount = $state(0);
   let agentCursor = $state<{
     x: number;
     y: number;
@@ -272,6 +280,41 @@
         )
       : [],
   );
+  const filteredSpriteAssets = $derived.by(() => {
+    const query = assetSearch.trim().toLowerCase();
+    return spriteAssets.filter((asset) => {
+      if (query && !asset.name.toLowerCase().includes(query)) return false;
+      const imported = asset.source === 'user' || asset.path.startsWith('assets/imported/');
+      const category = imported
+        ? 'imported'
+        : /hero|slime/i.test(asset.name)
+          ? 'characters'
+          : /coin|sparkle|gem|heart/i.test(asset.name)
+            ? 'items'
+            : 'scenery';
+      if (assetCategory !== 'all' && assetCategory !== category) return false;
+      const style = imported ? 'smooth' : 'pixel';
+      if (assetStyle !== 'all' && assetStyle !== style) return false;
+      return true;
+    });
+  });
+  const categoryChips = $derived(
+    [
+      { id: 'all', label: t.assetsUi.catAll },
+      { id: 'characters', label: t.assetsUi.catCharacters },
+      { id: 'items', label: t.assetsUi.catItems },
+      { id: 'scenery', label: t.assetsUi.catScenery },
+      { id: 'imported', label: t.assetsUi.catImported },
+    ] as const,
+  );
+  const styleChips = $derived(
+    [
+      { id: 'all', label: t.assetsUi.styleAll },
+      { id: 'pixel', label: t.assetsUi.stylePixel },
+      { id: 'smooth', label: t.assetsUi.styleSmooth },
+    ] as const,
+  );
+
   const selectedEntity = $derived<EntityDto | null>(
     selection.length === 1 && activeScene
       ? (activeScene.entities.find((entity) => entity.id === selection[0]) ?? null)
@@ -434,6 +477,63 @@
       showToast(t.redoDone);
     } catch {
       handleFailure();
+    }
+  }
+
+  function openAssetImport(files: File[] = []): void {
+    importSeedFiles = files;
+    importOpen = true;
+  }
+
+  async function applyImportedAssets(entries: ImportEntry[]): Promise<number> {
+    if (!project || entries.length === 0) return 0;
+    const usedPaths = new Set(project.assets.map((asset) => asset.path));
+    const usedNames = new Set(project.assets.map((asset) => asset.name));
+    let nextId = project.nextId;
+    const commands: CommandDto[] = [];
+    for (const entry of entries) {
+      const path = `assets/imported/${entry.sha256.slice(0, 16)}.png`;
+      if (usedPaths.has(path)) continue;
+      let name = entry.name.trim() || 'Imported Sprite';
+      if (usedNames.has(name)) {
+        let suffix = 2;
+        while (usedNames.has(`${name} ${suffix}`)) suffix += 1;
+        name = `${name} ${suffix}`;
+      }
+      usedPaths.add(path);
+      usedNames.add(name);
+      registerImportedAsset(path, entry.pngBase64);
+      saveImportedAsset(path, entry.pngBase64);
+      commands.push({
+        type: 'addAsset',
+        asset: {
+          id: nextId,
+          name,
+          kind: 'sprite',
+          path,
+          source: 'user',
+          licence: 'user',
+          frames: 1,
+        },
+      });
+      nextId += 1;
+    }
+    if (commands.length === 0) return 0;
+    try {
+      const snap = await coreApply(commands, {
+        actor: 'user',
+        labelFa: `آوردن ${commands.length} تصویر`,
+        labelEn: `Import ${commands.length} images`,
+      });
+      lastCommandMs = getLastCoreCallMs();
+      syncSnapshot(snap);
+      scheduleAutosave();
+      importedToastCount = commands.length;
+      showToast(t.assetsUi.importDone.replace('{n}', String(commands.length)));
+      return commands.length;
+    } catch {
+      handleFailure();
+      return 0;
     }
   }
 
@@ -902,6 +1002,23 @@
     }
   }
 
+  function handleWindowDragOver(event: DragEvent): void {
+    if (event.dataTransfer?.types?.includes('Files')) {
+      event.preventDefault();
+    }
+  }
+
+  function handleWindowDrop(event: DragEvent): void {
+    const dropped = event.dataTransfer?.files;
+    if (!dropped || dropped.length === 0) return;
+    const files = Array.from(dropped).filter(
+      (file) => /\.(png|jpe?g|webp|gif|json)$/i.test(file.name),
+    );
+    if (files.length === 0) return;
+    event.preventDefault();
+    openAssetImport(files);
+  }
+
   onMount(() => {
     const boot = initialProject
       ? coreUseProject(initialProject)
@@ -925,11 +1042,15 @@
     window.addEventListener('pointermove', updateAssetDrag);
     window.addEventListener('pointerup', finishAssetDrag);
     window.addEventListener('pointercancel', finishAssetDrag);
+    window.addEventListener('dragover', handleWindowDragOver);
+    window.addEventListener('drop', handleWindowDrop);
     return () => {
       window.removeEventListener('keydown', handleKeydown);
       window.removeEventListener('pointermove', updateAssetDrag);
       window.removeEventListener('pointerup', finishAssetDrag);
       window.removeEventListener('pointercancel', finishAssetDrag);
+      window.removeEventListener('dragover', handleWindowDragOver);
+      window.removeEventListener('drop', handleWindowDrop);
       if (toastTimer) clearTimeout(toastTimer);
       if (pulseTimer) clearTimeout(pulseTimer);
       if (autosaveTimer) clearTimeout(autosaveTimer);
@@ -947,6 +1068,7 @@
   data-undo-depth={undoDepth}
   data-redo-depth={redoDepth}
   data-entity-count={activeScene?.entities.length ?? 0}
+  data-asset-count={project?.assets.length ?? 0}
   data-selected-count={selection.length}
   data-last-command-ms={lastCommandMs.toFixed(3)}
   data-autosave-count={autosaveCount}
@@ -1330,8 +1452,67 @@
           </span>
         </div>
       {:else if lastPanel === 'assets'}
+        <div class="asset-import-row">
+          <button
+            type="button"
+            class="asset-import-btn"
+            data-testid="asset-import-open"
+            onclick={() => openAssetImport()}
+          >
+            <Icon name="assets" size={15} />
+            <span>{t.assetsUi.importOpen}</span>
+          </button>
+          <label class="asset-folder-btn" title={t.assetsUi.importFolder}>
+            <Icon name="scene" size={15} />
+            <span>{t.assetsUi.importFolder}</span>
+            <input
+              type="file"
+              multiple
+              webkitdirectory
+              class="visually-hidden"
+              data-testid="asset-folder-input"
+              onchange={(event) => {
+                const list = event.currentTarget.files;
+                if (list && list.length > 0) openAssetImport(Array.from(list));
+                event.currentTarget.value = '';
+              }}
+            />
+          </label>
+        </div>
+        <input
+          type="search"
+          class="asset-search"
+          placeholder={t.assetsUi.searchPlaceholder}
+          aria-label={t.assetsUi.searchPlaceholder}
+          data-testid="asset-search"
+          bind:value={assetSearch}
+        />
+        <div class="asset-filter-row" data-testid="asset-categories">
+          {#each categoryChips as chip (chip.id)}
+            <button
+              type="button"
+              class="filter-chip {assetCategory === chip.id ? 'active' : ''}"
+              data-testid="asset-cat-{chip.id}"
+              onclick={() => (assetCategory = chip.id)}
+            >
+              {chip.label}
+            </button>
+          {/each}
+        </div>
+        <div class="asset-filter-row" data-testid="asset-styles">
+          {#each styleChips as chip (chip.id)}
+            <button
+              type="button"
+              class="filter-chip subtle {assetStyle === chip.id ? 'active' : ''}"
+              data-testid="asset-style-{chip.id}"
+              onclick={() => (assetStyle = chip.id)}
+            >
+              {chip.label}
+            </button>
+          {/each}
+        </div>
         <div class="asset-tray">
-          {#each spriteAssets as asset (asset.id)}
+          {#each filteredSpriteAssets as asset (asset.id)}
             <button
               type="button"
               class="asset-chip"
@@ -1350,6 +1531,9 @@
             </button>
           {/each}
         </div>
+        {#if filteredSpriteAssets.length === 0}
+          <p class="panel-note" data-testid="asset-empty">{t.assetsUi.emptySearch}</p>
+        {/if}
         <p class="panel-note">{t.assetsPreviewNote}</p>
       {:else if lastPanel === 'behaviour'}
         {#if project}
@@ -1531,6 +1715,19 @@
       </span>
     </div>
   </footer>
+
+  {#if importOpen && project}
+    <AssetImportDialog
+      {lang}
+      {project}
+      seedFiles={importSeedFiles}
+      onClose={() => {
+        importOpen = false;
+        importSeedFiles = [];
+      }}
+      onImport={applyImportedAssets}
+    />
+  {/if}
 
   {#if exportOpen && project}
     <ExportDialog
@@ -2511,5 +2708,107 @@
     .play-btn {
       animation: none;
     }
+  }
+
+  .asset-import-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .asset-import-btn,
+  .asset-folder-btn {
+    flex: 1;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: linear-gradient(180deg, #ffc24d, #ffb020);
+    color: #1b1200;
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .asset-folder-btn {
+    background: transparent;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .asset-search {
+    width: 100%;
+    height: 30px;
+    margin-bottom: 7px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+  }
+  .asset-filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 6px;
+  }
+  .filter-chip {
+    min-height: 24px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .filter-chip.active {
+    border-color: transparent;
+    background: rgb(98 177 255 / 0.22);
+    color: #bfe0ff;
+    font-weight: 700;
+  }
+  .filter-chip.subtle.active {
+    background: rgb(255 176 32 / 0.18);
+    color: #ffd28a;
+  }
+  .asset-chip img {
+    animation: asset-bob 2.8s ease-in-out infinite;
+  }
+  .asset-chip:nth-child(2n) img {
+    animation-delay: -0.9s;
+  }
+  .asset-chip:nth-child(3n) img {
+    animation-delay: -1.7s;
+  }
+  .asset-chip:hover img {
+    animation-play-state: paused;
+    transform: translateY(-2px) scale(1.06);
+  }
+  @keyframes asset-bob {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-1.5px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .asset-chip img {
+      animation: none;
+    }
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 </style>

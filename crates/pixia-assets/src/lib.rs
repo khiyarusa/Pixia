@@ -6,6 +6,9 @@
 //!
 //! Stage 00 defines the licence record type used by the CI audit.
 
+mod import;
+pub use import::*;
+
 /// A licence record for one asset pack or file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LicenceRecord {

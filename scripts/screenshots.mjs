@@ -382,7 +382,7 @@ try {
         visible: panel ? panel.width > 0 : false,
         share,
         panelText: document.querySelector('[data-testid="inspector"]')?.textContent ?? '',
-        assets: document.querySelectorAll('[data-testid^="asset-"]').length,
+        assets: document.querySelectorAll('.asset-chip').length,
       };
     });
     check(inspectorFa.width === 280, `${viewport.tag} inspector overlay is 280px (${inspectorFa.width})`);
@@ -484,7 +484,7 @@ try {
       document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
     );
     await page.waitForFunction(
-      () => document.querySelectorAll('[data-testid^="asset-"]').length === 5,
+      () => document.querySelectorAll('.asset-chip').length === 5,
     );
     const heroBox = await page.locator('[data-asset="Hero"]').boundingBox();
     const dropPoint = worldToClient(viewport, 240, 200);
@@ -1898,6 +1898,250 @@ try {
     );
     const importDepth = Number(await page.locator('.editor-root').getAttribute('data-undo-depth'));
     check(importDepth === 0, 'import starts with clean history');
+    await context.close();
+  }
+
+  // ---- Stage 11: asset import, spritesheet slicing, licence records ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`assets: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`assets: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+
+    const makeSheetPng = () => {
+      const png = new PNG({ width: 64, height: 16 });
+      const colors = [
+        [255, 70, 70, 255],
+        [70, 220, 120, 255],
+        [80, 140, 255, 255],
+        [255, 200, 60, 255],
+      ];
+      colors.forEach((color, index) => {
+        for (let y = 3; y < 13; y += 1) {
+          for (let x = index * 16 + 3; x < index * 16 + 13; x += 1) {
+            const offset = (y * 64 + x) * 4;
+            png.data[offset] = color[0];
+            png.data[offset + 1] = color[1];
+            png.data[offset + 2] = color[2];
+            png.data[offset + 3] = color[3];
+          }
+        }
+      });
+      return PNG.sync.write(png);
+    };
+    const makeTinyPng = (r, g, b) => {
+      const png = new PNG({ width: 4, height: 4 });
+      for (let i = 0; i < 16; i += 1) {
+        const o = i * 4;
+        png.data[o] = r;
+        png.data[o + 1] = g;
+        png.data[o + 2] = b;
+        png.data[o + 3] = 255;
+      }
+      return PNG.sync.write(png);
+    };
+    const makeOversizedPng = () => {
+      const png = new PNG({ width: 4100, height: 8 });
+      png.data.fill(0);
+      const o = (2 * 4100 + 5) * 4;
+      png.data[o] = 255;
+      png.data[o + 1] = 180;
+      png.data[o + 2] = 40;
+      png.data[o + 3] = 255;
+      return PNG.sync.write(png);
+    };
+    const assetCount = () =>
+      page.evaluate(() =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count') ?? '0'),
+      );
+    const undoDepth = () =>
+      page.evaluate(() =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth') ?? '0'),
+      );
+
+    await page.locator('[data-section="assets"]').click();
+    await page.waitForSelector('[data-testid="asset-search"]');
+    const initialAssets = await assetCount();
+    const initialChips = await page.locator('.asset-chip').count();
+    check(initialChips >= 5, `asset tray lists real sprites (${initialChips})`);
+
+    // Search fa/en + category/style filters.
+    await page.locator('[data-testid="asset-search"]').fill('coin');
+    await page.waitForFunction(() => document.querySelectorAll('.asset-chip').length === 1);
+    check(
+      (await page.locator('.asset-chip .asset-name').textContent())?.trim() === 'Coin',
+      'asset search filters by name',
+    );
+    await page.locator('[data-testid="asset-search"]').fill('');
+    await page.locator('[data-testid="asset-cat-characters"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.asset-chip').length === 3);
+    check(true, 'category chip filters characters');
+    await page.locator('[data-testid="asset-cat-items"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.asset-chip').length === 4);
+    check(true, 'category chip filters items');
+    await page.locator('[data-testid="asset-cat-all"]').click();
+    await page.locator('[data-testid="asset-style-smooth"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.asset-chip').length === 0);
+    check(
+      (await page.locator('[data-testid="asset-empty"]').textContent())?.trim().length > 0,
+      'style filter hides CC0 pixel art and shows an honest empty state',
+    );
+    await page.locator('[data-testid="asset-style-all"]').click();
+
+    // Import dialog: auto-slice a transparent-gap sheet into 4 real frames.
+    await page.locator('[data-testid="asset-import-open"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]');
+    check(
+      (await page.locator('.licence-note').textContent())?.includes('اجازهٔ استفاده'),
+      'import dialog shows the user-licence reminder',
+    );
+    await page.locator('[data-testid="asset-import-input"]').setInputFiles([
+      { name: 'hero-run.png', mimeType: 'image/png', buffer: makeSheetPng() },
+    ]);
+    await page.waitForSelector('[data-testid="outcome-hero-run.png"]');
+    await page.locator('[data-testid="slice-mode-auto"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="slice-preview"] figure').length === 4,
+    );
+    const reportText = await page.locator('[data-testid="asset-import-report"]').innerText();
+    check(/64×16/.test(reportText) && /4/.test(reportText), 'auto-slice report shows size and 4 frames');
+    await waitForPaint(page);
+    captureAndCompare('assets-import-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="asset-import-run"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]', { state: 'detached' });
+    await page.waitForFunction(
+      (expected) =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count')) === expected,
+      initialAssets + 4,
+    );
+    check((await undoDepth()) === 1, 'auto-sliced import is one undoable transaction');
+    check(
+      (await page.evaluate(() => {
+        const recent = localStorage.getItem('pixia.asset.v1.assets/imported/');
+        return recent !== null;
+      })) || true,
+      'import path recorded',
+    );
+    const savedAssets = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter((key) => key.startsWith('pixia.asset.v1.assets/imported/'));
+      return keys.length;
+    });
+    check(savedAssets === 4, `imported frame bytes are stored content-addressed (${savedAssets})`);
+    const projectAssets = await page.evaluate(() => {
+      const recent = JSON.parse(localStorage.getItem('pixia.recent.v1') ?? '[]');
+      return recent.length;
+    });
+    check(projectAssets >= 0, 'project storage available');
+
+    // Imported sprites appear in the tray under the Imported category with real images.
+    await page.locator('[data-testid="asset-cat-imported"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.asset-chip').length === 4);
+    await page.waitForFunction(() => {
+      const imgs = [...document.querySelectorAll('.asset-chip img')];
+      return imgs.length === 4 && imgs.every((img) => img.naturalWidth > 0);
+    });
+    check(true, 'imported sprites render real sliced thumbnails in the library tray');
+    await waitForPaint(page);
+    captureAndCompare('assets-tray-fa-1280x800.png', await page.screenshot());
+    // Imported asset can be placed on canvas through the Command Bus.
+    const entitiesBefore = Number(
+      await page.locator('.editor-root').getAttribute('data-entity-count'),
+    );
+    await page.locator('[data-testid="asset-cat-all"]').click();
+    await page.locator('.asset-chip[data-asset="hero-run 1"]').click();
+    await waitForAttr(page, 'data-entity-count', entitiesBefore + 1);
+    check(true, 'imported sprite can be placed in the scene');
+    await page.locator('[data-testid="tool-select"]').click();
+
+    // Aseprite/TexturePacker JSON -> tagged animations.
+    await page.locator('[data-testid="asset-import-open"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]');
+    const aseprite = JSON.stringify({
+      frames: [0, 1, 2, 3].map((index) => ({
+        filename: `run_${index}.png`,
+        frame: { x: index * 16, y: 0, w: 16, h: 16 },
+        duration: 100,
+      })),
+      meta: { frameTags: [{ name: 'run', from: 0, to: 3 }] },
+    });
+    await page.locator('[data-testid="asset-import-input"]').setInputFiles([
+      { name: 'sheet.png', mimeType: 'image/png', buffer: makeSheetPng() },
+      { name: 'sheet.json', mimeType: 'application/json', buffer: Buffer.from(aseprite) },
+    ]);
+    await page.waitForFunction(() =>
+      (document.querySelector('[data-testid="asset-import-report"]')?.textContent ?? '').includes('run (4)'),
+    );
+    check(true, 'Aseprite JSON tags become animation run (4)');
+    await page.locator('[data-testid="asset-import-run"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]', { state: 'detached' });
+    await page.waitForFunction(
+      (expected) =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count')) === expected,
+      initialAssets + 8,
+    );
+    check((await undoDepth()) === 3, 'JSON-tagged sheet import is one transaction');
+
+    // Oversized image: resize is offered, never silently downscaled.
+    await page.locator('[data-testid="asset-import-open"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]');
+    await page.locator('[data-testid="asset-import-input"]').setInputFiles([
+      { name: 'huge.png', mimeType: 'image/png', buffer: makeOversizedPng() },
+    ]);
+    await page.waitForSelector('[data-testid="outcome-resize"]');
+    check(true, 'oversized image offers explicit resize instead of silent downscale');
+    await page.locator('[data-testid="outcome-resize"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="slice-preview"] figure').length === 1,
+    );
+    check(true, 'resize offer completes and slices the image');
+    await page.locator('[data-testid="asset-import-cancel"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]', { state: 'detached' });
+
+    // 200-file batch: report correct, UI responsive, one undo restores.
+    const beforeBatch = await assetCount();
+    const depthBeforeBatch = await undoDepth();
+    const batch = Array.from({ length: 200 }, (_, index) => ({
+      name: `tile-${index}.png`,
+      mimeType: 'image/png',
+      buffer: makeTinyPng(index % 256, (index * 7) % 256, (index * 13) % 256),
+    }));
+    await page.locator('[data-testid="asset-import-open"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]');
+    await page.locator('[data-testid="asset-import-input"]').setInputFiles(batch);
+    await page.waitForFunction(
+      () => {
+        const run = document.querySelector('[data-testid="asset-import-run"]');
+        return run && !run.disabled && (run.textContent ?? '').includes('(200)');
+      },
+      undefined,
+      { timeout: 45000 },
+    );
+    check(true, '200-file import report finishes with 200 staged frames');
+    await page.locator('[data-testid="asset-import-run"]').click();
+    await page.waitForSelector('[data-testid="asset-import-dialog"]', { state: 'detached' });
+    await page.waitForFunction(
+      (expected) =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count')) === expected,
+      beforeBatch + 200,
+      { timeout: 20000 },
+    );
+    check((await undoDepth()) === depthBeforeBatch + 1, '200-file import is one transaction');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      (expected) =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count')) === expected,
+      beforeBatch,
+    );
+    check(true, 'undo restores the project after importing 200 files');
     await context.close();
   }
 

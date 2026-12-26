@@ -6,6 +6,7 @@ import runtimeWasmUrl from './wasm/pixia_runtime.wasm?url';
 import gameJsSource from './export-game.js?raw';
 import gameCssSource from './export-game.css?raw';
 import type { ProjectDto } from './bridge';
+import { getImportedAssetBase64 } from './storage';
 
 const assetModules = import.meta.glob('../../assets-cc0/**/*.{png,wav}', {
   eager: true,
@@ -136,6 +137,11 @@ export async function exportHtml5(
   }
   const assetFiles: Record<string, string> = {};
   for (const path of neededPaths) {
+    const imported = getImportedAssetBase64(path);
+    if (imported) {
+      assetFiles[path] = imported;
+      continue;
+    }
     const url = assetModuleUrl(path);
     if (!url) throw new Error(`Asset is not bundled: ${path}`);
     assetFiles[path] = await fetchBase64(url);

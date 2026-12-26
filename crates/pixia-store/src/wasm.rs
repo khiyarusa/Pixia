@@ -6,6 +6,8 @@ use base64::Engine as _;
 use pixia_ir::Project;
 use serde::{Deserialize, Serialize};
 
+use pixia_assets::{import_image, AssetError, SliceMode, SliceOptions};
+
 use crate::{
     diff_projects, export_project_zip, import_project_zip, load_project_json,
     serialize_project_file, thumbnail_png_base64, ProjectDiff, StoreError,
@@ -81,6 +83,51 @@ pub struct StoreResponse {
     pub diff: Option<ProjectDiff>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    #[serde(default)]
+    pub resized: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub frames: Vec<ImportFrameDto>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<ImportAnimationDto>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oversized: Option<OversizedDto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFrameDto {
+    pub name: String,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub offset_x: u32,
+    pub offset_y: u32,
+    pub source_width: u32,
+    pub source_height: u32,
+    pub duration_ms: u32,
+    pub png_base64: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportAnimationDto {
+    pub name: String,
+    pub frames: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OversizedDto {
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Deserialize)]
@@ -305,6 +352,127 @@ pub unsafe extern "C" fn pixia_store_diff(ptr: *mut u8, len: usize) -> *mut u8 {
             (Err(error), _) | (_, Err(error)) => error_response(error),
         },
         None => error_response(StoreError::Input("invalid diff request".to_string())),
+    };
+    encode(&response)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportImageRequest {
+    image_base64: String,
+    file_name: String,
+    #[serde(default)]
+    mode: Option<String>,
+    #[serde(default)]
+    rows: Option<u32>,
+    #[serde(default)]
+    cols: Option<u32>,
+    #[serde(default)]
+    trim: Option<bool>,
+    #[serde(default)]
+    max_dim: Option<u32>,
+    #[serde(default)]
+    resize_to: Option<u32>,
+    #[serde(default)]
+    sheet_json: Option<String>,
+}
+
+/// Rust image import: decode/trim/slice sheets, parse Aseprite/TexturePacker
+/// JSON, encode sliced frame PNGs + sha256 content hashes.
+///
+/// # Safety
+/// `ptr` must come from `pixia_store_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_store_import_image(ptr: *mut u8, len: usize) -> *mut u8 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let response = match std::str::from_utf8(&input_box)
+        .ok()
+        .and_then(|text| serde_json::from_str::<ImportImageRequest>(text).ok())
+    {
+        Some(request) => match b64().decode(request.image_base64.as_bytes()) {
+            Ok(bytes) => {
+                let mode = match request.mode.as_deref().unwrap_or("none") {
+                    "grid" => SliceMode::Grid,
+                    "auto" => SliceMode::Auto,
+                    "none" => SliceMode::None,
+                    other => {
+                        return encode(&error_response(StoreError::Input(format!(
+                            "unknown slice mode {other}"
+                        ))))
+                    }
+                };
+                let options = SliceOptions {
+                    mode,
+                    rows: request.rows.unwrap_or(1),
+                    cols: request.cols.unwrap_or(1),
+                    trim: request.trim.unwrap_or(false),
+                    max_dim: request.max_dim.unwrap_or(4096),
+                    resize_to: request.resize_to,
+                };
+                let source_hash = crate::sha256_hex(&bytes);
+                match import_image(
+                    &bytes,
+                    &request.file_name,
+                    &options,
+                    request.sheet_json.as_deref(),
+                ) {
+                    Ok(processed) => {
+                        let frames = processed
+                            .frames
+                            .iter()
+                            .zip(processed.frame_pngs.iter())
+                            .map(|(frame, png)| ImportFrameDto {
+                                name: frame.name.clone(),
+                                x: frame.x,
+                                y: frame.y,
+                                width: frame.width,
+                                height: frame.height,
+                                offset_x: frame.offset_x,
+                                offset_y: frame.offset_y,
+                                source_width: frame.source_width,
+                                source_height: frame.source_height,
+                                duration_ms: frame.duration_ms,
+                                png_base64: b64().encode(png),
+                                sha256: crate::sha256_hex(png),
+                            })
+                            .collect();
+                        let animations = processed
+                            .animations
+                            .iter()
+                            .map(|tag| ImportAnimationDto {
+                                name: tag.name.clone(),
+                                frames: tag.frames.clone(),
+                            })
+                            .collect();
+                        StoreResponse {
+                            ok: true,
+                            sha256: Some(source_hash),
+                            width: Some(processed.width),
+                            height: Some(processed.height),
+                            resized: processed.resized,
+                            frames,
+                            animations,
+                            warnings: processed.warnings,
+                            ..StoreResponse::default()
+                        }
+                    }
+                    Err(AssetError::Oversized { width, height }) => StoreResponse {
+                        ok: false,
+                        error: Some(AssetError::Oversized { width, height }.to_string()),
+                        oversized: Some(OversizedDto { width, height }),
+                        sha256: Some(source_hash),
+                        ..StoreResponse::default()
+                    },
+                    Err(error) => error_response(StoreError::Input(error.to_string())),
+                }
+            }
+            Err(error) => {
+                error_response(StoreError::Input(format!("invalid image base64: {error}")))
+            }
+        },
+        None => error_response(StoreError::Input(
+            "invalid image import request".to_string(),
+        )),
     };
     encode(&response)
 }

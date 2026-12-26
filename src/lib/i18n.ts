@@ -81,6 +81,45 @@ export interface EditorCopy {
   webglLabel: string;
   canvas2dLabel: string;
   assetsPreviewNote: string;
+  assetsUi: {
+    importOpen: string;
+    importFolder: string;
+    importTitle: string;
+    importDrop: string;
+    chooseFiles: string;
+    modeNone: string;
+    modeGrid: string;
+    modeAuto: string;
+    modeSheet: string;
+    rows: string;
+    cols: string;
+    trim: string;
+    preview: string;
+    framesCount: string;
+    animationsLabel: string;
+    importFrames: string;
+    failuresTitle: string;
+    warningsTitle: string;
+    oversizedTitle: string;
+    oversizedBody: string;
+    resizeImport: string;
+    licenceReminder: string;
+    duplicateSkipped: string;
+    importDone: string;
+    importing: string;
+    processing: string;
+    searchPlaceholder: string;
+    catAll: string;
+    catCharacters: string;
+    catItems: string;
+    catScenery: string;
+    catImported: string;
+    styleAll: string;
+    stylePixel: string;
+    styleSmooth: string;
+    emptySearch: string;
+    close: string;
+  };
   behaviourPreview: string;
   editorHint: string;
   undoEmpty: string;
@@ -368,6 +407,45 @@ export const COPY: Record<Lang, Copy> = {
       webglLabel: 'WebGL2',
       canvas2dLabel: 'Canvas2D',
       assetsPreviewNote: 'همه CC0 هستن؛ منبع و مجوزشون ثبت شده.',
+      assetsUi: {
+        importOpen: 'آوردن تصویر',
+        importFolder: 'آوردن پوشه',
+        importTitle: 'آوردن هنر به بازی',
+        importDrop: 'فایل‌ها رو بکش و بذار اینجا — PNG، JPG، WebP، GIF یا شیت با JSON',
+        chooseFiles: 'انتخاب فایل',
+        modeNone: 'تک‌تصویر',
+        modeGrid: 'خانه‌بندی',
+        modeAuto: 'برش خودکار',
+        modeSheet: 'از روی JSON شیت',
+        rows: 'ردیف‌ها',
+        cols: 'ستون‌ها',
+        trim: 'حاشیه‌های خالی بریده بشه',
+        preview: 'پیش‌نمایش برش‌ها',
+        framesCount: 'قاب',
+        animationsLabel: 'انیمیشن‌ها',
+        importFrames: 'بیار توی پروژه',
+        failuresTitle: 'این فایل‌ها نیومدن',
+        warningsTitle: 'نکته‌ها',
+        oversizedTitle: 'تصویر بزرگ‌تر از حده',
+        oversizedBody: 'برای اینکه بازی رو سنگین نکنه باید کوچک‌ترش کنیم؛ با اجازهٔ خودت.',
+        resizeImport: 'کوچک‌ش کن و بیار',
+        licenceReminder: 'فقط فایلی رو بیار که اجازهٔ استفاده‌ش رو داری.',
+        duplicateSkipped: 'تکراری بود، رد شد',
+        importDone: '{n} تصویر اضافه شد.',
+        importing: 'در حال آوردن…',
+        processing: 'در حال بررسی فایل‌ها…',
+        searchPlaceholder: 'جست‌وجوی دارایی…',
+        catAll: 'همه',
+        catCharacters: 'شخصیت‌ها',
+        catItems: 'آیتم‌ها',
+        catScenery: 'زمین و صحنه',
+        catImported: 'آورده‌شده',
+        styleAll: 'همهٔ سبک‌ها',
+        stylePixel: 'پیکسلی',
+        styleSmooth: 'نرم',
+        emptySearch: 'چیزی با این فیلتر پیدا نشد.',
+        close: 'بستن',
+      },
       behaviourPreview: 'وقتی پریدی، صدای پرش پخش کن',
       editorHint: 'با کشیدن صحنه جابه‌جا کن؛ با چرخ ماوس زوم کن.',
       undoEmpty: 'چیزی برای واگرد نیست.',
@@ -692,6 +770,45 @@ export const COPY: Record<Lang, Copy> = {
       webglLabel: 'WebGL2',
       canvas2dLabel: 'Canvas2D',
       assetsPreviewNote: 'All CC0 — source and licence recorded.',
+      assetsUi: {
+        importOpen: 'Import art',
+        importFolder: 'Import folder',
+        importTitle: 'Bring art into the game',
+        importDrop: 'Drop files here — PNG, JPG, WebP, GIF or a sheet with JSON',
+        chooseFiles: 'Choose files',
+        modeNone: 'Single image',
+        modeGrid: 'Grid',
+        modeAuto: 'Auto-slice',
+        modeSheet: 'From sheet JSON',
+        rows: 'Rows',
+        cols: 'Columns',
+        trim: 'Trim empty borders',
+        preview: 'Slice preview',
+        framesCount: 'frames',
+        animationsLabel: 'Animations',
+        importFrames: 'Add to project',
+        failuresTitle: 'These files failed',
+        warningsTitle: 'Notes',
+        oversizedTitle: 'Image is over the limit',
+        oversizedBody: 'Resize it with your permission so the game stays light.',
+        resizeImport: 'Resize and import',
+        licenceReminder: 'Only import files you are allowed to use.',
+        duplicateSkipped: 'Already in the project — skipped',
+        importDone: '{n} images added.',
+        importing: 'Importing…',
+        processing: 'Checking files…',
+        searchPlaceholder: 'Search assets…',
+        catAll: 'All',
+        catCharacters: 'Characters',
+        catItems: 'Items',
+        catScenery: 'Scenery',
+        catImported: 'Imported',
+        styleAll: 'All styles',
+        stylePixel: 'Pixel',
+        styleSmooth: 'Smooth',
+        emptySearch: 'Nothing matches this filter.',
+        close: 'Close',
+      },
       behaviourPreview: 'When you jump, play the jump sound',
       editorHint: 'Drag to pan; scroll to zoom.',
       undoEmpty: 'Nothing to undo yet.',

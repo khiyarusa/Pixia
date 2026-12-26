@@ -8,6 +8,7 @@ import type { ProjectDto } from './bridge';
 const RECENT_INDEX_KEY = 'pixia.recent.v1';
 const PROJECT_KEY_PREFIX = 'pixia.project.v1.';
 const AUTOSAVE_KEY = 'pixia.autosave.v1';
+const IMPORTED_ASSET_PREFIX = 'pixia.asset.v1.';
 
 const assetModules = import.meta.glob('../../assets-cc0/**/*.{png,wav}', {
   eager: true,
@@ -64,6 +65,7 @@ interface StoreWasm {
   pixia_store_import_zip: (ptr: number, len: number) => number;
   pixia_store_thumbnail: (ptr: number, len: number) => number;
   pixia_store_diff: (ptr: number, len: number) => number;
+  pixia_store_import_image: (ptr: number, len: number) => number;
 }
 
 interface StoreResponseDto {
@@ -81,6 +83,65 @@ interface StoreResponseDto {
   pngBase64?: string;
   diff?: ProjectDiffDto;
   error?: string;
+  sha256?: string;
+  width?: number;
+  height?: number;
+  resized?: boolean;
+  frames?: ImportFrameDto[];
+  animations?: ImportAnimationDto[];
+  oversized?: { width: number; height: number };
+}
+
+export interface ImportFrameDto {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  offsetX: number;
+  offsetY: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  durationMs: number;
+  pngBase64: string;
+  sha256: string;
+}
+
+export interface ImportAnimationDto {
+  name: string;
+  frames: number[];
+}
+
+export interface ImageImportOptions {
+  mode: 'none' | 'grid' | 'auto';
+  rows: number;
+  cols: number;
+  trim: boolean;
+  sheetJson?: string;
+  resizeTo?: number;
+  maxDim?: number;
+}
+
+export interface ImportEntry {
+  name: string;
+  pngBase64: string;
+  sha256: string;
+  width: number;
+  height: number;
+  frameName: string;
+}
+
+export interface ImageImportResult {
+  ok: boolean;
+  error?: string;
+  sha256?: string;
+  width?: number;
+  height?: number;
+  resized?: boolean;
+  frames: ImportFrameDto[];
+  animations: ImportAnimationDto[];
+  warnings: string[];
+  oversized?: { width: number; height: number };
 }
 
 let storePromise: Promise<StoreWasm> | null = null;
@@ -108,7 +169,8 @@ async function storeCall(
     | 'pixia_store_export_zip'
     | 'pixia_store_import_zip'
     | 'pixia_store_thumbnail'
-    | 'pixia_store_diff',
+    | 'pixia_store_diff'
+    | 'pixia_store_import_image',
   request: unknown,
   raw = false,
 ): Promise<StoreResponseDto> {
@@ -154,6 +216,66 @@ function assetModuleUrl(assetPath: string): string | undefined {
     if (key.endsWith(suffix)) return url;
   }
   return undefined;
+}
+
+// ---- Imported user assets (byte transport only; Rust owns processing) ----
+
+export async function importImageBytes(
+  base64: string,
+  fileName: string,
+  options: ImageImportOptions,
+): Promise<ImageImportResult> {
+  const response = await storeCall('pixia_store_import_image', {
+    imageBase64: base64,
+    fileName,
+    mode: options.mode,
+    rows: options.rows,
+    cols: options.cols,
+    trim: options.trim,
+    maxDim: options.maxDim ?? 4096,
+    resizeTo: options.resizeTo,
+    sheetJson: options.sheetJson,
+  });
+  return {
+    ok: response.ok,
+    error: response.error,
+    sha256: response.sha256,
+    width: response.width,
+    height: response.height,
+    resized: response.resized ?? false,
+    frames: response.frames ?? [],
+    animations: response.animations ?? [],
+    warnings: response.warnings ?? [],
+    oversized: response.oversized,
+  };
+}
+
+export function saveImportedAsset(path: string, pngBase64: string): void {
+  if (!storageAvailable()) return;
+  try {
+    window.localStorage.setItem(`${IMPORTED_ASSET_PREFIX}${path}`, pngBase64);
+  } catch {
+    // Storage full: the asset stays usable in this session via the memory cache.
+  }
+}
+
+export function getImportedAssetBase64(path: string): string | undefined {
+  if (!storageAvailable()) return undefined;
+  const value = window.localStorage.getItem(`${IMPORTED_ASSET_PREFIX}${path}`);
+  return value ?? undefined;
+}
+
+export function listImportedAssetDataUrls(): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!storageAvailable()) return out;
+  for (let i = 0; i < window.localStorage.length; i += 1) {
+    const key = window.localStorage.key(i) ?? '';
+    if (!key.startsWith(IMPORTED_ASSET_PREFIX)) continue;
+    const path = key.slice(IMPORTED_ASSET_PREFIX.length);
+    const base64 = window.localStorage.getItem(key);
+    if (path && base64) out[path] = `data:image/png;base64,${base64}`;
+  }
+  return out;
 }
 
 // ---- Raw project parse/serialize (Rust owned) ----
@@ -415,6 +537,11 @@ export async function collectProjectAssets(project: ProjectDto): Promise<Record<
   const files: Record<string, string> = {};
   for (const asset of project.assets) {
     if (!/\.(png|wav|jpg|jpeg|webp|ogg|mp3)$/i.test(asset.path)) continue;
+    const imported = getImportedAssetBase64(asset.path);
+    if (imported) {
+      files[asset.path] = imported;
+      continue;
+    }
     const url = assetModuleUrl(asset.path);
     if (!url) continue;
     files[asset.path] = await fetchBase64(url);
