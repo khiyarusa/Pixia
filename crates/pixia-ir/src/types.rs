@@ -765,7 +765,121 @@ pub struct TileChunk {
     pub cells: Vec<TileCell>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AutotileMode {
+    #[default]
+    None,
+    Full256,
+    Blob47,
+}
+
+impl AutotileMode {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Full256 => "full256",
+            Self::Blob47 => "blob47",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum SlopeKind {
+    #[default]
+    None,
+    /// Surface rises to the right (low on the left edge, high on the right).
+    UpRight,
+    /// Surface rises to the left (high on the left edge, low on the right).
+    UpLeft,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TileProperties {
+    #[serde(default)]
+    pub solid: bool,
+    #[serde(default)]
+    pub one_way: bool,
+    #[serde(default)]
+    pub slope: SlopeKind,
+    #[serde(default)]
+    pub hazard: bool,
+    #[serde(default)]
+    pub trigger: bool,
+    #[serde(default)]
+    pub ladder: bool,
+    #[serde(default)]
+    pub ice: bool,
+    /// Horizontal conveyor surface velocity in px/s (positive = right).
+    #[serde(default)]
+    pub conveyor: f32,
+}
+
+impl TileProperties {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Overrides a tile id's collision/surface properties in a project. Tiles
+/// without an entry use [`default_tile_properties`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TilePropertiesEntry {
+    pub tile: u16,
+    pub properties: TileProperties,
+}
+
+/// Palette defaults kept compatible with the stage-05 tile flags.
+pub fn default_tile_properties(tile: u16) -> TileProperties {
+    match tile {
+        0 => TileProperties::default(),
+        1 => TileProperties {
+            solid: true,
+            ..TileProperties::default()
+        },
+        2 => TileProperties {
+            hazard: true,
+            ..TileProperties::default()
+        },
+        3 => TileProperties {
+            trigger: true,
+            ..TileProperties::default()
+        },
+        4 => TileProperties {
+            one_way: true,
+            ..TileProperties::default()
+        },
+        _ => TileProperties {
+            solid: true,
+            ..TileProperties::default()
+        },
+    }
+}
+
+fn default_layer_opacity() -> f32 {
+    1.0
+}
+
+fn default_parallax() -> f32 {
+    1.0
+}
+
+fn is_one_f32(value: &f32) -> bool {
+    *value == 1.0
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+fn is_no_autotile(value: &AutotileMode) -> bool {
+    *value == AutotileMode::None
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TileLayer {
     pub id: Id,
@@ -773,6 +887,16 @@ pub struct TileLayer {
     pub kind: TileLayerKind,
     pub tile_size: u32,
     pub visible: bool,
+    #[serde(default = "default_layer_opacity", skip_serializing_if = "is_one_f32")]
+    pub opacity: f32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub locked: bool,
+    #[serde(default = "default_parallax", skip_serializing_if = "is_one_f32")]
+    pub parallax_x: f32,
+    #[serde(default = "default_parallax", skip_serializing_if = "is_one_f32")]
+    pub parallax_y: f32,
+    #[serde(default, skip_serializing_if = "is_no_autotile")]
+    pub autotile: AutotileMode,
     /// Chunks sorted canonically by `(y, x)`; empty chunks are never stored.
     pub chunks: Vec<TileChunk>,
 }
@@ -785,6 +909,11 @@ impl TileLayer {
             kind,
             tile_size: DEFAULT_TILE_SIZE,
             visible: true,
+            opacity: 1.0,
+            locked: false,
+            parallax_x: 1.0,
+            parallax_y: 1.0,
+            autotile: AutotileMode::None,
             chunks: Vec::new(),
         }
     }
@@ -909,10 +1038,61 @@ pub fn neighbour_mask(layer: &TileLayer, x: u32, y: u32) -> u8 {
     mask
 }
 
-/// Basic autotile rule table: maps a neighbour mask to its variant index.
-/// All 256 masks are covered deterministically; stage 14 deepens the blob table.
-pub const fn autotile_variant(mask: u8) -> u16 {
-    mask as u16
+/// Reduces an 8-neighbour mask to the 47 distinct blob shapes: a corner bit
+/// is only meaningful when both adjacent orthogonal neighbours are present
+/// (otherwise the corner is an outer edge or an isolated tip and is dropped).
+pub const fn blob47_reduce(mask: u8) -> u8 {
+    let mut reduced = mask;
+    let n = mask & 1 != 0;
+    let e = mask & 4 != 0;
+    let south = mask & 16 != 0;
+    let w = mask & 64 != 0;
+    if !(n && e) {
+        reduced &= !2;
+    }
+    if !(e && south) {
+        reduced &= !8;
+    }
+    if !(south && w) {
+        reduced &= !32;
+    }
+    if !(w && n) {
+        reduced &= !128;
+    }
+    reduced
+}
+
+/// Maps any of the 256 neighbour masks to one of 47 canonical blob variants.
+/// The mapping is deterministic (sorted by reduced mask value).
+pub const fn blob47_variant(mask: u8) -> u16 {
+    let reduced = blob47_reduce(mask);
+    let mut index = 0_u16;
+    let mut candidate = 0_u16;
+    while candidate < reduced as u16 {
+        let c = candidate as u8;
+        if blob47_reduce(c) == c {
+            index += 1;
+        }
+        candidate += 1;
+    }
+    index
+}
+
+/// Autotile rule table: maps a neighbour mask to its variant index for the
+/// selected layer mode. All 256 masks are covered deterministically.
+pub const fn autotile_variant(mode: AutotileMode, mask: u8) -> u16 {
+    match mode {
+        AutotileMode::None => 0,
+        AutotileMode::Full256 => mask as u16,
+        AutotileMode::Blob47 => blob47_variant(mask),
+    }
+}
+
+/// Full 256-entry Blob47 table shared with the editor's live preview.
+pub fn blob47_table() -> Vec<u16> {
+    (0u16..=255)
+        .map(|mask| blob47_variant(mask as u8))
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -32,6 +32,8 @@ pub struct SessionSnapshot {
     pub warnings: Vec<String>,
     #[serde(default)]
     pub conditions: Vec<pixia_ir::ConditionCatalogueEntry>,
+    #[serde(default)]
+    pub blob47_table: Vec<u16>,
 }
 
 /// Owns one live Command Bus session (project + bounded history).
@@ -74,6 +76,7 @@ impl CommandSession {
             events: Vec::new(),
             warnings: pixia_ir::animation_warnings(self.bus.project()),
             conditions: pixia_ir::condition_catalogue(),
+            blob47_table: pixia_ir::blob47_table(),
         }
     }
 

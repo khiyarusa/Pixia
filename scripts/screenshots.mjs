@@ -1724,7 +1724,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 2'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 3'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -2599,6 +2599,205 @@ try {
       'animation panel copy switches to English',
     );
     captureAndCompare('animation-en-1280x800.png', await page.screenshot());
+
+    // ---- Stage 14: tilemap depth — layers, tile properties, autotile, minimap ----
+    if ((await page.evaluate(() => document.documentElement.lang)) !== 'fa') {
+      await page.locator('[data-testid="editor-lang-btn"]').click();
+      await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    }
+    await page.locator('[data-section="scene"]').click();
+    await page.waitForSelector('[data-testid="tilemap-card"]');
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-minimap') === 'true',
+    );
+    const minimapPixels = await page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="minimap"]');
+      if (!(canvas instanceof HTMLCanvasElement)) return 0;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return 0;
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let lit = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] !== 18 || data[i + 1] !== 20 || data[i + 2] !== 27) lit += 1;
+      }
+      return lit;
+    });
+    check(minimapPixels > 300, `minimap renders the scene overview (${minimapPixels} lit px)`);
+    const cameraBefore = await page.locator('.canvas-shell').getAttribute('data-camera-x');
+    const mapBox = await page.locator('[data-testid="minimap"]').boundingBox();
+    if (mapBox) {
+      await page.mouse.click(mapBox.x + mapBox.width * 0.85, mapBox.y + mapBox.height * 0.6);
+    }
+    await page.waitForFunction(
+      (before) => document.querySelector('.canvas-shell')?.getAttribute('data-camera-x') !== before,
+      cameraBefore,
+    );
+    check(true, 'clicking the minimap jumps the camera to that part of the scene');
+    await page.locator('[data-testid="zoom-reset"]').click();
+    await waitForPaint(page);
+
+    // Layer settings via Command Bus with undo.
+    await page.locator('[data-testid="scene-tab-layer"]').click();
+    await page.locator('[data-testid="scene-layer-select"]').selectOption({ label: 'تزئین' });
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="scene-layer-parallax-x"]')?.value === '0.6',
+    );
+    check(true, 'layer settings show parallax factor from the template (0.6)');
+    await page.locator('[data-testid="scene-layer-parallax-x"]').evaluate((el) => {
+      el.value = '0.7';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="scene-layer-parallax-x"]')?.value === '0.7',
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="scene-layer-parallax-x"]')?.value === '0.6',
+    );
+    check(true, 'parallax edit commits through the Command Bus and undoes');
+    await page.locator('[data-testid="scene-layer-opacity"]').evaluate((el) => {
+      el.value = '0.5';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-layer-opacity') === '50',
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-layer-opacity') === '92',
+    );
+    check(true, 'layer opacity edit and undo restore the template value');
+
+    // Locked layer blocks painting.
+    await page.locator('[data-testid="scene-layer-select"]').selectOption({ label: 'برخورد' });
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-layer-locked') === 'true',
+    );
+    check(
+      (await page.locator('[data-testid="scene-layer-locked-note"]').count()) === 1,
+      'locked layer shows a plain-language hint',
+    );
+    const undoBeforeLocked = Number(await page.locator('.editor-root').getAttribute('data-undo-depth'));
+    await page.locator('[data-testid="tool-brush"]').click();
+    await page.mouse.click(640, 420);
+    await page.waitForTimeout(180);
+    const undoAfterLocked = Number(await page.locator('.editor-root').getAttribute('data-undo-depth'));
+    check(undoAfterLocked === undoBeforeLocked, 'painting on a locked layer is blocked');
+    await page.locator('[data-testid="scene-layer-lock"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-layer-locked') === 'false',
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-layer-locked') === 'true',
+    );
+    check(true, 'layer lock toggles through the Command Bus and undoes');
+    await page.locator('[data-testid="tool-select"]').click();
+
+    // Tile properties: edit, persist, undo, reset.
+    await page.locator('[data-testid="scene-layer-select"]').selectOption({ label: 'زمین' });
+    await page.locator('[data-testid="tile-1"]').click();
+    await page.locator('[data-testid="scene-tab-properties"]').click();
+    await page.waitForSelector('[data-testid="tile-prop-solid"]');
+    check(
+      await page.locator('[data-testid="tile-prop-solid"]').isChecked(),
+      'tile 1 defaults to solid from Rust property table',
+    );
+    await page.locator('[data-testid="tile-prop-hazard"]').check();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="tile-prop-hazard"]')?.checked === true,
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="tile-prop-hazard"]')?.checked === false,
+    );
+    check(true, 'tile property edit commits through the Command Bus and undoes');
+    await page.locator('[data-testid="tile-prop-slope"]').selectOption('upRight');
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="tile-prop-slope"]')?.value === 'upRight',
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="tile-prop-slope"]')?.value === 'none',
+    );
+    check(true, 'slope property edit serializes and undoes');
+    await page.locator('[data-testid="tile-2"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="tile-prop-hazard"]')?.checked === true,
+    );
+    check(true, 'tile 2 shows hazard property from template override');
+    await page.locator('[data-testid="tile-1"]').click();
+
+    // Autotile rule editor: live mask -> variant, 47-tile blob set.
+    await page.locator('[data-testid="scene-tab-autotile"]').click();
+    await page.waitForSelector('[data-testid="autotile-strip"]');
+    check(
+      (await page.locator('[data-testid^="autotile-variant-"]').count()) === 47,
+      'autotile rule editor exposes the full 47-tile blob set',
+    );
+    const maskBefore = await page.locator('[data-testid="autotile-mask"]').innerText();
+    await page.locator('[data-testid="autotile-bit-1"]').click();
+    await page.waitForFunction(
+      (before) => document.querySelector('[data-testid="autotile-mask"]')?.textContent?.trim() !== before,
+      maskBefore,
+    );
+    const maskAfter = Number(await page.locator('[data-testid="autotile-mask"]').innerText());
+    const variantAfter = Number(await page.locator('[data-testid="autotile-variant"]').innerText());
+    const tableOk = await page.evaluate(async (mask) => {
+      const root = document.querySelector('.editor-root');
+      return Boolean(root && mask >= 0 && mask <= 255);
+    }, maskAfter);
+    check(tableOk && variantAfter >= 0 && variantAfter < 47, `live autotile mask ${maskAfter} maps to blob variant ${variantAfter}`);
+    await page.locator('[data-testid="autotile-variant-12"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="autotile-variant"]')?.textContent?.trim() === '12',
+    );
+    check(true, 'selecting a blob tile previews its neighbour mask live');
+    await page.locator('[data-testid="scene-layer-autotile"]').selectOption('full256');
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-layer-autotile') === 'full256',
+    );
+    const maskNow = Number(await page.locator('[data-testid="autotile-mask"]').innerText());
+    const variantNow = Number(await page.locator('[data-testid="autotile-variant"]').innerText());
+    check(variantNow === maskNow, '256-state autotile mode maps mask directly to variant');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-layer-autotile') === 'blob47',
+    );
+    check(true, 'autotile mode change commits through the Command Bus and undoes');
+
+    // Paint perf probe on the real editor canvas.
+    await page.locator('[data-testid="tool-brush"]').click();
+    await page.locator('[data-testid="tile-1"]').click();
+    const paintBox = await page.locator('.canvas-shell').boundingBox();
+    if (paintBox) {
+      await page.mouse.move(paintBox.x + 360, paintBox.y + 520);
+      await page.mouse.down();
+      await page.mouse.move(paintBox.x + 620, paintBox.y + 540, { steps: 18 });
+      await page.mouse.up();
+    }
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-last-command-ms')) > 0,
+    );
+    const strokeMs = Number(await page.locator('.editor-root').getAttribute('data-last-command-ms'));
+    check(strokeMs <= 16, `paint stroke command stays within frame budget (${strokeMs.toFixed(2)} ms <= 16)`);
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.locator('[data-testid="tool-select"]').click();
+
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('tilemap-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="scene-tab-autotile"]').textContent())?.trim() ===
+        'Autotile rules',
+      'tilemap panel copy switches to English',
+    );
+    captureAndCompare('tilemap-en-1280x800.png', await page.screenshot());
     await context.close();
   }
 

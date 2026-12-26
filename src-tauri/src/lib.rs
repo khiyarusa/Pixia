@@ -132,9 +132,9 @@ mod tests {
 
     #[test]
     fn bridge_versions_are_reported() {
-        assert_eq!(schema_version(), 2);
+        assert_eq!(schema_version(), 3);
         let info = bridge_info();
-        assert_eq!(info.ir_schema_version, 2);
+        assert_eq!(info.ir_schema_version, 3);
         assert_eq!(info.bridge_version, pixia_ir::BRIDGE_SCHEMA_VERSION);
     }
 

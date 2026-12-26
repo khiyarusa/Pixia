@@ -249,7 +249,7 @@
         if (cell.tile === 0) continue;
         var rect = this.tileMap[cell.tile];
         if (!rect) continue;
-        this.tiles.push({ x: cell.x * layer.tileSize, y: cell.y * layer.tileSize, size: layer.tileSize, rect: rect });
+        this.tiles.push({ x: cell.x * layer.tileSize, y: cell.y * layer.tileSize, size: layer.tileSize, rect: rect, opacity: layer.opacity === undefined ? 1 : layer.opacity, parallaxX: layer.parallaxX === undefined ? 1 : layer.parallaxX, foreground: layer.kind === 'foreground' });
       }
     }
     var stateIndex = 0;
@@ -401,19 +401,25 @@
         }
       }
     }
-    for (var t = 0; t < this.tiles.length && vc + 6 <= MAX_VERTICES; t += 1) {
-      var tile = this.tiles[t];
-      var tx1 = this.toClipX(tile.x, scale, offsetX), tx2 = this.toClipX(tile.x + tile.size, scale, offsetX);
-      var ty1 = this.toClipY(tile.y, scale, offsetY), ty2 = this.toClipY(tile.y + tile.size, scale, offsetY);
-      var tu1 = tile.rect.x / aw, tv1 = tile.rect.y / ah, tu2 = (tile.rect.x + tile.rect.width) / aw, tv2 = (tile.rect.y + tile.rect.height) / ah;
-      for (var q2 = 0; q2 < 6; q2 += 1) {
-        var ux2 = QUAD[q2][0], uy2 = QUAD[q2][1], o2 = vc * VERTEX_FLOATS;
-        arr[o2] = ux2 === 0 ? tx1 : tx2; arr[o2 + 1] = uy2 === 0 ? ty1 : ty2;
-        arr[o2 + 2] = ux2 === 0 ? tu1 : tu2; arr[o2 + 3] = uy2 === 0 ? tv1 : tv2;
-        arr[o2 + 4] = 1; arr[o2 + 5] = 1; arr[o2 + 6] = 1; arr[o2 + 7] = 1;
-        vc += 1;
+    var self = this;
+    var emitTiles = function (foreground) {
+      for (var t = 0; t < self.tiles.length && vc + 6 <= MAX_VERTICES; t += 1) {
+        var tile = self.tiles[t];
+        if (tile.foreground !== foreground) continue;
+        var tileX = tile.x + self.cameraX * (1 - tile.parallaxX);
+        var tx1 = self.toClipX(tileX, scale, offsetX), tx2 = self.toClipX(tileX + tile.size, scale, offsetX);
+        var ty1 = self.toClipY(tile.y, scale, offsetY), ty2 = self.toClipY(tile.y + tile.size, scale, offsetY);
+        var tu1 = tile.rect.x / aw, tv1 = tile.rect.y / ah, tu2 = (tile.rect.x + tile.rect.width) / aw, tv2 = (tile.rect.y + tile.rect.height) / ah;
+        for (var q2 = 0; q2 < 6; q2 += 1) {
+          var ux2 = QUAD[q2][0], uy2 = QUAD[q2][1], o2 = vc * VERTEX_FLOATS;
+          arr[o2] = ux2 === 0 ? tx1 : tx2; arr[o2 + 1] = uy2 === 0 ? ty1 : ty2;
+          arr[o2 + 2] = ux2 === 0 ? tu1 : tu2; arr[o2 + 3] = uy2 === 0 ? tv1 : tv2;
+          arr[o2 + 4] = 1; arr[o2 + 5] = 1; arr[o2 + 6] = 1; arr[o2 + 7] = tile.opacity;
+          vc += 1;
+        }
       }
-    }
+    };
+    emitTiles(false);
     for (var i = 0; i < this.entities.length && vc + 6 <= MAX_VERTICES; i += 1) {
       var visual = this.entities[i];
       var eo = visual.stateIndex * 8;
@@ -447,6 +453,7 @@
         vc += 1;
       }
     }
+    emitTiles(true);
     for (var pi = 0; pi < this.particles.length && vc + 6 <= MAX_VERTICES; pi += 1) {
       var p = this.particles[pi];
       if (!p.active) continue;
@@ -499,11 +506,20 @@
       }
       ctx.globalAlpha = 1;
     }
-    for (var t = 0; t < this.tiles.length; t += 1) {
-      var tile = this.tiles[t], r = tile.rect;
-      ctx.drawImage(this.atlas, r.x, r.y, r.width, r.height, tile.x * scale, tile.y * scale, tile.size * scale, tile.size * scale);
-      calls += 1;
-    }
+    var self2 = this;
+    var drawTiles = function (foreground) {
+      for (var t = 0; t < self2.tiles.length; t += 1) {
+        var tile = self2.tiles[t];
+        if (tile.foreground !== foreground) continue;
+        var r = tile.rect;
+        var tileX = tile.x + self2.cameraX * (1 - tile.parallaxX);
+        ctx.globalAlpha = tile.opacity;
+        ctx.drawImage(self2.atlas, r.x, r.y, r.width, r.height, tileX * scale, tile.y * scale, tile.size * scale, tile.size * scale);
+        calls += 1;
+      }
+      ctx.globalAlpha = 1;
+    };
+    drawTiles(false);
     for (var i = 0; i < this.entities.length; i += 1) {
       var v = this.entities[i], eo = v.stateIndex * 8;
       var px = prev[eo + 1] !== undefined ? prev[eo + 1] : v.x;
@@ -527,6 +543,7 @@
       ctx.restore();
       calls += 1;
     }
+    drawTiles(true);
     for (var pi = 0; pi < this.particles.length; pi += 1) {
       var p = this.particles[pi];
       if (!p.active) continue;

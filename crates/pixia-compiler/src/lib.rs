@@ -7,8 +7,9 @@
 //! - The editor preview and HTML5 export consume the same compiled bundle.
 
 use pixia_ir::{
-    Animation, BehaviourAction, BehaviourTrigger, Component, Entity, Id, Project, Scene,
-    StateMachine, TileCell, TileLayerKind, ValidationError, VariableValue,
+    Animation, AutotileMode, BehaviourAction, BehaviourTrigger, Component, Entity, Id, Project,
+    Scene, StateMachine, TileCell, TileLayerKind, TilePropertiesEntry, ValidationError,
+    VariableValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -65,7 +66,7 @@ pub struct BakedTileAsset {
     pub asset_id: Id,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BakedLayer {
     pub id: Id,
@@ -73,7 +74,21 @@ pub struct BakedLayer {
     pub kind: TileLayerKind,
     pub tile_size: u32,
     pub visible: bool,
+    #[serde(default = "one")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default = "one")]
+    pub parallax_x: f32,
+    #[serde(default = "one")]
+    pub parallax_y: f32,
+    #[serde(default)]
+    pub autotile: AutotileMode,
     pub cells: Vec<TileCell>,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -147,6 +162,8 @@ pub struct BakedData {
     pub animations: Vec<Animation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub state_machines: Vec<StateMachine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tile_properties: Vec<TilePropertiesEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -194,6 +211,11 @@ fn bake_scene(scene: &Scene) -> BakedScene {
                 kind: layer.kind,
                 tile_size: layer.tile_size,
                 visible: layer.visible,
+                opacity: layer.opacity,
+                locked: layer.locked,
+                parallax_x: layer.parallax_x,
+                parallax_y: layer.parallax_y,
+                autotile: layer.autotile,
                 cells: layer.iter_cells().collect(),
             })
             .collect(),
@@ -349,6 +371,11 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
         state_machines: {
             let mut sorted: Vec<_> = project.state_machines.to_vec();
             sorted.sort_by_key(|machine| machine.id.raw());
+            sorted
+        },
+        tile_properties: {
+            let mut sorted = project.tile_properties.clone();
+            sorted.sort_by_key(|entry| entry.tile);
             sorted
         },
     }

@@ -41,6 +41,12 @@ pub const TILE_SOLID: u8 = 1 << 0;
 pub const TILE_ONE_WAY: u8 = 1 << 1;
 pub const TILE_HAZARD: u8 = 1 << 2;
 pub const TILE_TRIGGER: u8 = 1 << 3;
+/// Walkable 45-degree slope rising to the right.
+pub const TILE_SLOPE_RIGHT: u8 = 1 << 4;
+/// Walkable 45-degree slope rising to the left.
+pub const TILE_SLOPE_LEFT: u8 = 1 << 5;
+pub const TILE_LADDER: u8 = 1 << 6;
+pub const TILE_ICE: u8 = 1 << 7;
 
 /// Basic palette properties: 1 grass solid, 2 spikes hazard, 3 gem trigger,
 /// 4 one-way platform; unknown non-zero tiles are solid.
@@ -137,6 +143,7 @@ pub struct TileMapCollision {
     cols: u32,
     rows: u32,
     props: Vec<u8>,
+    belts: Vec<f32>,
 }
 
 impl TileMapCollision {
@@ -149,6 +156,7 @@ impl TileMapCollision {
             cols,
             rows,
             props: vec![0; (cols * rows) as usize],
+            belts: vec![0.0; (cols * rows) as usize],
         }
     }
 
@@ -158,8 +166,97 @@ impl TileMapCollision {
 
     pub fn set_flags(&mut self, tile_x: u32, tile_y: u32, flags: u8) {
         if tile_x < self.cols && tile_y < self.rows {
-            self.props[(tile_y * self.cols + tile_x) as usize] = flags;
+            let index = (tile_y * self.cols + tile_x) as usize;
+            self.props[index] = flags;
+            self.belts[index] = 0.0;
         }
+    }
+
+    /// Sets tile collision flags plus an optional conveyor surface velocity.
+    pub fn set_cell(&mut self, tile_x: u32, tile_y: u32, flags: u8, conveyor: f32) {
+        if tile_x < self.cols && tile_y < self.rows {
+            let index = (tile_y * self.cols + tile_x) as usize;
+            self.props[index] = flags;
+            self.belts[index] = if conveyor.is_finite() {
+                conveyor.clamp(-500.0, 500.0)
+            } else {
+                0.0
+            };
+        }
+    }
+
+    pub fn belt_at(&self, tile_x: i32, tile_y: i32) -> f32 {
+        if tile_x < 0 || tile_y < 0 {
+            return 0.0;
+        }
+        let (x, y) = (tile_x as u32, tile_y as u32);
+        if x >= self.cols || y >= self.rows {
+            return 0.0;
+        }
+        self.belts[(y * self.cols + x) as usize]
+    }
+
+    /// True when any tile overlapping the rect carries `flag`.
+    pub fn rect_has_flag(&self, left: f32, top: f32, right: f32, bottom: f32, flag: u8) -> bool {
+        let ts = self.tile_size as f32;
+        let col_start = (left / ts).floor() as i32;
+        let col_end = ((right - 0.001) / ts).floor() as i32;
+        let row_start = (top / ts).floor() as i32;
+        let row_end = ((bottom - 0.001) / ts).floor() as i32;
+        for row in row_start..=row_end {
+            for col in col_start..=col_end {
+                if self.flags_at(col, row) & flag != 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Surface height for a walkable tile (45-degree slope or solid top)
+    /// under `x` within `max_step` of the current feet height. Solid tops let
+    /// a slope climb smoothly onto a raised platform without snagging on the
+    /// corner tile seam; walls taller than `max_step` are ignored.
+    pub fn walk_surface_at(&self, x: f32, y_bottom: f32, max_step: f32) -> Option<f32> {
+        let ts = self.tile_size as f32;
+        let col = (x / ts).floor() as i32;
+        let base_row = (y_bottom / ts).floor() as i32;
+        let mut best_slope: Option<f32> = None;
+        let mut best_solid: Option<f32> = None;
+        for row in (base_row - 1)..=(base_row + 1) {
+            let flags = self.flags_at(col, row);
+            let slope_right = flags & TILE_SLOPE_RIGHT != 0;
+            let slope_left = flags & TILE_SLOPE_LEFT != 0;
+            let (surface, is_slope) = if slope_right || slope_left {
+                let t = (x / ts - col as f32).clamp(0.0, 1.0);
+                let surface = if slope_right {
+                    (row as f32 + (1.0 - t)) * ts
+                } else {
+                    (row as f32 + t) * ts
+                };
+                (surface, true)
+            } else if flags & TILE_SOLID != 0 {
+                (row as f32 * ts, false)
+            } else {
+                continue;
+            };
+            if (surface - y_bottom).abs() > max_step {
+                continue;
+            }
+            let slot = if is_slope {
+                &mut best_slope
+            } else {
+                &mut best_solid
+            };
+            if slot.is_none_or(|current| {
+                let new_diff = (surface - y_bottom).abs();
+                let old_diff = (current - y_bottom).abs();
+                new_diff < old_diff || (new_diff == old_diff && surface < current)
+            }) {
+                *slot = Some(surface);
+            }
+        }
+        best_slope.or(best_solid)
     }
 
     pub fn set_tile(&mut self, tile_x: u32, tile_y: u32, tile: u16) {
@@ -630,20 +727,38 @@ impl Simulation {
             let mut coyote = entity.coyote;
             let mut buffer = entity.jump_buffer;
             let mut jumping = entity.jumping;
+            let ts = self.tilemap.tile_size() as f32;
+            let feet_x = x + body.offset_x + body.width / 2.0;
+            let feet_y = y + body.offset_y + body.height + 1.0;
+            let foot_tx = (feet_x / ts).floor() as i32;
+            let foot_ty = (feet_y / ts).floor() as i32;
+            let foot_flags = self.tilemap.flags_at(foot_tx, foot_ty);
+            let foot_belt = self.tilemap.belt_at(foot_tx, foot_ty);
+            let on_ladder = self.tilemap.rect_has_flag(
+                x + body.offset_x,
+                y + body.offset_y,
+                x + body.offset_x + body.width,
+                y + body.offset_y + body.height,
+                TILE_LADDER,
+            );
 
             if let Some(motor) = entity.motor {
+                let ice = grounded && foot_flags & TILE_ICE != 0;
+                let friction_scale = if ice { 0.18 } else { 1.0 };
+                let accel_scale = if ice { 0.45 } else { 1.0 };
                 if entity.is_player {
-                    let target = axis * motor.move_speed * speed_scale;
-                    if axis != 0.0 {
+                    let belt = if grounded { foot_belt } else { 0.0 };
+                    let target = axis * motor.move_speed * speed_scale + belt;
+                    if axis != 0.0 || belt != 0.0 {
                         let accel = if grounded {
                             motor.ground_accel
                         } else {
                             motor.air_accel
                         };
-                        vx = move_towards(vx, target, accel * FIXED_DT);
+                        vx = move_towards(vx, target, accel * accel_scale * FIXED_DT);
                     } else {
                         let decel = if grounded {
-                            motor.friction
+                            motor.friction * friction_scale
                         } else {
                             motor.air_accel * 0.2
                         };
@@ -685,7 +800,42 @@ impl Simulation {
                 vy = (vy + gravity * FIXED_DT).min(900.0);
             }
 
+            if on_ladder && entity.motor.is_some() {
+                if entity.is_player && self.input & ACTION_UP != 0 {
+                    vy = -150.0;
+                } else if entity.is_player && self.input & ACTION_DOWN != 0 {
+                    vy = 150.0;
+                } else if vy > 90.0 {
+                    vy = 90.0;
+                }
+                if vy < 0.0 {
+                    jumping = false;
+                    grounded = false;
+                }
+            }
+
             let dx = vx * FIXED_DT;
+            if grounded {
+                let edge_x = if dx > 0.0 {
+                    x + body.offset_x + body.width - 0.01 + dx
+                } else if dx < 0.0 {
+                    x + body.offset_x + 0.01 + dx
+                } else {
+                    x + body.offset_x + body.width / 2.0
+                };
+                let lead_x = edge_x;
+                let feet = y + body.offset_y + body.height;
+                if let Some(surface) = self.tilemap.walk_surface_at(lead_x, feet, ts * 1.05) {
+                    let desired = surface - body.offset_y - body.height;
+                    if (desired - y).abs() <= ts * 1.05 {
+                        y = desired;
+                        if vy > 0.0 {
+                            vy = 0.0;
+                        }
+                        grounded = true;
+                    }
+                }
+            }
             let hit_x = self.sweep_x(index, body, &mut x, y, dx);
             if hit_x.blocked {
                 vx = 0.0;
@@ -942,10 +1092,22 @@ impl Simulation {
                     let solid = flags & TILE_SOLID != 0;
                     let one_way =
                         flags & TILE_ONE_WAY != 0 && prev_bottom <= row as f32 * tile_size + 0.001;
-                    if !solid && !one_way {
+                    let slope_right = flags & TILE_SLOPE_RIGHT != 0;
+                    let slope_left = flags & TILE_SLOPE_LEFT != 0;
+                    if !solid && !one_way && !slope_right && !slope_left {
                         continue;
                     }
-                    let boundary = row as f32 * tile_size;
+                    let boundary = if slope_right || slope_left {
+                        let center = x + body.offset_x + body.width / 2.0;
+                        let t = (center / tile_size - col as f32).clamp(0.0, 1.0);
+                        if slope_right {
+                            (row as f32 + (1.0 - t)) * tile_size
+                        } else {
+                            (row as f32 + t) * tile_size
+                        }
+                    } else {
+                        row as f32 * tile_size
+                    };
                     if boundary >= bottom - 0.001 && boundary <= new_bottom + 0.001 {
                         let candidate = (boundary - bottom).max(0.0);
                         if candidate < allowed {
@@ -1471,6 +1633,97 @@ mod tests {
     }
 
     #[test]
+    fn slope_climb_follows_45_degree_surface_and_stays_grounded() {
+        let mut map = TileMapCollision::new(30 * 32, 14 * 32, 32);
+        for x in 0..30 {
+            map.set_flags(x, 13, TILE_SOLID);
+        }
+        for x in 11..22 {
+            map.set_flags(x, 12, TILE_SOLID);
+        }
+        map.set_flags(10, 12, TILE_SLOPE_RIGHT);
+        let hero = player(7.0 * 32.0, 13.0 * 32.0 - 32.0);
+        let mut sim = Simulation::new_with_tiles(960.0, 448.0, vec![hero], 9, map);
+        settle(&mut sim, 3);
+        sim.set_input(ACTION_RIGHT);
+        let mut saw_rise = false;
+        for _ in 0..110 {
+            sim.step();
+            let entity = sim.entities()[0];
+            if entity.y < 13.0 * 32.0 - 32.0 - 8.0 {
+                saw_rise = true;
+            }
+            assert!(
+                entity.y >= 12.0 * 32.0 - 32.0 - 0.5,
+                "hero must stay on slope surface"
+            );
+        }
+        let entity = sim.entities()[0];
+        assert!(saw_rise, "hero walked up the 45-degree slope");
+        assert!(
+            entity.x > 11.0 * 32.0 && entity.y <= 12.0 * 32.0 - 32.0 + 0.5,
+            "hero reached the raised platform: x={} y={}",
+            entity.x,
+            entity.y
+        );
+        assert!(
+            entity.is_grounded(),
+            "hero stays grounded on the slope plateau"
+        );
+    }
+
+    #[test]
+    fn conveyor_moves_grounded_player_and_ice_reduces_friction() {
+        let mut map = TileMapCollision::new(30 * 32, 14 * 32, 32);
+        for x in 0..30 {
+            map.set_flags(x, 13, TILE_SOLID);
+        }
+        for x in 4..10 {
+            map.set_cell(x, 13, TILE_SOLID, 140.0);
+        }
+        let hero = player(5.0 * 32.0, 13.0 * 32.0 - 32.0);
+        let mut sim = Simulation::new_with_tiles(960.0, 448.0, vec![hero], 4, map);
+        settle(&mut sim, 2);
+        let start_x = sim.entities()[0].x;
+        sim.set_input(0);
+        for _ in 0..30 {
+            sim.step();
+        }
+        assert!(
+            sim.entities()[0].x > start_x + 10.0,
+            "conveyor moves a standing player right"
+        );
+
+        let mut ice_map = TileMapCollision::new(30 * 32, 14 * 32, 32);
+        for x in 0..30 {
+            ice_map.set_flags(
+                x,
+                13,
+                if (4..10).contains(&x) {
+                    TILE_SOLID | TILE_ICE
+                } else {
+                    TILE_SOLID
+                },
+            );
+        }
+        let hero = player(5.0 * 32.0, 13.0 * 32.0 - 32.0);
+        let mut ice_sim = Simulation::new_with_tiles(960.0, 448.0, vec![hero], 4, ice_map);
+        settle(&mut ice_sim, 2);
+        ice_sim.set_input(ACTION_RIGHT);
+        for _ in 0..20 {
+            ice_sim.step();
+        }
+        ice_sim.set_input(0);
+        for _ in 0..10 {
+            ice_sim.step();
+        }
+        assert!(
+            ice_sim.entities()[0].vx.abs() > 20.0,
+            "ice keeps momentum after releasing input"
+        );
+    }
+
+    #[test]
     fn entity_entity_layers_and_triggers_emit_events() {
         let map = tile_map_with_floor(14, 30, 1);
         let mut hero = player(64.0, 13.0 * 32.0 - 32.0);
@@ -1567,6 +1820,33 @@ mod tests {
             sim.entities()[0].x + 4.0 <= 10.0 * 32.0 + 0.01,
             "bullet tunneled through wall: x={}",
             sim.entities()[0].x
+        );
+    }
+    #[test]
+    fn ladder_lets_player_climb_up_and_slide_down_slowly() {
+        let mut map = TileMapCollision::new(30 * 32, 14 * 32, 32);
+        for x in 0..30 {
+            map.set_flags(x, 13, TILE_SOLID);
+        }
+        for row in 7..13 {
+            map.set_flags(5, row, TILE_LADDER);
+        }
+        let hero = player(5.0 * 32.0, 13.0 * 32.0 - 32.0);
+        let mut sim = Simulation::new_with_tiles(960.0, 448.0, vec![hero], 4, map);
+        settle(&mut sim, 2);
+        let start_y = sim.entities()[0].y;
+        sim.set_input(ACTION_UP);
+        for _ in 0..30 {
+            sim.step();
+        }
+        assert!(
+            sim.entities()[0].y < start_y - 50.0,
+            "holding up climbs the ladder: y={}",
+            sim.entities()[0].y
+        );
+        assert!(
+            sim.entities()[0].vy > -200.0 && sim.entities()[0].vy <= 0.0,
+            "ladder climb speed is controlled"
         );
     }
 }

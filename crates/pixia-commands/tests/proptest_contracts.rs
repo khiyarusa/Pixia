@@ -578,4 +578,61 @@ proptest! {
         }
         prop_assert_eq!(serialize_project(bus.project()).unwrap(), final_state);
     }
+    #[test]
+    fn autotile_matches_rule_table_for_random_neighbourhoods_and_borders(
+        bits in 0u8..=255,
+        border in prop_oneof![Just((0u32,0u32)), Just((29,9)), Just((0,9)), Just((29,0))]
+    ) {
+        use pixia_commands::starter_project;
+        use pixia_ir::{autotile_variant, blob47_table, neighbour_mask, AutotileMode, TileCell};
+        let project = starter_project("Autotile Property");
+        let scene = project.scenes[0].id;
+        let layer_id = project.scenes[0].layers[0].id;
+        let (cx, cy) = border;
+        let offsets: [(i32, i32, u8); 8] = [
+            (0, -1, 1),
+            (1, -1, 2),
+            (1, 0, 4),
+            (1, 1, 8),
+            (0, 1, 16),
+            (-1, 1, 32),
+            (-1, 0, 64),
+            (-1, -1, 128),
+        ];
+        let mut cells = Vec::new();
+        for (dx, dy, bit) in offsets {
+            if bits & bit == 0 {
+                continue;
+            }
+            let x = cx as i32 + dx;
+            let y = cy as i32 + dy;
+            if x < 0 || y < 0 || x >= 30 || y >= 10 {
+                continue;
+            }
+            cells.push(TileCell { x: x as u32, y: y as u32, tile: 1 });
+        }
+        let bus = CommandBus::new(project).unwrap();
+        let mut bus = bus;
+        if !cells.is_empty() {
+            let _ = bus.execute_one(
+                Actor::User,
+                Command::PaintTiles { scene, layer: layer_id, cells },
+            );
+        }
+        let layer = &bus.project().scenes[0].layers[0];
+        let mask = neighbour_mask(layer, cx, cy);
+        for (dx, dy, bit) in offsets {
+            let x = cx as i32 + dx;
+            let y = cy as i32 + dy;
+            let inside = x >= 0 && y >= 0 && x < 30 && y < 10;
+            let occupied = inside && layer.get_tile(x as u32, y as u32) != 0;
+            prop_assert_eq!(mask & bit != 0, occupied);
+        }
+        let table = blob47_table();
+        prop_assert_eq!(table.len(), 256);
+        prop_assert_eq!(autotile_variant(AutotileMode::Full256, mask), mask as u16);
+        prop_assert_eq!(autotile_variant(AutotileMode::Blob47, mask), table[mask as usize]);
+        prop_assert!(autotile_variant(AutotileMode::Blob47, mask) < 47);
+    }
+
 }

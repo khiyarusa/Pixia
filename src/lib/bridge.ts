@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 2;
+export const IR_SCHEMA_VERSION = 3;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -125,12 +125,36 @@ export interface TileChunkDto {
   cells: TileCellDto[];
 }
 
+export type AutotileModeDto = 'none' | 'full256' | 'blob47';
+export type SlopeKindDto = 'none' | 'upRight' | 'upLeft';
+
+export interface TilePropertiesDto {
+  solid: boolean;
+  oneWay: boolean;
+  slope: SlopeKindDto;
+  hazard: boolean;
+  trigger: boolean;
+  ladder: boolean;
+  ice: boolean;
+  conveyor: number;
+}
+
+export interface TilePropertiesEntryDto {
+  tile: number;
+  properties: TilePropertiesDto;
+}
+
 export interface TileLayerDto {
   id: IdDto;
   name: string;
   kind: 'ground' | 'decoration' | 'collision' | 'foreground';
   tileSize: number;
   visible: boolean;
+  opacity?: number;
+  locked?: boolean;
+  parallaxX?: number;
+  parallaxY?: number;
+  autotile?: AutotileModeDto;
   chunks: TileChunkDto[];
 }
 
@@ -268,6 +292,7 @@ export interface ProjectDto {
   behaviours: BehaviourDto[];
   animations?: AnimationDto[];
   stateMachines?: StateMachineDto[];
+  tileProperties?: TilePropertiesEntryDto[];
 }
 
 export type FieldValueDto =
@@ -322,7 +347,18 @@ export type CommandDto =
   | { type: 'setAnimation'; animation: AnimationDto }
   | { type: 'addStateMachine'; machine: StateMachineDto }
   | { type: 'removeStateMachine'; machine: StateMachineDto; restoreNextId?: number }
-  | { type: 'setStateMachine'; machine: StateMachineDto };
+  | { type: 'setStateMachine'; machine: StateMachineDto }
+  | {
+      type: 'setLayerSettings';
+      scene: IdDto;
+      layer: IdDto;
+      opacity: number;
+      locked: boolean;
+      parallaxX: number;
+      parallaxY: number;
+      autotile: AutotileModeDto;
+    }
+  | { type: 'setTileProperties'; tile: number; properties: TilePropertiesDto | null };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -350,7 +386,9 @@ export type ChangeKindDto =
   | 'animationUpdated'
   | 'stateMachineAdded'
   | 'stateMachineRemoved'
-  | 'stateMachineUpdated';
+  | 'stateMachineUpdated'
+  | 'layerSettingsUpdated'
+  | 'tilePropertiesUpdated';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -408,6 +446,7 @@ export interface SessionSnapshotDto {
   events: ChangeEventDto[];
   warnings?: string[];
   conditions?: ConditionCatalogueEntryDto[];
+  blob47Table?: number[];
 }
 
 export type CoreRequestDto =
@@ -592,6 +631,12 @@ export function isTileLayerDto(value: unknown): value is TileLayerDto {
     ['ground', 'decoration', 'collision', 'foreground'].includes(String(value.kind)) &&
     isFiniteNumber(value.tileSize) &&
     isBool(value.visible) &&
+    (value.opacity === undefined || isFiniteNumber(value.opacity)) &&
+    (value.locked === undefined || isBool(value.locked)) &&
+    (value.parallaxX === undefined || isFiniteNumber(value.parallaxX)) &&
+    (value.parallaxY === undefined || isFiniteNumber(value.parallaxY)) &&
+    (value.autotile === undefined ||
+      ['none', 'full256', 'blob47'].includes(String(value.autotile))) &&
     Array.isArray(value.chunks) &&
     value.chunks.every(
       (chunk) =>
@@ -797,7 +842,32 @@ export function isProjectDto(value: unknown): value is ProjectDto {
       (Array.isArray(value.animations) && value.animations.every(isAnimationDto))) &&
     (value.stateMachines === undefined ||
       (Array.isArray(value.stateMachines) &&
-        value.stateMachines.every(isStateMachineDto)))
+        value.stateMachines.every(isStateMachineDto))) &&
+    (value.tileProperties === undefined ||
+      (Array.isArray(value.tileProperties) &&
+        value.tileProperties.every(isTilePropertiesEntryDto)))
+  );
+}
+
+export function isTilePropertiesDto(value: unknown): value is TilePropertiesDto {
+  return (
+    isRecord(value) &&
+    isBool(value.solid) &&
+    isBool(value.oneWay) &&
+    ['none', 'upRight', 'upLeft'].includes(String(value.slope)) &&
+    isBool(value.hazard) &&
+    isBool(value.trigger) &&
+    isBool(value.ladder) &&
+    isBool(value.ice) &&
+    isFiniteNumber(value.conveyor)
+  );
+}
+
+export function isTilePropertiesEntryDto(value: unknown): value is TilePropertiesEntryDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.tile) &&
+    isTilePropertiesDto(value.properties)
   );
 }
 
@@ -895,6 +965,21 @@ export function isCommandDto(value: unknown): value is CommandDto {
       );
     case 'setStateMachine':
       return isStateMachineDto(value.machine);
+    case 'setLayerSettings':
+      return (
+        isFiniteNumber(value.scene) &&
+        isFiniteNumber(value.layer) &&
+        isFiniteNumber(value.opacity) &&
+        isBool(value.locked) &&
+        isFiniteNumber(value.parallaxX) &&
+        isFiniteNumber(value.parallaxY) &&
+        ['none', 'full256', 'blob47'].includes(String(value.autotile))
+      );
+    case 'setTileProperties':
+      return (
+        isFiniteNumber(value.tile) &&
+        (value.properties === null || isTilePropertiesDto(value.properties))
+      );
     default:
       return false;
   }

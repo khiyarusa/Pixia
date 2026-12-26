@@ -8,12 +8,13 @@ use pixia_compiler::{
     compile_with_sizes, AssetSize, AtlasLayout, BakedBehaviour, BakedData, CompileError,
 };
 use pixia_ir::{
-    Animation, AnimationCondition, BehaviourAction, BehaviourTrigger, BodyKind, Component, Id,
-    LoopMode, Project, TileLayerKind, VariableValue,
+    default_tile_properties, Animation, AnimationCondition, BehaviourAction, BehaviourTrigger,
+    BodyKind, Component, Id, LoopMode, Project, TileLayerKind, TileProperties, VariableValue,
 };
 use pixia_physics::{
     BodyConfig, MotorConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation,
-    TileMapCollision, ALL_ACTIONS, DEFAULT_SEED, LAYER_TRIGGER,
+    TileMapCollision, ALL_ACTIONS, DEFAULT_SEED, LAYER_TRIGGER, TILE_HAZARD, TILE_ICE, TILE_LADDER,
+    TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,33 @@ struct WorldParts {
     entity_tags: Vec<(Id, Vec<String>)>,
     collectibles: Vec<Id>,
     health: Vec<(Id, f32, f32)>,
+}
+
+fn properties_to_flags(properties: &TileProperties) -> u8 {
+    let mut flags = 0_u8;
+    if properties.one_way {
+        flags |= TILE_ONE_WAY;
+    } else if properties.solid {
+        flags |= TILE_SOLID;
+    }
+    match properties.slope {
+        pixia_ir::SlopeKind::None => {}
+        pixia_ir::SlopeKind::UpRight => flags |= TILE_SLOPE_RIGHT,
+        pixia_ir::SlopeKind::UpLeft => flags |= TILE_SLOPE_LEFT,
+    }
+    if properties.hazard {
+        flags |= TILE_HAZARD;
+    }
+    if properties.trigger {
+        flags |= TILE_TRIGGER;
+    }
+    if properties.ladder {
+        flags |= TILE_LADDER;
+    }
+    if properties.ice {
+        flags |= TILE_ICE;
+    }
+    flags
 }
 
 fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
@@ -169,7 +197,14 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
             for layer in &scene.layers {
                 if matches!(layer.kind, TileLayerKind::Ground | TileLayerKind::Collision) {
                     for cell in &layer.cells {
-                        tilemap.set_tile(cell.x, cell.y, cell.tile);
+                        let properties = data
+                            .tile_properties
+                            .iter()
+                            .find(|entry| entry.tile == cell.tile)
+                            .map(|entry| entry.properties.clone())
+                            .unwrap_or_else(|| default_tile_properties(cell.tile));
+                        let flags = properties_to_flags(&properties);
+                        tilemap.set_cell(cell.x, cell.y, flags, properties.conveyor);
                     }
                 }
             }
@@ -1362,5 +1397,75 @@ mod tests {
         );
         assert_eq!(engine.last_animation_event(), "breath");
         assert_eq!(engine.animation_event_serial(), 4);
+    }
+    #[test]
+    fn compiled_tile_properties_drive_slope_climb_through_runtime_engine() {
+        let mut project = Project::new("Slope Runtime");
+        let scene_id = project.allocate_id();
+        let hero_id = project.allocate_id();
+        let layer_id = project.allocate_id();
+        let slope_tile = 5u16;
+        project.tile_properties.push(pixia_ir::TilePropertiesEntry {
+            tile: slope_tile,
+            properties: pixia_ir::TileProperties {
+                solid: false,
+                one_way: false,
+                slope: pixia_ir::SlopeKind::UpRight,
+                hazard: false,
+                trigger: false,
+                ladder: false,
+                ice: false,
+                conveyor: 0.0,
+            },
+        });
+        let mut layer =
+            pixia_ir::TileLayer::new(layer_id, "Ground", pixia_ir::TileLayerKind::Ground);
+        for x in 0..30 {
+            layer.set_tile(x, 13, 1);
+        }
+        for x in 11..22 {
+            layer.set_tile(x, 12, 1);
+        }
+        layer.set_tile(10, 12, slope_tile);
+        let mut hero = Entity::new(
+            hero_id,
+            "Hero",
+            Transform {
+                x: 7.0 * 32.0,
+                y: 13.0 * 32.0 - 32.0,
+                ..Transform::default()
+            },
+        );
+        hero.components
+            .push(Component::Body(pixia_ir::Body::default()));
+        hero.components.push(Component::PlatformerMotor(
+            pixia_ir::PlatformerMotor::default(),
+        ));
+        let mut scene = Scene::new(scene_id, "Level");
+        scene.layers.push(layer);
+        scene.entities.push(hero);
+        project.scenes.push(scene);
+        let (_compiled, mut engine) =
+            RuntimeEngine::compile_and_start(&project, &[], Some(9)).unwrap();
+        engine.set_input(0);
+        for _ in 0..4 {
+            engine.step();
+        }
+        let start_y = engine.state_floats()[2];
+        engine.set_input(pixia_physics::ACTION_RIGHT);
+        for _ in 0..110 {
+            engine.step();
+        }
+        let state = engine.state_floats();
+        assert!(
+            state[2] < start_y - 8.0,
+            "hero climbed the slope: y={}",
+            state[2]
+        );
+        assert!(
+            state[1] > 11.0 * 32.0,
+            "hero reached the raised platform: x={}",
+            state[1]
+        );
     }
 }

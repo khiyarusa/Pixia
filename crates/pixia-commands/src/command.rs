@@ -1,6 +1,7 @@
 use pixia_ir::{
-    Animation, Behaviour, BehaviourCard, Component, ComponentKind, Entity, FieldError, FieldValue,
-    Id, Project, Scene, StateMachine, TileCell, TileLayer, Transform, ValidationError,
+    Animation, AutotileMode, Behaviour, BehaviourCard, Component, ComponentKind, Entity,
+    FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell, TileLayer, TileProperties,
+    TilePropertiesEntry, Transform, ValidationError,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -200,6 +201,8 @@ pub enum ChangeKind {
     StateMachineAdded,
     StateMachineRemoved,
     StateMachineUpdated,
+    LayerSettingsUpdated,
+    TilePropertiesUpdated,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -327,6 +330,20 @@ pub enum Command {
     },
     SetStateMachine {
         machine: StateMachine,
+    },
+    SetLayerSettings {
+        scene: Id,
+        layer: Id,
+        opacity: f32,
+        locked: bool,
+        parallax_x: f32,
+        parallax_y: f32,
+        autotile: AutotileMode,
+    },
+    SetTileProperties {
+        tile: u16,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        properties: Option<TileProperties>,
     },
 }
 
@@ -870,6 +887,63 @@ impl Command {
                 }
                 *target = machine.clone();
             }
+            Self::SetLayerSettings {
+                scene,
+                layer,
+                opacity,
+                locked,
+                parallax_x,
+                parallax_y,
+                autotile,
+            } => {
+                let si = scene_idx(project, *scene)?;
+                let target = project.scenes[si]
+                    .layers
+                    .iter_mut()
+                    .find(|item| item.id == *layer)
+                    .ok_or(CommandError::LayerNotFound {
+                        scene: *scene,
+                        layer: *layer,
+                    })?;
+                if target.opacity == *opacity
+                    && target.locked == *locked
+                    && target.parallax_x == *parallax_x
+                    && target.parallax_y == *parallax_y
+                    && target.autotile == *autotile
+                {
+                    return Err(CommandError::NoChange);
+                }
+                target.opacity = *opacity;
+                target.locked = *locked;
+                target.parallax_x = *parallax_x;
+                target.parallax_y = *parallax_y;
+                target.autotile = *autotile;
+            }
+            Self::SetTileProperties { tile, properties } => {
+                if *tile == 0 {
+                    return Err(CommandError::Validation(ValidationError::InvalidTilemap {
+                        scene: Id(0),
+                        layer: Id(0),
+                        reason: "tile property override cannot target tile 0".to_string(),
+                    }));
+                }
+                let existing = project
+                    .tile_properties
+                    .iter()
+                    .find(|entry| entry.tile == *tile)
+                    .map(|entry| entry.properties.clone());
+                if existing == *properties {
+                    return Err(CommandError::NoChange);
+                }
+                project.tile_properties.retain(|entry| entry.tile != *tile);
+                if let Some(props) = properties {
+                    project.tile_properties.push(TilePropertiesEntry {
+                        tile: *tile,
+                        properties: props.clone(),
+                    });
+                    project.tile_properties.sort_by_key(|entry| entry.tile);
+                }
+            }
         }
         Ok(())
     }
@@ -911,6 +985,8 @@ impl IrCommand for Command {
             Self::SetStateMachine { machine } => {
                 format!("ویرایش ماشین حالت «{}»", machine.name)
             }
+            Self::SetLayerSettings { .. } => "تغییر تنظیمات لایه".to_string(),
+            Self::SetTileProperties { tile, .. } => format!("تغییر ویژگی کاشی {tile}"),
         }
     }
 
@@ -955,6 +1031,8 @@ impl IrCommand for Command {
             Self::SetStateMachine { machine } => {
                 format!("Edit state machine \"{}\"", machine.name)
             }
+            Self::SetLayerSettings { .. } => "Change layer settings".to_string(),
+            Self::SetTileProperties { tile, .. } => format!("Change tile {tile} properties"),
         }
     }
 
@@ -1189,6 +1267,37 @@ impl IrCommand for Command {
                     .clone();
                 Ok(Self::SetStateMachine { machine: old })
             }
+            Self::SetLayerSettings { scene, layer, .. } => {
+                let old = before
+                    .scenes
+                    .iter()
+                    .find(|item| item.id == *scene)
+                    .and_then(|item| item.layers.iter().find(|l| l.id == *layer))
+                    .ok_or(CommandError::LayerNotFound {
+                        scene: *scene,
+                        layer: *layer,
+                    })?;
+                Ok(Self::SetLayerSettings {
+                    scene: *scene,
+                    layer: *layer,
+                    opacity: old.opacity,
+                    locked: old.locked,
+                    parallax_x: old.parallax_x,
+                    parallax_y: old.parallax_y,
+                    autotile: old.autotile,
+                })
+            }
+            Self::SetTileProperties { tile, .. } => {
+                let old = before
+                    .tile_properties
+                    .iter()
+                    .find(|entry| entry.tile == *tile)
+                    .map(|entry| entry.properties.clone());
+                Ok(Self::SetTileProperties {
+                    tile: *tile,
+                    properties: old,
+                })
+            }
         }
     }
 
@@ -1338,6 +1447,15 @@ impl IrCommand for Command {
             }
             Self::SetStateMachine { machine } => {
                 vec![ChangeEvent::new(ChangeKind::StateMachineUpdated).on_state_machine(machine.id)]
+            }
+            Self::SetLayerSettings { scene, layer, .. } => {
+                vec![ChangeEvent::new(ChangeKind::LayerSettingsUpdated)
+                    .in_scene(*scene)
+                    .in_layer(*layer)]
+            }
+            Self::SetTileProperties { tile, .. } => {
+                vec![ChangeEvent::new(ChangeKind::TilePropertiesUpdated)
+                    .at_field(format!("tile:{tile}"))]
             }
         }
     }
@@ -1514,5 +1632,100 @@ mod tests {
             cmd.requires(&project),
             Err(CommandError::CannotRemoveTransform(entity))
         );
+    }
+    #[test]
+    fn layer_settings_and_tile_properties_commands_undo_and_redo_exactly() {
+        let project = crate::starter_project("Tilemap");
+        let before = serialize_project(&project).unwrap();
+        let scene = project.scenes[0].id;
+        let layer = project.scenes[0].layers[0].id;
+        let mut bus = crate::CommandBus::new(project).unwrap();
+        bus.execute_one(
+            Actor::User,
+            Command::SetLayerSettings {
+                scene,
+                layer,
+                opacity: 0.62,
+                locked: true,
+                parallax_x: 0.35,
+                parallax_y: 0.8,
+                autotile: AutotileMode::Blob47,
+            },
+        )
+        .unwrap();
+        bus.execute_one(
+            Actor::User,
+            Command::SetTileProperties {
+                tile: 1,
+                properties: Some(TileProperties {
+                    solid: true,
+                    one_way: false,
+                    slope: pixia_ir::SlopeKind::None,
+                    hazard: false,
+                    trigger: false,
+                    ladder: true,
+                    ice: true,
+                    conveyor: 90.0,
+                }),
+            },
+        )
+        .unwrap();
+        assert_eq!(bus.project().scenes[0].layers[0].opacity, 0.62);
+        assert!(bus.project().scenes[0].layers[0].locked);
+        assert_eq!(
+            bus.project().scenes[0].layers[0].autotile,
+            AutotileMode::Blob47
+        );
+        assert_eq!(bus.project().tile_properties.len(), 1);
+        let after = serialize_project(bus.project()).unwrap();
+        assert!(bus.undo().unwrap().is_some());
+        assert!(bus.undo().unwrap().is_some());
+        assert_eq!(serialize_project(bus.project()).unwrap(), before);
+        assert!(bus.redo().unwrap().is_some());
+        assert!(bus.redo().unwrap().is_some());
+        assert_eq!(serialize_project(bus.project()).unwrap(), after);
+    }
+
+    #[test]
+    fn paint_500x500_map_stroke_stays_within_frame_budget() {
+        let mut project = crate::starter_project("Big Map");
+        let scene = project.scenes[0].id;
+        project
+            .scenes
+            .iter_mut()
+            .find(|item| item.id == scene)
+            .unwrap()
+            .size = pixia_ir::Size {
+            width: 16_000,
+            height: 16_000,
+        };
+        project.validate().unwrap();
+        let layer = project.scenes[0].layers[0].id;
+        let mut cells = Vec::with_capacity(100);
+        for i in 0..10 {
+            for j in 0..10 {
+                cells.push(TileCell {
+                    x: 250 + i,
+                    y: 250 + j,
+                    tile: 1,
+                });
+            }
+        }
+        let command = Command::PaintTiles {
+            scene,
+            layer,
+            cells,
+        };
+        let started = std::time::Instant::now();
+        command.requires(&project).unwrap();
+        command.apply(&mut project).unwrap();
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert!(
+            elapsed_ms <= 16.0,
+            "100-tile stroke on 500x500 map took {elapsed_ms:.2} ms (budget 16 ms)"
+        );
+        let tile_layer = &project.scenes[0].layers[0];
+        assert_eq!(tile_layer.get_tile(255, 255), 1);
+        assert_eq!(tile_layer.get_tile(250, 250), 1);
     }
 }

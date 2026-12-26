@@ -58,6 +58,11 @@ export interface BakedLayer {
   kind: 'ground' | 'decoration' | 'collision' | 'foreground';
   tileSize: number;
   visible: boolean;
+  opacity?: number;
+  locked?: boolean;
+  parallaxX?: number;
+  parallaxY?: number;
+  autotile?: 'none' | 'full256' | 'blob47';
   cells: Array<{ x: number; y: number; tile: number }>;
 }
 
@@ -106,6 +111,19 @@ export interface BakedData {
   behaviours: BakedBehaviour[];
   animations?: unknown[];
   stateMachines?: unknown[];
+  tileProperties?: Array<{
+    tile: number;
+    properties: {
+      solid: boolean;
+      oneWay: boolean;
+      slope: 'none' | 'upRight' | 'upLeft';
+      hazard: boolean;
+      trigger: boolean;
+      ladder: boolean;
+      ice: boolean;
+      conveyor: number;
+    };
+  }>;
 }
 
 interface RuntimeWasmExports {
@@ -403,6 +421,9 @@ interface TileVisual {
   y: number;
   size: number;
   rect: AtlasRect;
+  opacity: number;
+  parallaxX: number;
+  foreground: boolean;
 }
 
 function hexToRgb(value: string): [number, number, number] {
@@ -546,6 +567,9 @@ export class RuntimeRenderer {
           y: cell.y * layer.tileSize,
           size: layer.tileSize,
           rect,
+          opacity: Math.min(1, Math.max(0, layer.opacity ?? 1)),
+          parallaxX: layer.parallaxX ?? 1,
+          foreground: layer.kind === 'foreground',
         });
       }
     }
@@ -893,29 +917,34 @@ export class RuntimeRenderer {
         }
       }
     }
-    for (const tile of this.tiles) {
-      if (vertexCount + 6 > MAX_VERTICES) break;
-      const x1 = this.toClipX(tile.x, worldScale, offsetX);
-      const y1 = this.toClipY(tile.y, worldScale, offsetY);
-      const x2 = this.toClipX(tile.x + tile.size, worldScale, offsetX);
-      const y2 = this.toClipY(tile.y + tile.size, worldScale, offsetY);
-      const u1 = tile.rect.x / aw;
-      const v1 = tile.rect.y / ah;
-      const u2 = (tile.rect.x + tile.rect.width) / aw;
-      const v2 = (tile.rect.y + tile.rect.height) / ah;
-      for (const [ux, uy] of QUAD_ORDER) {
-        const o = vertexCount * VERTEX_FLOATS;
-        data[o] = ux === 0 ? x1 : x2;
-        data[o + 1] = uy === 0 ? y1 : y2;
-        data[o + 2] = ux === 0 ? u1 : u2;
-        data[o + 3] = uy === 0 ? v1 : v2;
-        data[o + 4] = whiteR;
-        data[o + 5] = whiteG;
-        data[o + 6] = whiteB;
-        data[o + 7] = 1;
-        vertexCount += 1;
+    const emitTiles = (foreground: boolean): void => {
+      for (const tile of this.tiles) {
+        if (tile.foreground !== foreground) continue;
+        if (vertexCount + 6 > MAX_VERTICES) break;
+        const tileX = tile.x + this.cameraX * (1 - tile.parallaxX);
+        const x1 = this.toClipX(tileX, worldScale, offsetX);
+        const y1 = this.toClipY(tile.y, worldScale, offsetY);
+        const x2 = this.toClipX(tileX + tile.size, worldScale, offsetX);
+        const y2 = this.toClipY(tile.y + tile.size, worldScale, offsetY);
+        const u1 = tile.rect.x / aw;
+        const v1 = tile.rect.y / ah;
+        const u2 = (tile.rect.x + tile.rect.width) / aw;
+        const v2 = (tile.rect.y + tile.rect.height) / ah;
+        for (const [ux, uy] of QUAD_ORDER) {
+          const o = vertexCount * VERTEX_FLOATS;
+          data[o] = ux === 0 ? x1 : x2;
+          data[o + 1] = uy === 0 ? y1 : y2;
+          data[o + 2] = ux === 0 ? u1 : u2;
+          data[o + 3] = uy === 0 ? v1 : v2;
+          data[o + 4] = whiteR;
+          data[o + 5] = whiteG;
+          data[o + 6] = whiteB;
+          data[o + 7] = tile.opacity;
+          vertexCount += 1;
+        }
       }
-    }
+    };
+    emitTiles(false);
     // Entities with rotation need per-vertex rotation; emit directly.
     for (const visual of this.entities) {
       const o = visual.stateIndex * 8;
@@ -969,6 +998,7 @@ export class RuntimeRenderer {
         vertexCount += 1;
       }
     }
+    emitTiles(true);
     for (const particle of this.particles) {
       if (!particle.active) continue;
       const age = tick - particle.born;
@@ -1053,21 +1083,28 @@ export class RuntimeRenderer {
       }
       ctx.globalAlpha = 1;
     }
-    for (const tile of this.tiles) {
-      const r = tile.rect;
-      ctx.drawImage(
-        this.atlas.canvas,
-        r.x,
-        r.y,
-        r.width,
-        r.height,
-        tile.x * worldScale,
-        tile.y * worldScale,
-        tile.size * worldScale,
-        tile.size * worldScale,
-      );
-      calls += 1;
-    }
+    const drawTiles = (foreground: boolean): void => {
+      for (const tile of this.tiles) {
+        if (tile.foreground !== foreground) continue;
+        const r = tile.rect;
+        const tileX = tile.x + this.cameraX * (1 - tile.parallaxX);
+        ctx.globalAlpha = tile.opacity;
+        ctx.drawImage(
+          this.atlas.canvas,
+          r.x,
+          r.y,
+          r.width,
+          r.height,
+          tileX * worldScale,
+          tile.y * worldScale,
+          tile.size * worldScale,
+          tile.size * worldScale,
+        );
+        calls += 1;
+      }
+      ctx.globalAlpha = 1;
+    };
+    drawTiles(false);
     for (const visual of this.entities) {
       const o = visual.stateIndex * 8;
       const px = prev[o + 1] ?? visual.x;
@@ -1113,6 +1150,7 @@ export class RuntimeRenderer {
       ctx.restore();
       calls += 1;
     }
+    drawTiles(true);
     for (const particle of this.particles) {
       if (!particle.active) continue;
       const age = tick - particle.born;

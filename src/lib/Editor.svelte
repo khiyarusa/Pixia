@@ -40,6 +40,8 @@
     ConditionCatalogueEntryDto,
     SessionSnapshotDto,
     SpriteDto,
+    TileLayerDto,
+    TilePropertiesDto,
     TransformDto,
   } from './bridge';
 
@@ -191,6 +193,9 @@
     onion: boolean;
     anchorEntityId: number | null;
   } | null>(null);
+  let blob47Table = $state<number[]>([]);
+  let sceneTab = $state<'layer' | 'properties' | 'autotile'>('layer');
+  let autotileMask = $state(5);
   let autosaveCount = $state(0);
   let autosavePending = $state(false);
   let autosaveAt = $state(0);
@@ -290,6 +295,191 @@
         )
       : [],
   );
+  const activeLayer = $derived<TileLayerDto | null>(
+    activeScene?.layers.find((layer) => layer.id === activeLayerId) ??
+      activeScene?.layers[0] ??
+      null,
+  );
+
+  const DEFAULT_TILE_PROPERTIES: Record<number, TilePropertiesDto> = {
+    0: {
+      solid: false,
+      oneWay: false,
+      slope: 'none',
+      hazard: false,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    1: {
+      solid: true,
+      oneWay: false,
+      slope: 'none',
+      hazard: false,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    2: {
+      solid: false,
+      oneWay: false,
+      slope: 'none',
+      hazard: true,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    3: {
+      solid: false,
+      oneWay: false,
+      slope: 'none',
+      hazard: false,
+      trigger: true,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    4: {
+      solid: false,
+      oneWay: true,
+      slope: 'none',
+      hazard: false,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+  };
+
+  const activeTileProps = $derived.by<TilePropertiesDto>(() => {
+    const override = project?.tileProperties?.find((entry) => entry.tile === activeTile)?.properties;
+    if (override) return override;
+    return DEFAULT_TILE_PROPERTIES[activeTile] ?? { ...DEFAULT_TILE_PROPERTIES[1]! };
+  });
+
+  const autotileVariantIndex = $derived.by(() => {
+    const mode = activeLayer?.autotile ?? 'none';
+    if (mode === 'none') return 0;
+    if (mode === 'full256') return autotileMask & 0xff;
+    return blob47Table[autotileMask] ?? 0;
+  });
+
+  const blob47Masks = $derived.by(() => {
+    const masks = new Array<number>(47).fill(0);
+    const seen = new Set<number>();
+    for (let mask = 0; mask < 256; mask += 1) {
+      const variant = blob47Table[mask] ?? 0;
+      if (variant < 47 && !seen.has(variant)) {
+        seen.add(variant);
+        masks[variant] = mask;
+      }
+    }
+    return masks;
+  });
+
+  const TILE_PROP_KEYS = ['solid', 'oneWay', 'hazard', 'trigger', 'ladder', 'ice'] as const;
+
+  const AUTOTILE_BITS: ReadonlyArray<{ bit: number; label: string }> = [
+    { bit: 128, label: 'NW' },
+    { bit: 1, label: 'N' },
+    { bit: 2, label: 'NE' },
+    { bit: 64, label: 'W' },
+    { bit: 0, label: '·' },
+    { bit: 4, label: 'E' },
+    { bit: 32, label: 'SW' },
+    { bit: 16, label: 'S' },
+    { bit: 8, label: 'SE' },
+  ];
+
+  function maskRects(mask: number): Array<{ x: number; y: number; w: number; h: number }> {
+    const rects = [{ x: 3, y: 3, w: 3, h: 3 }];
+    if (mask & 1) rects.push({ x: 3.5, y: 0.5, w: 2, h: 3 });
+    if (mask & 4) rects.push({ x: 5.5, y: 3.5, w: 3, h: 2 });
+    if (mask & 16) rects.push({ x: 3.5, y: 5.5, w: 2, h: 3 });
+    if (mask & 64) rects.push({ x: 0.5, y: 3.5, w: 3, h: 2 });
+    if ((mask & 1) && (mask & 4)) rects.push({ x: 5.5, y: 0.5, w: 3, h: 3 });
+    if ((mask & 4) && (mask & 16)) rects.push({ x: 5.5, y: 5.5, w: 3, h: 3 });
+    if ((mask & 16) && (mask & 64)) rects.push({ x: 0.5, y: 5.5, w: 3, h: 3 });
+    if ((mask & 64) && (mask & 1)) rects.push({ x: 0.5, y: 0.5, w: 3, h: 3 });
+    return rects;
+  }
+
+  function applyLayerSettings(patch: Partial<{
+    opacity: number;
+    locked: boolean;
+    parallaxX: number;
+    parallaxY: number;
+    autotile: 'none' | 'full256' | 'blob47';
+  }>): void {
+    if (!activeScene || !activeLayer) return;
+    const next = {
+      opacity: activeLayer.opacity ?? 1,
+      locked: activeLayer.locked ?? false,
+      parallaxX: activeLayer.parallaxX ?? 1,
+      parallaxY: activeLayer.parallaxY ?? 1,
+      autotile: activeLayer.autotile ?? 'none',
+      ...patch,
+    };
+    if (
+      next.opacity === (activeLayer.opacity ?? 1) &&
+      next.locked === (activeLayer.locked ?? false) &&
+      next.parallaxX === (activeLayer.parallaxX ?? 1) &&
+      next.parallaxY === (activeLayer.parallaxY ?? 1) &&
+      next.autotile === (activeLayer.autotile ?? 'none')
+    ) {
+      return;
+    }
+    void applyCommands(
+      [
+        {
+          type: 'setLayerSettings',
+          scene: activeScene.id,
+          layer: activeLayer.id,
+          opacity: next.opacity,
+          locked: next.locked,
+          parallaxX: next.parallaxX,
+          parallaxY: next.parallaxY,
+          autotile: next.autotile,
+        },
+      ],
+      'تنظیمات لایه',
+      'Layer settings',
+    );
+  }
+
+  function applyTileProperties(patch: Partial<TilePropertiesDto>, reset = false): void {
+    if (!project) return;
+    const next: TilePropertiesDto | null = reset
+      ? null
+      : { ...activeTileProps, ...patch };
+    if (!reset && next) {
+      const same =
+        next.solid === activeTileProps.solid &&
+        next.oneWay === activeTileProps.oneWay &&
+        next.slope === activeTileProps.slope &&
+        next.hazard === activeTileProps.hazard &&
+        next.trigger === activeTileProps.trigger &&
+        next.ladder === activeTileProps.ladder &&
+        next.ice === activeTileProps.ice &&
+        next.conveyor === activeTileProps.conveyor;
+      if (same) return;
+      next.conveyor = Math.max(-500, Math.min(500, next.conveyor));
+    }
+    void applyCommands(
+      [{ type: 'setTileProperties', tile: activeTile, properties: next }],
+      `ویژگی کاشی ${activeTile}`,
+      `Tile ${activeTile} properties`,
+    );
+  }
+
+  function toggleAutotileBit(bit: number): void {
+    if (bit === 0) return;
+    autotileMask = (autotileMask ^ bit) & 0xff;
+  }
+
   const spriteAssets = $derived(
     project
       ? project.assets.filter(
@@ -421,6 +611,7 @@
     loadedName = snap.project.name;
     validationWarnings = snap.warnings ?? [];
     conditionCatalogue = snap.conditions ?? [];
+    blob47Table = snap.blob47Table ?? [];
     projectReady = true;
 
     const scene = snap.project.scenes[0];
@@ -1517,6 +1708,237 @@
             {rendererKind === 'webgl2' ? t.webglLabel : t.canvas2dLabel}
           </span>
         </div>
+        {#if activeScene && activeLayer}
+          <section class="component-card tilemap-card" data-testid="tilemap-card">
+            <div class="tilemap-tabs" role="tablist">
+              <button
+                type="button"
+                class="tilemap-tab {sceneTab === 'layer' ? 'active' : ''}"
+                role="tab"
+                aria-selected={sceneTab === 'layer'}
+                data-testid="scene-tab-layer"
+                onclick={() => (sceneTab = 'layer')}
+              >
+                {t.tilemapUi.layerSettings}
+              </button>
+              <button
+                type="button"
+                class="tilemap-tab {sceneTab === 'properties' ? 'active' : ''}"
+                role="tab"
+                aria-selected={sceneTab === 'properties'}
+                data-testid="scene-tab-properties"
+                onclick={() => (sceneTab = 'properties')}
+              >
+                {t.tilemapUi.tileProperties}
+              </button>
+              <button
+                type="button"
+                class="tilemap-tab {sceneTab === 'autotile' ? 'active' : ''}"
+                role="tab"
+                aria-selected={sceneTab === 'autotile'}
+                data-testid="scene-tab-autotile"
+                onclick={() => (sceneTab = 'autotile')}
+              >
+                {t.tilemapUi.autotileRules}
+              </button>
+            </div>
+            {#if sceneTab === 'layer'}
+              <label class="field field-wide">
+                <span>{t.tilemapUi.layer}</span>
+                <select
+                  data-testid="scene-layer-select"
+                  value={activeLayer.id}
+                  onchange={(event) => {
+                    activeLayerId = Number(event.currentTarget.value) || null;
+                  }}
+                >
+                  {#each activeScene.layers as layer (layer.id)}
+                    <option value={layer.id}>{t.layers[layer.kind]}</option>
+                  {/each}
+                </select>
+              </label>
+              <label class="slider-field">
+                <span class="slider-head">
+                  <span>{t.tilemapUi.opacity}</span>
+                  <em dir="ltr">{Math.round((activeLayer.opacity ?? 1) * 100)}%</em>
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={activeLayer.opacity ?? 1}
+                  data-testid="scene-layer-opacity"
+                  aria-label={t.tilemapUi.opacity}
+                  onchange={(event) =>
+                    applyLayerSettings({ opacity: Number(event.currentTarget.value) })}
+                />
+              </label>
+              <label class="check-field">
+                <input
+                  type="checkbox"
+                  checked={activeLayer.locked ?? false}
+                  data-testid="scene-layer-lock"
+                  onchange={(event) =>
+                    applyLayerSettings({ locked: event.currentTarget.checked })}
+                />
+                <span>{t.tilemapUi.locked}</span>
+              </label>
+              <div class="field-grid">
+                <label class="field">
+                  <span>{t.tilemapUi.parallaxX}</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="-8"
+                    max="8"
+                    value={activeLayer.parallaxX ?? 1}
+                    data-testid="scene-layer-parallax-x"
+                    onchange={(event) =>
+                      applyLayerSettings({
+                        parallaxX: Math.max(-8, Math.min(8, Number(event.currentTarget.value))),
+                      })}
+                  />
+                </label>
+                <label class="field">
+                  <span>{t.tilemapUi.parallaxY}</span>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="-8"
+                    max="8"
+                    value={activeLayer.parallaxY ?? 1}
+                    data-testid="scene-layer-parallax-y"
+                    onchange={(event) =>
+                      applyLayerSettings({
+                        parallaxY: Math.max(-8, Math.min(8, Number(event.currentTarget.value))),
+                      })}
+                  />
+                </label>
+              </div>
+              {#if activeLayer.locked}
+                <p class="panel-note locked-note" data-testid="scene-layer-locked-note">
+                  {t.tilemapUi.lockedHint}
+                </p>
+              {/if}
+            {:else if sceneTab === 'properties'}
+              <div class="prop-grid">
+                {#each TILE_PROP_KEYS as key (key)}
+                  <label class="check-field">
+                    <input
+                      type="checkbox"
+                      checked={activeTileProps[key]}
+                      data-testid="tile-prop-{key}"
+                      onchange={(event) =>
+                        applyTileProperties({
+                          [key]: event.currentTarget.checked,
+                        } as Partial<TilePropertiesDto>)}
+                    />
+                    <span>{t.tilemapUi[key]}</span>
+                  </label>
+                {/each}
+              </div>
+              <label class="field field-wide">
+                <span>{t.tilemapUi.slope}</span>
+                <select
+                  data-testid="tile-prop-slope"
+                  value={activeTileProps.slope}
+                  onchange={(event) =>
+                    applyTileProperties({
+                      slope: event.currentTarget.value as TilePropertiesDto['slope'],
+                    })}
+                >
+                  <option value="none">{t.tilemapUi.slopeNone}</option>
+                  <option value="upRight">{t.tilemapUi.slopeUpRight}</option>
+                  <option value="upLeft">{t.tilemapUi.slopeUpLeft}</option>
+                </select>
+              </label>
+              <label class="field field-wide">
+                <span>{t.tilemapUi.conveyor}</span>
+                <input
+                  type="number"
+                  step="10"
+                  min="-500"
+                  max="500"
+                  value={activeTileProps.conveyor}
+                  data-testid="tile-prop-conveyor"
+                  onchange={(event) =>
+                    applyTileProperties({ conveyor: Number(event.currentTarget.value) })}
+                />
+              </label>
+              <button
+                type="button"
+                class="component-add"
+                data-testid="tile-prop-reset"
+                onclick={() => applyTileProperties({}, true)}
+              >
+                <Icon name="reset" size={14} />
+                <span>{t.tilemapUi.resetProperties}</span>
+              </button>
+            {:else}
+              <label class="field field-wide">
+                <span>{t.tilemapUi.autotile}</span>
+                <select
+                  data-testid="scene-layer-autotile"
+                  value={activeLayer.autotile ?? 'none'}
+                  onchange={(event) =>
+                    applyLayerSettings({
+                      autotile: event.currentTarget.value as 'none' | 'full256' | 'blob47',
+                    })}
+                >
+                  <option value="none">{t.tilemapUi.autotileNone}</option>
+                  <option value="full256">{t.tilemapUi.autotileFull}</option>
+                  <option value="blob47">{t.tilemapUi.autotileBlob}</option>
+                </select>
+              </label>
+              <p class="panel-note">{t.tilemapUi.autotileNote}</p>
+              <div class="autotile-editor">
+                <div class="autotile-grid" data-testid="autotile-grid">
+                  {#each AUTOTILE_BITS as item (item.bit)}
+                    {#if item.bit === 0}
+                      <span class="autotile-center" aria-hidden="true"></span>
+                    {:else}
+                      <button
+                        type="button"
+                        class="autotile-bit {(autotileMask & item.bit) !== 0 ? 'on' : ''}"
+                        data-testid="autotile-bit-{item.bit}"
+                        aria-label={item.label}
+                        aria-pressed={(autotileMask & item.bit) !== 0}
+                        onclick={() => toggleAutotileBit(item.bit)}
+                      >
+                        {item.label}
+                      </button>
+                    {/if}
+                  {/each}
+                </div>
+                <div class="autotile-readout" dir="ltr">
+                  <span>{t.tilemapUi.maskLabel}: <b data-testid="autotile-mask">{autotileMask}</b></span>
+                  <span>{t.tilemapUi.variantLabel}: <b data-testid="autotile-variant">{autotileVariantIndex}</b></span>
+                </div>
+              </div>
+              <div class="autotile-strip" data-testid="autotile-strip" aria-label={t.tilemapUi.blobSet}>
+                {#each blob47Masks as mask, index (index)}
+                  <button
+                    type="button"
+                    class="autotile-tile {autotileVariantIndex === index ? 'active' : ''}"
+                    data-testid="autotile-variant-{index}"
+                    aria-label="variant {index}"
+                    title="variant {index}"
+                    onclick={() => {
+                      autotileMask = mask;
+                    }}
+                  >
+                    <svg viewBox="0 0 9 9" width="16" height="16" aria-hidden="true">
+                      {#each maskRects(mask) as rect (rect.x + '-' + rect.y)}
+                        <rect x={rect.x} y={rect.y} width={rect.w} height={rect.h} />
+                      {/each}
+                    </svg>
+                  </button>
+                {/each}
+              </div>
+            {/if}
+          </section>
+        {/if}
       {:else if lastPanel === 'assets'}
         <div class="asset-import-row">
           <button
@@ -2556,6 +2978,110 @@
     color: var(--accent);
   }
 
+  .tilemap-card {
+    gap: 8px;
+  }
+  .tilemap-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 4px;
+  }
+  .tilemap-tab {
+    border: 1px solid var(--line, #2c3245);
+    background: transparent;
+    color: var(--muted, #9aa3bd);
+    font-size: 10px;
+    padding: 5px 4px;
+    border-radius: 7px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .tilemap-tab.active {
+    background: rgb(255 176 32 / 0.16);
+    border-color: var(--accent, #ffb020);
+    color: var(--text, #f4f6ff);
+  }
+  .prop-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 8px;
+  }
+  .autotile-editor {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .autotile-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 26px);
+    gap: 3px;
+  }
+  .autotile-bit,
+  .autotile-center {
+    width: 26px;
+    height: 26px;
+    border-radius: 5px;
+    border: 1px solid var(--line, #2c3245);
+    background: #1a1d29;
+    color: #8e97b3;
+    font-size: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-family: inherit;
+  }
+  .autotile-bit.on {
+    background: rgb(77 163 255 / 0.28);
+    border-color: #4da3ff;
+    color: #dbeaff;
+  }
+  .autotile-center {
+    background: #2f3548;
+    border-color: #566180;
+    cursor: default;
+  }
+  .autotile-readout {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--muted, #9aa3bd);
+  }
+  .autotile-readout b {
+    color: var(--text, #f4f6ff);
+  }
+  .autotile-strip {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 3px;
+    max-height: 190px;
+    overflow: auto;
+    padding-inline-end: 2px;
+  }
+  .autotile-tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    border-radius: 4px;
+    border: 1px solid transparent;
+    background: #1a1d29;
+    cursor: pointer;
+  }
+  .autotile-tile svg rect {
+    fill: #7fa6e8;
+  }
+  .autotile-tile.active {
+    border-color: var(--accent, #ffb020);
+    background: rgb(255 176 32 / 0.18);
+  }
+  .autotile-tile.active svg rect {
+    fill: #ffd37a;
+  }
+  .locked-note {
+    color: #ffcf7a;
+  }
   .tile-swatch {
     width: 30px;
     height: 30px;

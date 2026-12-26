@@ -198,6 +198,38 @@ export interface EditorCopy {
     warnings: string;
     needAnimation: string;
   };
+  tilemapUi: {
+    layerSettings: string;
+    tileProperties: string;
+    autotileRules: string;
+    layer: string;
+    opacity: string;
+    locked: string;
+    parallaxX: string;
+    parallaxY: string;
+    autotile: string;
+    autotileNone: string;
+    autotileFull: string;
+    autotileBlob: string;
+    solid: string;
+    oneWay: string;
+    slope: string;
+    slopeNone: string;
+    slopeUpRight: string;
+    slopeUpLeft: string;
+    hazard: string;
+    trigger: string;
+    ladder: string;
+    ice: string;
+    conveyor: string;
+    resetProperties: string;
+    autotileNote: string;
+    maskLabel: string;
+    variantLabel: string;
+    blobSet: string;
+    minimap: string;
+    lockedHint: string;
+  };
   behaviourPreview: string;
   editorHint: string;
   undoEmpty: string;
@@ -603,6 +635,38 @@ export const COPY: Record<Lang, Copy> = {
         remove: 'برداشتن',
         warnings: 'هشدار',
         needAnimation: 'اول یه انیمیشن بساز.',
+      },
+      tilemapUi: {
+        layerSettings: 'تنظیمات لایه',
+        tileProperties: 'ویژگی کاشی',
+        autotileRules: 'قانون خودکارسازی',
+        layer: 'لایه',
+        opacity: 'شفافیت',
+        locked: 'قفل',
+        parallaxX: 'پارالاکس افقی',
+        parallaxY: 'پارالاکس عمودی',
+        autotile: 'خودکارسازی کاشی',
+        autotileNone: 'بدون',
+        autotileFull: '۲۵۶ حالتی',
+        autotileBlob: '۴۷ حالتی',
+        solid: 'توپر',
+        oneWay: 'یک‌طرفه',
+        slope: 'شیب',
+        slopeNone: 'بدون شیب',
+        slopeUpRight: 'بالا به راست',
+        slopeUpLeft: 'بالا به چپ',
+        hazard: 'خطرناک',
+        trigger: 'محرک',
+        ladder: 'نردبان',
+        ice: 'یخ',
+        conveyor: 'نوار متحرک',
+        resetProperties: 'برگشت به پیش‌فرض',
+        autotileNote: 'همسایه‌ها رو بزن تا شکل کاشی زنده عوض بشه.',
+        maskLabel: 'ماسک',
+        variantLabel: 'شکل',
+        blobSet: 'مجموعهٔ ۴۷ تایی',
+        minimap: 'نقشهٔ کوچک صحنه',
+        lockedHint: 'این لایه قفله؛ برای نقاشی اول بازش کن.',
       },
       behaviourPreview: 'وقتی پریدی، صدای پرش پخش کن',
       editorHint: 'با کشیدن صحنه جابه‌جا کن؛ با چرخ ماوس زوم کن.',
@@ -1046,6 +1110,38 @@ export const COPY: Record<Lang, Copy> = {
         remove: 'Remove',
         warnings: 'Warnings',
         needAnimation: 'Create an animation first.',
+      },
+      tilemapUi: {
+        layerSettings: 'Layer settings',
+        tileProperties: 'Tile properties',
+        autotileRules: 'Autotile rules',
+        layer: 'Layer',
+        opacity: 'Opacity',
+        locked: 'Locked',
+        parallaxX: 'Parallax X',
+        parallaxY: 'Parallax Y',
+        autotile: 'Autotile',
+        autotileNone: 'None',
+        autotileFull: '256-state',
+        autotileBlob: '47-tile blob',
+        solid: 'Solid',
+        oneWay: 'One-way',
+        slope: 'Slope',
+        slopeNone: 'None',
+        slopeUpRight: 'Up to the right',
+        slopeUpLeft: 'Up to the left',
+        hazard: 'Hazard',
+        trigger: 'Trigger',
+        ladder: 'Ladder',
+        ice: 'Ice',
+        conveyor: 'Conveyor',
+        resetProperties: 'Reset to default',
+        autotileNote: 'Click neighbours to change the live tile shape.',
+        maskLabel: 'Mask',
+        variantLabel: 'Variant',
+        blobSet: '47-tile blob set',
+        minimap: 'Scene minimap',
+        lockedHint: 'This layer is locked — unlock it to paint.',
       },
       behaviourPreview: 'When you jump, play the jump sound',
       editorHint: 'Drag to pan; scroll to zoom.',

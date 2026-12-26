@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// Version of the typed Tauri bridge message schema (docs/01, stage 01).
 pub const BRIDGE_SCHEMA_VERSION: u32 = 1;
@@ -93,6 +93,8 @@ pub struct Project {
     pub animations: Vec<Animation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub state_machines: Vec<StateMachine>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tile_properties: Vec<TilePropertiesEntry>,
 }
 
 impl Default for Project {
@@ -115,6 +117,7 @@ impl Project {
             behaviours: Vec::new(),
             animations: Vec::new(),
             state_machines: Vec::new(),
+            tile_properties: Vec::new(),
         }
     }
 
@@ -448,6 +451,33 @@ impl Project {
             }
         }
 
+        let mut tile_property_tiles = BTreeSet::new();
+        for entry in &self.tile_properties {
+            if entry.tile == 0 {
+                return Err(ValidationError::InvalidTilemap {
+                    scene: Id(0),
+                    layer: Id(0),
+                    reason: "tile property override cannot target empty tile 0".to_string(),
+                });
+            }
+            if !tile_property_tiles.insert(entry.tile) {
+                return Err(ValidationError::InvalidTilemap {
+                    scene: Id(0),
+                    layer: Id(0),
+                    reason: format!("duplicate properties for tile {}", entry.tile),
+                });
+            }
+            if !entry.properties.conveyor.is_finite()
+                || !(-500.0..=500.0).contains(&entry.properties.conveyor)
+            {
+                return Err(ValidationError::InvalidTilemap {
+                    scene: Id(0),
+                    layer: Id(0),
+                    reason: format!("tile {} conveyor must be between -500 and 500", entry.tile),
+                });
+            }
+        }
+
         for scene in &self.scenes {
             if scene.name.trim().is_empty() {
                 return Err(ValidationError::EmptyName {
@@ -483,6 +513,25 @@ impl Project {
                         scene: scene.id,
                         layer: layer.id,
                         reason: "tile size must be positive".to_string(),
+                    });
+                }
+                if !layer.opacity.is_finite() || !(0.0..=1.0).contains(&layer.opacity) {
+                    return Err(ValidationError::InvalidTilemap {
+                        scene: scene.id,
+                        layer: layer.id,
+                        reason: "layer opacity must be between 0 and 1".to_string(),
+                    });
+                }
+                if !layer.parallax_x.is_finite()
+                    || !layer.parallax_y.is_finite()
+                    || !(-8.0..=8.0).contains(&layer.parallax_x)
+                    || !(-8.0..=8.0).contains(&layer.parallax_y)
+                {
+                    return Err(ValidationError::InvalidTilemap {
+                        scene: scene.id,
+                        layer: layer.id,
+                        reason: "parallax factors must be finite numbers between -8 and 8"
+                            .to_string(),
                     });
                 }
                 let cols = scene.size.width.div_ceil(layer.tile_size);
@@ -1060,9 +1109,35 @@ mod tests {
         }
         assert_eq!(neighbour_mask(&layer, 1, 1), 0xFF);
         assert_eq!(neighbour_mask(&layer, 0, 0), 4 | 8 | 16); // E, SE, S occupied
+        let mut seen_full = std::collections::BTreeSet::new();
+        let mut seen_blob = std::collections::BTreeSet::new();
         for mask in 0_u16..=255 {
-            assert_eq!(autotile_variant(mask as u8), mask);
+            let mask = mask as u8;
+            assert_eq!(autotile_variant(AutotileMode::None, mask), 0);
+            assert_eq!(autotile_variant(AutotileMode::Full256, mask), mask as u16);
+            seen_full.insert(autotile_variant(AutotileMode::Full256, mask));
+            let blob = autotile_variant(AutotileMode::Blob47, mask);
+            assert!(blob < 47, "blob variant {blob} out of range");
+            assert_eq!(blob, blob47_variant(mask));
+            assert_eq!(blob47_variant(blob47_reduce(mask)), blob);
+            seen_blob.insert(blob);
         }
+        assert_eq!(seen_full.len(), 256);
+        assert_eq!(
+            seen_blob.len(),
+            47,
+            "Blob47 must produce exactly 47 variants"
+        );
+        // Corner bits are ignored unless both adjacent orthogonal sides exist.
+        assert_eq!(blob47_reduce(2), 0); // lone NE corner
+        assert_eq!(blob47_reduce(1 | 2), 1); // N alone cannot support NE corner
+        assert_eq!(blob47_reduce(1 | 2 | 4), 1 | 2 | 4); // N+E supports NE corner
+        assert_eq!(
+            blob47_table(),
+            (0u16..=255)
+                .map(|m| blob47_variant(m as u8))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

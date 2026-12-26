@@ -50,6 +50,7 @@ export interface SceneViewState {
   sceneHeight: number;
   images: ReadonlyMap<string, HTMLImageElement>;
   tiles: RenderSprite[];
+  foregroundTiles?: RenderSprite[];
   sprites: RenderSprite[];
   overlayFills: RenderOverlayFill[];
   overlayLines: RenderOverlayLine[];
@@ -703,6 +704,9 @@ export class SceneRenderer {
 
     this.drawSpritesWebGL(gl, state.tiles, state.images, state);
     this.drawSpritesWebGL(gl, state.sprites, state.images, state);
+    if (state.foregroundTiles && state.foregroundTiles.length > 0) {
+      this.drawSpritesWebGL(gl, state.foregroundTiles, state.images, state);
+    }
 
     if (overlayVertexCount > 0) {
       // Convert overlay vertices to clip space in place, upload, draw once.
@@ -821,6 +825,9 @@ export class SceneRenderer {
     };
     drawSprites(state.tiles);
     drawSprites(state.sprites);
+    if (state.foregroundTiles && state.foregroundTiles.length > 0) {
+      drawSprites(state.foregroundTiles);
+    }
 
     // Overlay fill/lines were already converted to CSS px into overlayData before render?
     // We kept them in CSS px only for WebGL; for Canvas2D use the same converted data.

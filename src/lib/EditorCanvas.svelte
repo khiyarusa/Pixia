@@ -25,6 +25,7 @@
     SpriteDto,
     TileCellDto,
     TileLayerDto,
+    TilePropertiesDto,
     TransformDto,
   } from './bridge';
   import { assetUrl } from './assets';
@@ -182,6 +183,7 @@
   let wrapperEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
   let previewCanvasEl = $state<HTMLCanvasElement | null>(null);
+  let minimapEl = $state<HTMLCanvasElement | null>(null);
   let renderer: SceneRenderer | null = null;
 
   let rendererKind = $state<RendererKind>('canvas2d');
@@ -269,6 +271,7 @@
       sceneHeight: dims.height,
       images,
       tiles: tileVisuals,
+      foregroundTiles: foregroundTileVisuals,
       sprites: entityVisuals.map((visual) => ({
         url: visual.url,
         x: visual.x,
@@ -290,7 +293,10 @@
     hasRendered = true;
     fullRedrawPending = false;
     pendingDirty = null;
+    wrapperEl?.setAttribute('data-camera-x', offsetX.toFixed(1));
+    wrapperEl?.setAttribute('data-camera-y', offsetY.toFixed(1));
     drawAnimationPreview();
+    drawMinimap();
   }
 
   function clearPreviewAttributes(): void {
@@ -392,6 +398,132 @@
     wrapperEl?.setAttribute('data-anim-preview-onion', String(hasOnion));
     wrapperEl?.setAttribute('data-anim-preview-scale', String(zoom));
     wrapperEl?.setAttribute('data-anim-preview-world-width', String(worldW));
+  }
+
+  function minimapPointFromEvent(event: PointerEvent): { x: number; y: number } | null {
+    const canvas = minimapEl;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return {
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+    };
+  }
+
+  function jumpFromMinimap(event: PointerEvent): void {
+    event.stopPropagation();
+    const point = minimapPointFromEvent(event);
+    const dims = sceneDims();
+    if (!point) return;
+    const worldX = point.x * dims.width;
+    const worldY = point.y * dims.height;
+    offsetX = -(worldX - dims.width / 2) * zoom;
+    offsetY = -(worldY - dims.height / 2) * zoom;
+    requestRender(null);
+  }
+
+  function drawMinimap(): void {
+    const canvas = minimapEl;
+    const scene = activeScene;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const width = 140;
+    const height = 78;
+    const pixelW = Math.round(width * dpr);
+    const pixelH = Math.round(height * dpr);
+    if (canvas.width !== pixelW || canvas.height !== pixelH) {
+      canvas.width = pixelW;
+      canvas.height = pixelH;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    ctx.fillStyle = '#12141b';
+    ctx.fillRect(0, 0, width, height);
+    if (!scene || !project) return;
+    const scale = Math.min(width / scene.size.width, height / scene.size.height);
+    const drawW = scene.size.width * scale;
+    const drawH = scene.size.height * scale;
+    const ox = (width - drawW) / 2;
+    const oy = (height - drawH) / 2;
+    ctx.fillStyle = scene.background ?? '#1e2230';
+    ctx.fillRect(ox, oy, drawW, drawH);
+    const tileColors: Record<number, string> = {
+      1: '#5fa85f',
+      2: '#e05d5d',
+      3: '#4da3ff',
+      4: '#d7a54c',
+    };
+    let huge = false;
+    for (const layer of scene.layers) {
+      for (const chunk of layer.chunks) {
+        if (chunk.cells.length > 4000) huge = true;
+      }
+    }
+    for (const layer of scene.layers) {
+      if (!layer.visible || layer.kind === 'collision') continue;
+      if (huge) {
+        ctx.fillStyle = layer.kind === 'foreground' ? 'rgba(255,255,255,0.22)' : 'rgba(120,200,140,0.28)';
+        for (const chunk of layer.chunks) {
+          ctx.fillRect(
+            ox + chunk.x * 32 * layer.tileSize * scale,
+            oy + chunk.y * 32 * layer.tileSize * scale,
+            Math.max(1, 32 * layer.tileSize * scale),
+            Math.max(1, 32 * layer.tileSize * scale),
+          );
+        }
+        continue;
+      }
+      for (const chunk of layer.chunks) {
+        for (const cell of chunk.cells) {
+          if (cell.tile === 0) continue;
+          ctx.fillStyle = tileColors[cell.tile] ?? '#8b94ad';
+          const wx = (chunk.x * 32 + cell.x) * layer.tileSize;
+          const wy = (chunk.y * 32 + cell.y) * layer.tileSize;
+          ctx.fillRect(
+            ox + wx * scale,
+            oy + wy * scale,
+            Math.max(1, layer.tileSize * scale),
+            Math.max(1, layer.tileSize * scale),
+          );
+        }
+      }
+    }
+    ctx.fillStyle = '#ffcf5c';
+    for (const visual of entityVisuals) {
+      ctx.fillRect(
+        ox + visual.x * scale,
+        oy + visual.y * scale,
+        Math.max(2, visual.width * scale),
+        Math.max(2, visual.height * scale),
+      );
+    }
+    const cam = cameraState();
+    const tl = screenToWorld(cam, cssWidth, cssHeight, scene.size.width, scene.size.height, 0, 0);
+    const br = screenToWorld(
+      cam,
+      cssWidth,
+      cssHeight,
+      scene.size.width,
+      scene.size.height,
+      cssWidth,
+      cssHeight,
+    );
+    const vx = Math.max(0, Math.min(scene.size.width, Math.min(tl.x, br.x)));
+    const vy = Math.max(0, Math.min(scene.size.height, Math.min(tl.y, br.y)));
+    const vw = Math.min(scene.size.width - vx, Math.abs(br.x - tl.x));
+    const vh = Math.min(scene.size.height - vy, Math.abs(br.y - tl.y));
+    ctx.strokeStyle = '#5fd0ff';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(
+      ox + vx * scale,
+      oy + vy * scale,
+      Math.max(2, vw * scale),
+      Math.max(2, vh * scale),
+    );
+    wrapperEl?.setAttribute('data-minimap', 'true');
   }
 
   function notifyZoom(): void {
@@ -537,49 +669,163 @@
     return visuals;
   });
 
-  const tileVisuals = $derived.by<RenderSprite[]>(() => {
+  const DEFAULT_TILE_PROPS: Record<number, TilePropertiesDto> = {
+    0: {
+      solid: false,
+      oneWay: false,
+      slope: 'none',
+      hazard: false,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    1: {
+      solid: true,
+      oneWay: false,
+      slope: 'none',
+      hazard: false,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    2: {
+      solid: false,
+      oneWay: false,
+      slope: 'none',
+      hazard: true,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    3: {
+      solid: false,
+      oneWay: false,
+      slope: 'none',
+      hazard: false,
+      trigger: true,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+    4: {
+      solid: false,
+      oneWay: true,
+      slope: 'none',
+      hazard: false,
+      trigger: false,
+      ladder: false,
+      ice: false,
+      conveyor: 0,
+    },
+  };
+
+  function tilePropertiesFor(tile: number): TilePropertiesDto {
+    const override = project?.tileProperties?.find((entry) => entry.tile === tile)?.properties;
+    if (override) return override;
+    const known = DEFAULT_TILE_PROPS[tile];
+    if (known) return known;
+    if (tile === 0) return DEFAULT_TILE_PROPS[0]!;
+    return { ...DEFAULT_TILE_PROPS[1]! };
+  }
+
+  interface WorldView {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }
+
+  function visibleWorldView(): WorldView {
+    const dims = sceneDims();
+    const cam = cameraState();
+    const a = screenToWorld(cam, cssWidth, cssHeight, dims.width, dims.height, 0, 0);
+    const b = screenToWorld(
+      cam,
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      cssWidth,
+      cssHeight,
+    );
+    const pad = 64;
+    return {
+      x: Math.min(a.x, b.x) - pad,
+      y: Math.min(a.y, b.y) - pad,
+      width: Math.abs(b.x - a.x) + pad * 2,
+      height: Math.abs(b.y - a.y) + pad * 2,
+    };
+  }
+
+  function intersects(a: WorldView, x: number, y: number, width: number, height: number): boolean {
+    return (
+      x + width >= a.x &&
+      x <= a.x + a.width &&
+      y + height >= a.y &&
+      y <= a.y + a.height
+    );
+  }
+
+  function buildTileVisuals(foreground: boolean): RenderSprite[] {
     const scene = activeScene;
     if (!scene || !project) return [];
     const out: RenderSprite[] = [];
-    const backgroundAsset = project.assets.find((asset) =>
-      asset.path.endsWith('background.png'),
-    );
-    const backgroundUrl = backgroundAsset ? assetUrl(backgroundAsset.path) : undefined;
-    if (backgroundUrl) {
-      out.push({
-        url: backgroundUrl,
-        x: 0,
-        y: 0,
-        width: scene.size.width,
-        height: scene.size.height,
-        opacity: 0.92,
-        tint: '#ffffff',
-      });
+    const view = visibleWorldView();
+    if (!foreground) {
+      const backgroundAsset = project.assets.find((asset) =>
+        asset.path.endsWith('background.png'),
+      );
+      const backgroundUrl = backgroundAsset ? assetUrl(backgroundAsset.path) : undefined;
+      if (backgroundUrl) {
+        out.push({
+          url: backgroundUrl,
+          x: 0,
+          y: 0,
+          width: scene.size.width,
+          height: scene.size.height,
+          opacity: 0.92,
+          tint: '#ffffff',
+        });
+      }
     }
     for (const layer of scene.layers) {
       if (!layer.visible || layer.kind === 'collision') continue;
+      if ((layer.kind === 'foreground') !== foreground) continue;
       const tileSize = layer.tileSize;
+      const opacity = Math.min(1, Math.max(0, layer.opacity ?? 1));
       for (const chunk of layer.chunks) {
+        const chunkWorldX = chunk.x * 32 * tileSize;
+        const chunkWorldY = chunk.y * 32 * tileSize;
+        if (!intersects(view, chunkWorldX, chunkWorldY, 32 * tileSize, 32 * tileSize)) {
+          continue;
+        }
         for (const cell of chunk.cells) {
           const path = tilePath(cell.tile);
           const url = path ? assetUrl(path) : undefined;
           if (!url) continue;
           const worldX = (chunk.x * 32 + cell.x) * tileSize;
           const worldY = (chunk.y * 32 + cell.y) * tileSize;
+          if (!intersects(view, worldX, worldY, tileSize, tileSize)) continue;
           out.push({
             url,
             x: worldX,
             y: worldY,
             width: tileSize,
             height: tileSize,
-            opacity: 1,
+            opacity,
             tint: '#ffffff',
           });
         }
       }
     }
     return out;
-  });
+  }
+
+  const tileVisuals = $derived.by<RenderSprite[]>(() => buildTileVisuals(false));
+  const foregroundTileVisuals = $derived.by<RenderSprite[]>(() => buildTileVisuals(true));
 
   function cellDirtyRect(cells: TileCellDto[], tileSize: number): WorldRect {
     let minX = Number.POSITIVE_INFINITY;
@@ -647,6 +893,58 @@
             color: '#ff5d5d',
             alpha: 0.26,
           });
+        }
+      }
+    }
+
+    // Tile property overlays painted visibly on the active layer.
+    if (activeLayer && activeLayer.visible && activeLayer.kind !== 'collision') {
+      const ts = activeLayer.tileSize;
+      const marker = 6 / zoom;
+      for (const chunk of activeLayer.chunks) {
+        for (const cell of chunk.cells) {
+          if (cell.tile === 0) continue;
+          const props = tilePropertiesFor(cell.tile);
+          const x = (chunk.x * 32 + cell.x) * ts;
+          const y = (chunk.y * 32 + cell.y) * ts;
+          const rect = { x, y, width: ts, height: ts };
+          if (props.hazard) {
+            fills.push({ rect, color: '#ff4d5e', alpha: 0.28 });
+          }
+          if (props.trigger) {
+            fills.push({ rect, color: '#43d67a', alpha: 0.18 });
+          }
+          if (props.ice) {
+            fills.push({ rect, color: '#9fe8ff', alpha: 0.3 });
+          }
+          if (props.oneWay) {
+            lines.push({ x1: x, y1: y + 3, x2: x + ts, y2: y + 3, color: '#59d6ff', alpha: 0.95 });
+          }
+          if (props.ladder) {
+            lines.push({ x1: x + ts * 0.3, y1: y, x2: x + ts * 0.3, y2: y + ts, color: '#ffa94d', alpha: 0.95 });
+            lines.push({ x1: x + ts * 0.7, y1: y, x2: x + ts * 0.7, y2: y + ts, color: '#ffa94d', alpha: 0.95 });
+            lines.push({ x1: x + ts * 0.3, y1: y + ts * 0.5, x2: x + ts * 0.7, y2: y + ts * 0.5, color: '#ffa94d', alpha: 0.95 });
+          }
+          if (props.slope === 'upRight') {
+            lines.push({ x1: x, y1: y + ts, x2: x + ts, y2: y, color: '#ffd166', alpha: 0.95 });
+          } else if (props.slope === 'upLeft') {
+            lines.push({ x1: x, y1: y, x2: x + ts, y2: y + ts, color: '#ffd166', alpha: 0.95 });
+          }
+          if (Math.abs(props.conveyor) > 0.01) {
+            const midY = y + ts * 0.5;
+            lines.push({ x1: x + 5, y1: midY, x2: x + ts - 5, y2: midY, color: '#c792ff', alpha: 0.95 });
+            const tipX = props.conveyor > 0 ? x + ts - 5 : x + 5;
+            const back = props.conveyor > 0 ? -7 : 7;
+            lines.push({ x1: tipX, y1: midY, x2: tipX + back, y2: midY - 5, color: '#c792ff', alpha: 0.95 });
+            lines.push({ x1: tipX, y1: midY, x2: tipX + back, y2: midY + 5, color: '#c792ff', alpha: 0.95 });
+          }
+          if (props.solid) {
+            fills.push({
+              rect: { x: x + 2, y: y + 2, width: marker, height: marker },
+              color: '#f6c177',
+              alpha: 0.7,
+            });
+          }
         }
       }
     }
@@ -1057,6 +1355,7 @@
     }
 
     if (!activeLayer) return;
+    if (activeLayer.locked) return;
     const cell = worldToCell(world, activeLayer);
     if (!cell) return;
     if (tool === 'eyedropper') {
@@ -1495,6 +1794,10 @@
     : ''}"
   bind:this={wrapperEl}
   data-renderer={rendererKind}
+  data-active-layer={activeLayer?.kind ?? ''}
+  data-layer-locked={activeLayer?.locked ? 'true' : 'false'}
+  data-layer-opacity={Math.round((activeLayer?.opacity ?? 1) * 100)}
+  data-layer-autotile={activeLayer?.autotile ?? 'none'}
   role="application"
   aria-label={labels.editorHint}
   title={labels.editorHint}
@@ -1506,6 +1809,13 @@
 >
   <canvas class="scene-canvas" bind:this={canvasEl}></canvas>
   <canvas class="anim-preview-canvas" bind:this={previewCanvasEl} aria-hidden="true"></canvas>
+  <canvas
+    class="minimap-canvas"
+    bind:this={minimapEl}
+    data-testid="minimap"
+    aria-label={labels.tilemapUi.minimap}
+    onpointerdown={jumpFromMinimap}
+  ></canvas>
   {#if pulseBox}
     {#key pulseBox.nonce}
       <div
@@ -1575,6 +1885,22 @@
     pointer-events: none;
     touch-action: none;
     image-rendering: pixelated;
+  }
+
+  .minimap-canvas {
+    position: absolute;
+    left: 50%;
+    top: 52px;
+    transform: translateX(-50%);
+    z-index: 4;
+    width: 140px;
+    height: 78px;
+    border: 1px solid rgb(125 140 175 / 0.55);
+    border-radius: 8px;
+    background: rgb(18 20 27 / 0.86);
+    box-shadow: 0 8px 22px rgb(0 0 0 / 0.35);
+    cursor: pointer;
+    touch-action: none;
   }
 
   .agent-cursor {

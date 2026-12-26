@@ -1,0 +1,70 @@
+{
+  "schemaVersion": 2,
+  "pixiaVersion": "0.1.0",
+  "name": "Saved V2",
+  "nextId": 5,
+  "scenes": [
+    {
+      "id": 1,
+      "name": "Level 1",
+      "size": {
+        "width": 960,
+        "height": 540
+      },
+      "entities": [
+        {
+          "id": 3,
+          "name": "Hero",
+          "components": [
+            {
+              "type": "transform",
+              "x": 40.0,
+              "y": 120.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            }
+          ]
+        }
+      ],
+      "layers": [
+        {
+          "id": 2,
+          "name": "Ground",
+          "kind": "ground",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": [
+            {
+              "x": 0,
+              "y": 0,
+              "cells": [
+                {
+                  "x": 1,
+                  "y": 1,
+                  "tile": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": 4,
+      "name": "Hero",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-kenney.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    }
+  ],
+  "variables": [],
+  "behaviours": [],
+  "animations": [],
+  "stateMachines": []
+}

@@ -18,5 +18,5 @@ fn bridge_apply_response_matches_shared_golden_fixture() {
 fn bridge_info_serializes_camel_case_fields() {
     let json = serde_json::to_string(&BridgeInfo::current()).unwrap();
     assert!(json.contains("\"bridgeVersion\":1"));
-    assert!(json.contains("\"irSchemaVersion\":2"));
+    assert!(json.contains("\"irSchemaVersion\":3"));
 }
