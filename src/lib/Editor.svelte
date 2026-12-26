@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
+  import RuntimePreview from './RuntimePreview.svelte';
   import {
     COPY,
     type ChoiceId,
@@ -93,6 +94,7 @@
   let redoLabelFa = $state<string | null>(null);
   let redoLabelEn = $state<string | null>(null);
   let projectReady = $state(false);
+  let playing = $state(false);
 
   let tool = $state<ToolId>('select');
   let activeLayerId = $state<number | null>(null);
@@ -273,7 +275,14 @@
   }
 
   function triggerPlay(): void {
-    showToast(t.playStub);
+    if (playing) {
+      playing = false;
+      return;
+    }
+    if (!project) return;
+    if (assetDrag) assetDrag = null;
+    activePanel = null;
+    playing = true;
   }
 
   function triggerExport(): void {
@@ -436,7 +445,7 @@
       if (pulseTimer) clearTimeout(pulseTimer);
       pulseTimer = setTimeout(() => {
         placePulse = null;
-      }, 320);
+      }, 900);
     } catch {
       handleFailure();
     }
@@ -513,6 +522,13 @@
         target.isContentEditable);
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    if (playing) {
+      if (event.key === 'Escape' || event.key === 'F5') {
+        event.preventDefault();
+        playing = false;
+      }
+      return;
+    }
     if (event.key === 'Escape') {
       if (assetDrag) {
         assetDrag = null;
@@ -623,8 +639,9 @@
 </script>
 
 <div
-  class="editor-root"
+  class="editor-root {playing ? 'playing' : ''}"
   data-lang={lang}
+  data-playing={playing ? 'true' : 'false'}
   data-project-ready={projectReady ? 'true' : 'false'}
   data-assets-loaded={images.size}
   data-undo-depth={undoDepth}
@@ -635,6 +652,7 @@
   data-tool={tool}
   aria-busy={!projectReady}
 >
+{#if !playing}
   <EditorCanvas
     bind:this={canvasApi}
     {lang}
@@ -662,6 +680,9 @@
       rendererKind = kind;
     }}
   />
+{:else if project}
+  <RuntimePreview {lang} {project} />
+{/if}
 
   <header class="topbar">
     <div class="topbar-start">
@@ -711,14 +732,15 @@
 
       <button
         type="button"
-        class="play-btn"
+        class="play-btn {playing ? 'playing' : ''}"
         onclick={triggerPlay}
-        aria-label={t.play}
-        title={t.play}
+        aria-label={playing ? t.stop : t.play}
+        title={playing ? t.stop : t.play}
+        aria-pressed={playing}
         data-testid="play-btn"
       >
-        <Icon name="play" size={16} />
-        <span>{t.play}</span>
+        <Icon name={playing ? 'stop' : 'play'} size={16} />
+        <span>{playing ? t.stop : t.play}</span>
       </button>
 
       <button
@@ -1029,6 +1051,7 @@
   {/if}
 
   <footer class="statusbar">
+    {#if !playing}
     <div class="strip-group">
       <button
         type="button"
@@ -1090,11 +1113,12 @@
         <span>{t.snap}</span>
       </button>
     </div>
+    {/if}
 
     <div class="strip-group strip-end">
-      <span class="status-item">
-        <span class="status-dot" aria-hidden="true"></span>
-        {t.statusDraft}
+      <span class="status-item" data-testid="status-mode">
+        <span class="status-dot {playing ? 'playing' : ''}" aria-hidden="true"></span>
+        {playing ? t.statusPlaying : t.statusDraft}
       </span>
       <span class="status-item renderer-item" data-testid="renderer-kind">
         {rendererKind === 'webgl2'
@@ -1277,6 +1301,18 @@
   .play-btn:hover {
     transform: translateY(-1px);
     filter: brightness(1.05);
+  }
+
+  .play-btn.playing {
+    background: var(--bad);
+    color: #fff;
+    animation: none;
+  }
+
+  .editor-root.playing .rail,
+  .editor-root.playing .inspector,
+  .editor-root.playing .tool-dock {
+    display: none;
   }
 
   .ghost-btn {
@@ -1920,6 +1956,11 @@
     height: 7px;
     border-radius: 50%;
     background: var(--info);
+  }
+
+  .status-dot.playing {
+    background: var(--good);
+    box-shadow: 0 0 0 3px rgb(62 207 110 / 0.18);
   }
 
   .renderer-item {

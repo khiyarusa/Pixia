@@ -4,11 +4,18 @@
 //! - Exported ABI is versioned; the shell checks the version on boot.
 //! - Same simulation crate as the editor; no duplicated physics in TypeScript.
 //! - Rust core compiles for `wasm32-unknown-unknown` and native test targets.
-//!
-//! Stage 00 exposes only the ABI version; stage 04/05 add the step/input API.
+//! - Hot path (`pixia_runtime_step`) allocates nothing and takes no JSON.
+
+use std::cell::RefCell;
+
+mod engine;
+pub use engine::{
+    handle_compile_request, CompiledRuntime, RuntimeCompileRequest, RuntimeCompileResponse,
+    RuntimeEngine, RuntimeErrorInfo,
+};
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -20,6 +27,117 @@ pub extern "C" fn pixia_abi_version() -> u32 {
 #[no_mangle]
 pub extern "C" fn pixia_tick_hz() -> u32 {
     pixia_physics::TICK_HZ
+}
+
+thread_local! {
+    static ENGINE: RefCell<Option<RuntimeEngine>> = const { RefCell::new(None) };
+}
+
+#[cfg(target_arch = "wasm32")]
+fn with_engine<R>(fallback: impl FnOnce() -> R, f: impl FnOnce(&mut RuntimeEngine) -> R) -> R {
+    ENGINE.with(|cell| match cell.borrow_mut().as_mut() {
+        Some(engine) => f(engine),
+        None => fallback(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_alloc(len: usize) -> *mut u8 {
+    let boxed = vec![0_u8; len].into_boxed_slice();
+    Box::into_raw(boxed) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+/// # Safety
+/// `ptr` must come from this module and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    let slice = std::ptr::slice_from_raw_parts_mut(ptr, len);
+    unsafe {
+        drop(Box::from_raw(slice));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Compiles a `RuntimeCompileRequest` JSON and loads the simulation engine.
+/// Input buffer is consumed; returns `[u32 len LE][RuntimeCompileResponse JSON]`.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_compile(ptr: *mut u8, len: usize) -> *mut u8 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let response = match std::str::from_utf8(&input_box)
+        .ok()
+        .and_then(|text| serde_json::from_str::<RuntimeCompileRequest>(text).ok())
+    {
+        Some(request) => {
+            ENGINE.with(|cell| handle_compile_request(request, &mut cell.borrow_mut()))
+        }
+        None => RuntimeCompileResponse::error(crate::engine::RuntimeErrorInfo::new(
+            "badRequest",
+            "request was not valid RuntimeCompileRequest JSON",
+        )),
+    };
+    let payload = serde_json::to_string(&response).unwrap_or_else(|error| {
+        format!(
+            "{{\"ok\":false,\"error\":{{\"code\":\"serialize\",\"message\":\"{}\"}}}}",
+            error.to_string().replace('"', "'")
+        )
+    });
+    let mut out = Vec::with_capacity(4 + payload.len());
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(payload.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_set_input(mask: u32) {
+    with_engine(|| (), |engine| engine.set_input(mask));
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_step() -> u32 {
+    with_engine(|| 0, |engine| engine.step())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_tick_count() -> f64 {
+    with_engine(|| 0.0, |engine| engine.tick_count() as f64)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_tick_hash() -> u32 {
+    with_engine(|| 0, |engine| engine.tick_hash())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_entity_count() -> u32 {
+    with_engine(|| 0, |engine| engine.entity_count() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_state_ptr() -> *const f32 {
+    ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.state_ptr(),
+        None => std::ptr::null(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_state_len() -> u32 {
+    with_engine(|| 0, |engine| engine.state_len() as u32)
 }
 
 #[cfg(test)]

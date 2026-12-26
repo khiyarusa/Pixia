@@ -1,0 +1,898 @@
+// Runtime shell (docs/04): boots the Rust/WASM simulation core, fixed 60 Hz
+// accumulator + render interpolation, keyboard input map, and a batched
+// WebGL2 atlas renderer with Canvas2D fallback. All simulation truth lives in
+// pixia-runtime-wasm; this file is glue only.
+import runtimeWasmUrl from './wasm/pixia_runtime.wasm?url';
+import { assetUrl } from './assets';
+import type { ComponentDto, ProjectDto, SpriteDto, TransformDto } from './bridge';
+
+export const ACTION_LEFT = 1 << 0;
+export const ACTION_RIGHT = 1 << 1;
+export const ACTION_UP = 1 << 2;
+export const ACTION_DOWN = 1 << 3;
+export const ACTION_JUMP = 1 << 4;
+export const ACTION_RUN = 1 << 5;
+export const ALL_ACTIONS = 63;
+export const RUNTIME_ABI_VERSION = 2;
+export const TICK_HZ = 60;
+export const FIXED_DT = 1 / TICK_HZ;
+
+export interface AssetSizeRequest {
+  id: number;
+  width: number;
+  height: number;
+}
+
+export interface AtlasRect {
+  assetId: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface AtlasLayout {
+  width: number;
+  height: number;
+  rects: AtlasRect[];
+}
+
+export interface BakedAsset {
+  id: number;
+  name: string;
+  path: string;
+  licence: string;
+  source: string;
+  atlas: AtlasRect | null;
+}
+
+export interface BakedTileAsset {
+  tile: number;
+  assetId: number;
+}
+
+export interface BakedLayer {
+  id: number;
+  name: string;
+  kind: 'ground' | 'decoration' | 'collision' | 'foreground';
+  tileSize: number;
+  visible: boolean;
+  cells: Array<{ x: number; y: number; tile: number }>;
+}
+
+export interface BakedEntity {
+  id: number;
+  name: string;
+  components: ComponentDto[];
+}
+
+export interface BakedScene {
+  id: number;
+  name: string;
+  width: number;
+  height: number;
+  layers: BakedLayer[];
+  entities: BakedEntity[];
+}
+
+export interface BakedData {
+  schemaVersion: number;
+  projectName: string;
+  pixiaVersion: string;
+  tickHz: number;
+  scenes: BakedScene[];
+  assets: BakedAsset[];
+  tileAssets: BakedTileAsset[];
+}
+
+interface RuntimeWasmExports {
+  memory: WebAssembly.Memory;
+  pixia_abi_version: () => number;
+  pixia_tick_hz: () => number;
+  pixia_alloc: (len: number) => number;
+  pixia_free: (ptr: number, len: number) => void;
+  pixia_runtime_compile: (ptr: number, len: number) => number;
+  pixia_runtime_set_input: (mask: number) => void;
+  pixia_runtime_step: () => number;
+  pixia_runtime_tick_count: () => number;
+  pixia_runtime_tick_hash: () => number;
+  pixia_runtime_state_ptr: () => number;
+  pixia_runtime_state_len: () => number;
+}
+
+interface RuntimeCompileResponse {
+  ok: boolean;
+  dataJson?: string;
+  atlas?: AtlasLayout;
+  tickHz?: number;
+  error?: { code: string; message: string };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseCompileResponse(value: unknown): RuntimeCompileResponse {
+  if (!isRecord(value) || typeof value.ok !== 'boolean') {
+    throw new Error('Runtime core returned a malformed compile response');
+  }
+  if (!value.ok) {
+    const error = isRecord(value.error)
+      ? `${String(value.error.code)}: ${String(value.error.message)}`
+      : 'compile failed';
+    throw new Error(error);
+  }
+  if (typeof value.dataJson !== 'string') {
+    throw new Error('Runtime core returned no baked data');
+  }
+  return value as unknown as RuntimeCompileResponse;
+}
+
+function parseBakedData(json: string): BakedData {
+  const value: unknown = JSON.parse(json);
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.scenes) ||
+    !Array.isArray(value.assets) ||
+    !Array.isArray(value.tileAssets)
+  ) {
+    throw new Error('Baked runtime data is malformed');
+  }
+  return value as unknown as BakedData;
+}
+
+let runtimeWasmPromise: Promise<RuntimeWasmExports> | null = null;
+
+async function loadRuntimeWasm(): Promise<RuntimeWasmExports> {
+  if (!runtimeWasmPromise) {
+    runtimeWasmPromise = (async () => {
+      const response = await fetch(runtimeWasmUrl);
+      if (!response.ok) {
+        throw new Error(`Runtime WASM failed to load (${response.status})`);
+      }
+      const bytes = await response.arrayBuffer();
+      const { instance } = await WebAssembly.instantiate(bytes, {});
+      const exports = instance.exports as unknown as RuntimeWasmExports;
+      if (exports.pixia_abi_version() !== RUNTIME_ABI_VERSION) {
+        throw new Error('Runtime WASM ABI version mismatch');
+      }
+      return exports;
+    })().catch((error: unknown) => {
+      runtimeWasmPromise = null;
+      throw error;
+    });
+  }
+  return runtimeWasmPromise;
+}
+
+export interface RuntimeEngine {
+  data: BakedData;
+  atlas: AtlasLayout;
+  tickHz: number;
+  stateFloats(): Float32Array;
+  setInput(mask: number): void;
+  step(): number;
+  tickCount(): number;
+  tickHash(): number;
+  statePtr(): number;
+  stateLen(): number;
+  memoryBuffer(): ArrayBuffer;
+}
+
+/** Compiles a project through the Rust compiler and loads the WASM sim. */
+export async function compileRuntime(
+  project: ProjectDto,
+  sizes: AssetSizeRequest[],
+  seed?: number,
+): Promise<RuntimeEngine> {
+  const wasm = await loadRuntimeWasm();
+  const encoder = new TextEncoder();
+  const request: Record<string, unknown> = { project, sizes };
+  if (seed !== undefined) request.seed = seed;
+  const input = encoder.encode(JSON.stringify(request));
+  const inPtr = wasm.pixia_alloc(input.length);
+  new Uint8Array(wasm.memory.buffer, inPtr, input.length).set(input);
+  // The Rust export takes ownership of the input allocation.
+  const outPtr = wasm.pixia_runtime_compile(inPtr, input.length);
+  const view = new DataView(wasm.memory.buffer);
+  const length = view.getUint32(outPtr, true);
+  const payload = new Uint8Array(wasm.memory.buffer, outPtr + 4, length);
+  const text = new TextDecoder().decode(payload);
+  wasm.pixia_free(outPtr, 4 + length);
+  const response = parseCompileResponse(JSON.parse(text));
+  const data = parseBakedData(response.dataJson ?? '');
+  const atlas: AtlasLayout = response.atlas ?? { width: 1, height: 1, rects: [] };
+  const statePtr = wasm.pixia_runtime_state_ptr();
+  const stateLen = wasm.pixia_runtime_state_len();
+  const stateView =
+    statePtr !== 0 && stateLen !== 0
+      ? new Float32Array(wasm.memory.buffer, statePtr, stateLen)
+      : new Float32Array(0);
+  return {
+    data,
+    atlas,
+    tickHz: response.tickHz ?? TICK_HZ,
+    statePtr: () => statePtr,
+    stateLen: () => stateLen,
+    stateFloats: () => stateView,
+    memoryBuffer: () => wasm.memory.buffer,
+    setInput: (mask: number) => wasm.pixia_runtime_set_input(mask & ALL_ACTIONS),
+    step: () => wasm.pixia_runtime_step(),
+    tickCount: () => wasm.pixia_runtime_tick_count(),
+    tickHash: () => wasm.pixia_runtime_tick_hash(),
+  };
+}
+
+export interface RuntimeAtlas {
+  canvas: HTMLCanvasElement;
+  width: number;
+  height: number;
+}
+
+/** Packs loaded project images into one atlas canvas using Rust's layout. */
+export function buildAtlasCanvas(
+  data: BakedData,
+  atlas: AtlasLayout,
+  imagesByUrl: ReadonlyMap<string, HTMLImageElement>,
+): RuntimeAtlas {
+  const width = Math.max(1, Math.round(atlas.width));
+  const height = Math.max(1, Math.round(atlas.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return { canvas, width, height };
+  ctx.imageSmoothingEnabled = false;
+  for (const asset of data.assets) {
+    const rect = asset.atlas;
+    if (!rect) continue;
+    const url = assetUrl(asset.path);
+    const image = url ? imagesByUrl.get(url) : undefined;
+    if (!image) continue;
+    ctx.drawImage(image, rect.x, rect.y, rect.width, rect.height);
+  }
+  return { canvas, width, height };
+}
+
+export function runtimeControlMask(codes: ReadonlySet<string>): number {
+  let mask = 0;
+  if (codes.has('ArrowLeft') || codes.has('KeyA')) mask |= ACTION_LEFT;
+  if (codes.has('ArrowRight') || codes.has('KeyD')) mask |= ACTION_RIGHT;
+  if (codes.has('ArrowUp') || codes.has('KeyW')) mask |= ACTION_UP;
+  if (codes.has('ArrowDown') || codes.has('KeyS')) mask |= ACTION_DOWN;
+  if (codes.has('Space') || codes.has('KeyZ') || codes.has('ArrowUp') || codes.has('KeyW')) {
+    mask |= ACTION_JUMP;
+  }
+  if (codes.has('ShiftLeft') || codes.has('ShiftRight')) mask |= ACTION_RUN;
+  return mask;
+}
+
+const GAME_CODES = new Set([
+  'ArrowLeft',
+  'ArrowRight',
+  'ArrowUp',
+  'ArrowDown',
+  'KeyA',
+  'KeyD',
+  'KeyW',
+  'KeyS',
+  'KeyZ',
+  'Space',
+  'ShiftLeft',
+  'ShiftRight',
+]);
+
+export interface RuntimeStats {
+  fps: number;
+  frameMs: number;
+  tickMs: number;
+  drawCalls: number;
+  tickCount: number;
+  tickHash: number;
+  entityCount: number;
+  playerX: number;
+  playerY: number;
+  renderer: 'webgl2' | 'canvas2d';
+}
+
+interface EntityVisual {
+  stateIndex: number;
+  rect: AtlasRect;
+  x: number;
+  y: number;
+  opacity: number;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+  tint: readonly [number, number, number];
+  order: number;
+}
+
+interface TileVisual {
+  x: number;
+  y: number;
+  size: number;
+  rect: AtlasRect;
+}
+
+function hexToRgb(value: string): [number, number, number] {
+  if (value.length === 7 && value.startsWith('#')) {
+    const r = Number.parseInt(value.slice(1, 3), 16);
+    const g = Number.parseInt(value.slice(3, 5), 16);
+    const b = Number.parseInt(value.slice(5, 7), 16);
+    if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+      return [r / 255, g / 255, b / 255];
+    }
+  }
+  return [1, 1, 1];
+}
+
+const VERTEX_FLOATS = 8;
+const MAX_VERTICES = 16384;
+// Two triangles in (u, v) corner order: TL, TR, BL, TR, BR, BL.
+const QUAD_ORDER: readonly (readonly [number, number])[] = [
+  [0, 0],
+  [1, 0],
+  [0, 1],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+];
+
+export class RuntimeRenderer {
+  readonly kind: 'webgl2' | 'canvas2d';
+  private readonly canvas: HTMLCanvasElement;
+  private readonly gl: WebGL2RenderingContext | null = null;
+  private readonly ctx2d: CanvasRenderingContext2D | null = null;
+  private readonly atlas: RuntimeAtlas;
+  private readonly sceneWidth: number;
+  private readonly sceneHeight: number;
+  private readonly tiles: TileVisual[] = [];
+  private readonly entities: EntityVisual[] = [];
+  private readonly vertexData = new Float32Array(MAX_VERTICES * VERTEX_FLOATS);
+  private readonly tileMap = new Map<number, AtlasRect>();
+  private program: WebGLProgram | null = null;
+  private vao: WebGLVertexArrayObject | null = null;
+  private vbo: WebGLBuffer | null = null;
+  private texture: WebGLTexture | null = null;
+  private cssWidth = 1;
+  private cssHeight = 1;
+  private deviceWidth = 1;
+  private deviceHeight = 1;
+  private destroyed = false;
+  lastDrawCalls = 0;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    data: BakedData,
+    atlas: RuntimeAtlas,
+    forceCanvas2d: boolean,
+  ) {
+    this.canvas = canvas;
+    this.atlas = atlas;
+    const scene = data.scenes[0];
+    this.sceneWidth = Math.max(1, scene?.width ?? 960);
+    this.sceneHeight = Math.max(1, scene?.height ?? 540);
+
+    const rectByAsset = new Map<number, AtlasRect>();
+    for (const asset of data.assets) if (asset.atlas) rectByAsset.set(asset.id, asset.atlas);
+    for (const tileAsset of data.tileAssets) {
+      const rect = rectByAsset.get(tileAsset.assetId);
+      if (rect) this.tileMap.set(tileAsset.tile, rect);
+    }
+    if (scene) {
+      for (const layer of scene.layers) {
+        if (!layer.visible) continue;
+        if (layer.kind === 'collision') continue;
+        for (const cell of layer.cells) {
+          if (cell.tile === 0) continue;
+          const rect = this.tileMap.get(cell.tile);
+          if (!rect) continue;
+          this.tiles.push({
+            x: cell.x * layer.tileSize,
+            y: cell.y * layer.tileSize,
+            size: layer.tileSize,
+            rect,
+          });
+        }
+      }
+      let stateIndex = 0;
+      const visuals: EntityVisual[] = [];
+      for (const entity of scene.entities) {
+        const transform = entity.components.find(
+          (component): component is TransformDto => component.type === 'transform',
+        );
+        if (!transform) continue;
+        const sprite = entity.components.find(
+          (component): component is SpriteDto => component.type === 'sprite',
+        );
+        const rect = sprite && sprite.asset !== null ? rectByAsset.get(sprite.asset) : undefined;
+        if (sprite && rect) {
+          visuals.push({
+            stateIndex,
+            rect,
+            x: transform.x,
+            y: transform.y,
+            opacity: Math.min(1, Math.max(0, sprite.opacity)),
+            rotation: transform.rotation,
+            scaleX: transform.scaleX,
+            scaleY: transform.scaleY,
+            tint: hexToRgb(sprite.tint),
+            order: sprite.sortingLayer * 1000 + sprite.orderInLayer,
+          });
+        }
+        stateIndex += 1;
+      }
+      visuals.sort((a, b) => a.order - b.order || a.stateIndex - b.stateIndex);
+      this.entities = visuals;
+    }
+
+    if (!forceCanvas2d) {
+      const gl = canvas.getContext('webgl2', {
+        antialias: false,
+        alpha: false,
+        depth: false,
+        stencil: false,
+        powerPreference: 'low-power',
+      });
+      if (gl && this.initWebGL(gl)) {
+        this.gl = gl;
+        this.kind = 'webgl2';
+        return;
+      }
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('No WebGL2 or Canvas2D context available');
+    this.ctx2d = ctx;
+    this.kind = 'canvas2d';
+  }
+
+  private initWebGL(gl: WebGL2RenderingContext): boolean {
+    const vs = `#version 300 es
+      in vec2 a_position; in vec2 a_uv; in vec4 a_color;
+      out vec2 v_uv; out vec4 v_color;
+      void main(){ gl_Position = vec4(a_position, 0.0, 1.0); v_uv = a_uv; v_color = a_color; }`;
+    const fs = `#version 300 es
+      precision mediump float; uniform sampler2D u_texture;
+      in vec2 v_uv; in vec4 v_color; out vec4 o;
+      void main(){ o = texture(u_texture, v_uv) * v_color; }`;
+    const compile = (type: number, source: string): WebGLShader | null => {
+      const shader = gl.createShader(type);
+      if (!shader) return null;
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        gl.deleteShader(shader);
+        return null;
+      }
+      return shader;
+    };
+    const vShader = compile(gl.VERTEX_SHADER, vs);
+    const fShader = compile(gl.FRAGMENT_SHADER, fs);
+    if (!vShader || !fShader) return false;
+    const program = gl.createProgram();
+    if (!program) return false;
+    gl.attachShader(program, vShader);
+    gl.attachShader(program, fShader);
+    gl.bindAttribLocation(program, 0, 'a_position');
+    gl.bindAttribLocation(program, 1, 'a_uv');
+    gl.bindAttribLocation(program, 2, 'a_color');
+    gl.linkProgram(program);
+    gl.deleteShader(vShader);
+    gl.deleteShader(fShader);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      gl.deleteProgram(program);
+      return false;
+    }
+    const vao = gl.createVertexArray();
+    const vbo = gl.createBuffer();
+    const texture = gl.createTexture();
+    if (!vao || !vbo || !texture) return false;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, this.vertexData.byteLength, gl.DYNAMIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, VERTEX_FLOATS * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, VERTEX_FLOATS * 4, 8);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, VERTEX_FLOATS * 4, 16);
+    gl.bindVertexArray(null);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.atlas.canvas);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    this.program = program;
+    this.vao = vao;
+    this.vbo = vbo;
+    this.texture = texture;
+    return true;
+  }
+
+  resize(cssWidth: number, cssHeight: number, dpr: number): void {
+    const ratio = Math.min(2, Math.max(1, dpr));
+    const width = Math.max(1, Math.round(cssWidth * ratio));
+    const height = Math.max(1, Math.round(cssHeight * ratio));
+    this.cssWidth = Math.max(1, cssWidth);
+    this.cssHeight = Math.max(1, cssHeight);
+    if (this.canvas.width !== width || this.canvas.height !== height) {
+      this.canvas.width = width;
+      this.canvas.height = height;
+    }
+    this.deviceWidth = width;
+    this.deviceHeight = height;
+    if (this.gl) this.gl.viewport(0, 0, width, height);
+  }
+
+  private toClipX(worldX: number, scale: number, offsetX: number): number {
+    return ((worldX * scale + offsetX) / this.cssWidth) * 2 - 1;
+  }
+
+  private toClipY(worldY: number, scale: number, offsetY: number): number {
+    return 1 - ((worldY * scale + offsetY) / this.cssHeight) * 2;
+  }
+
+  render(
+    prev: Float32Array,
+    current: Float32Array,
+    alpha: number,
+  ): void {
+    if (this.destroyed) return;
+    const scale = Math.min(this.cssWidth / this.sceneWidth, this.cssHeight / this.sceneHeight);
+    const offsetX = (this.cssWidth - this.sceneWidth * scale) / 2;
+    const offsetY = (this.cssHeight - this.sceneHeight * scale) / 2;
+    if (this.gl) {
+      this.renderWebGL(prev, current, alpha, scale, offsetX, offsetY);
+    } else if (this.ctx2d) {
+      this.renderCanvas2D(prev, current, alpha, scale, offsetX, offsetY);
+    }
+  }
+
+  private renderWebGL(
+    prev: Float32Array,
+    current: Float32Array,
+    alpha: number,
+    worldScale: number,
+    offsetX: number,
+    offsetY: number,
+  ): void {
+    const gl = this.gl;
+    if (!gl || !this.program || !this.vao || !this.vbo || !this.texture) return;
+    gl.viewport(0, 0, this.deviceWidth, this.deviceHeight);
+    gl.clearColor(12 / 255, 14 / 255, 20 / 255, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const data = this.vertexData;
+    let vertexCount = 0;
+    const aw = this.atlas.width;
+    const ah = this.atlas.height;
+    const whiteR = 1;
+    const whiteG = 1;
+    const whiteB = 1;
+    for (const tile of this.tiles) {
+      if (vertexCount + 6 > MAX_VERTICES) break;
+      const x1 = this.toClipX(tile.x, worldScale, offsetX);
+      const y1 = this.toClipY(tile.y, worldScale, offsetY);
+      const x2 = this.toClipX(tile.x + tile.size, worldScale, offsetX);
+      const y2 = this.toClipY(tile.y + tile.size, worldScale, offsetY);
+      const u1 = tile.rect.x / aw;
+      const v1 = tile.rect.y / ah;
+      const u2 = (tile.rect.x + tile.rect.width) / aw;
+      const v2 = (tile.rect.y + tile.rect.height) / ah;
+      for (const [ux, uy] of QUAD_ORDER) {
+        const o = vertexCount * VERTEX_FLOATS;
+        data[o] = ux === 0 ? x1 : x2;
+        data[o + 1] = uy === 0 ? y1 : y2;
+        data[o + 2] = ux === 0 ? u1 : u2;
+        data[o + 3] = uy === 0 ? v1 : v2;
+        data[o + 4] = whiteR;
+        data[o + 5] = whiteG;
+        data[o + 6] = whiteB;
+        data[o + 7] = 1;
+        vertexCount += 1;
+      }
+    }
+    // Entities with rotation need per-vertex rotation; emit directly.
+    for (const visual of this.entities) {
+      const o = visual.stateIndex * 8;
+      const px = prev[o + 1] ?? visual.x;
+      const py = prev[o + 2] ?? visual.y;
+      const cx = current[o + 1] ?? px;
+      const cy = current[o + 2] ?? py;
+      const x = px + (cx - px) * alpha;
+      const y = py + (cy - py) * alpha;
+      const pr = prev[o + 5] ?? visual.rotation;
+      const cr = current[o + 5] ?? pr;
+      const rotation = pr + (cr - pr) * alpha;
+      const psx = prev[o + 6] ?? visual.scaleX;
+      const csx = current[o + 6] ?? psx;
+      const sx = psx + (csx - psx) * alpha;
+      const psy = prev[o + 7] ?? visual.scaleY;
+      const csy = current[o + 7] ?? psy;
+      const sy = psy + (csy - psy) * alpha;
+      const width = visual.rect.width * sx;
+      const height = visual.rect.height * sy;
+      if (vertexCount + 6 > MAX_VERTICES) break;
+      const u1 = visual.rect.x / aw;
+      const v1 = visual.rect.y / ah;
+      const u2 = (visual.rect.x + visual.rect.width) / aw;
+      const v2 = (visual.rect.y + visual.rect.height) / ah;
+      const centerX = x + width / 2;
+      const centerY = y + height / 2;
+      const angle = (rotation * Math.PI) / 180;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      for (const [ux, uy] of QUAD_ORDER) {
+        const wx = ux === 0 ? x : x + width;
+        const wy = uy === 0 ? y : y + height;
+        const dx = wx - centerX;
+        const dy = wy - centerY;
+        const rx = rotation === 0 ? wx : centerX + dx * cos - dy * sin;
+        const ry = rotation === 0 ? wy : centerY + dx * sin + dy * cos;
+        const vo = vertexCount * VERTEX_FLOATS;
+        data[vo] = this.toClipX(rx, worldScale, offsetX);
+        data[vo + 1] = this.toClipY(ry, worldScale, offsetY);
+        data[vo + 2] = ux === 0 ? u1 : u2;
+        data[vo + 3] = uy === 0 ? v1 : v2;
+        data[vo + 4] = visual.tint[0];
+        data[vo + 5] = visual.tint[1];
+        data[vo + 6] = visual.tint[2];
+        data[vo + 7] = visual.opacity;
+        vertexCount += 1;
+      }
+    }
+    if (vertexCount === 0) {
+      this.lastDrawCalls = 0;
+      return;
+    }
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data.subarray(0, vertexCount * VERTEX_FLOATS));
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.drawArrays(gl.TRIANGLES, 0, vertexCount);
+    gl.bindVertexArray(null);
+    this.lastDrawCalls = 1;
+  }
+
+  private renderCanvas2D(
+    prev: Float32Array,
+    current: Float32Array,
+    alpha: number,
+    worldScale: number,
+    offsetX: number,
+    offsetY: number,
+  ): void {
+    const ctx = this.ctx2d;
+    if (!ctx) return;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.deviceWidth, this.deviceHeight);
+    ctx.fillStyle = '#0c0e14';
+    ctx.fillRect(0, 0, this.deviceWidth, this.deviceHeight);
+    const ratio = this.deviceWidth / this.cssWidth;
+    ctx.setTransform(ratio, 0, 0, ratio, offsetX * ratio, offsetY * ratio);
+    ctx.imageSmoothingEnabled = false;
+    let calls = 0;
+    for (const tile of this.tiles) {
+      const r = tile.rect;
+      ctx.drawImage(
+        this.atlas.canvas,
+        r.x,
+        r.y,
+        r.width,
+        r.height,
+        tile.x * worldScale,
+        tile.y * worldScale,
+        tile.size * worldScale,
+        tile.size * worldScale,
+      );
+      calls += 1;
+    }
+    for (const visual of this.entities) {
+      const o = visual.stateIndex * 8;
+      const px = prev[o + 1] ?? visual.x;
+      const py = prev[o + 2] ?? visual.y;
+      const cx = current[o + 1] ?? px;
+      const cy = current[o + 2] ?? py;
+      const x = px + (cx - px) * alpha;
+      const y = py + (cy - py) * alpha;
+      const pr = prev[o + 5] ?? visual.rotation;
+      const cr = current[o + 5] ?? pr;
+      const rotation = pr + (cr - pr) * alpha;
+      const psx = prev[o + 6] ?? visual.scaleX;
+      const csx = current[o + 6] ?? psx;
+      const sx = psx + (csx - psx) * alpha;
+      const psy = prev[o + 7] ?? visual.scaleY;
+      const csy = current[o + 7] ?? psy;
+      const sy = psy + (csy - psy) * alpha;
+      const width = visual.rect.width * sx;
+      const height = visual.rect.height * sy;
+      const r = visual.rect;
+      ctx.save();
+      ctx.globalAlpha = visual.opacity;
+      ctx.translate((x + width / 2) * worldScale, (y + height / 2) * worldScale);
+      if (rotation !== 0) ctx.rotate((rotation * Math.PI) / 180);
+      ctx.drawImage(
+        this.atlas.canvas,
+        r.x,
+        r.y,
+        r.width,
+        r.height,
+        (-width * worldScale) / 2,
+        (-height * worldScale) / 2,
+        width * worldScale,
+        height * worldScale,
+      );
+      ctx.restore();
+      calls += 1;
+    }
+    this.lastDrawCalls = calls;
+  }
+
+  destroy(): void {
+    this.destroyed = true;
+    const gl = this.gl;
+    if (!gl) return;
+    if (this.texture) gl.deleteTexture(this.texture);
+    if (this.program) gl.deleteProgram(this.program);
+    if (this.vbo) gl.deleteBuffer(this.vbo);
+    if (this.vao) gl.deleteVertexArray(this.vao);
+  }
+}
+
+/** Owns the fixed-step loop, input listeners and stats reporting. */
+export class RuntimeShell {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly engine: RuntimeEngine;
+  private readonly renderer: RuntimeRenderer;
+  private readonly prev: Float32Array;
+  private readonly current: Float32Array;
+  private readonly keys = new Set<string>();
+  private raf = 0;
+  private lastTime = 0;
+  private accumulator = 0;
+  private fpsFrames = 0;
+  private fpsElapsed = 0;
+  private frameWorkTotal = 0;
+  private frameMs = 0;
+  private fps = 0;
+  private tickMs = 0;
+  private statsLast = 0;
+  private disposed = false;
+  private readonly onStats: (stats: RuntimeStats) => void;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    engine: RuntimeEngine,
+    renderer: RuntimeRenderer,
+    onStats: (stats: RuntimeStats) => void,
+  ) {
+    this.canvas = canvas;
+    this.engine = engine;
+    this.renderer = renderer;
+    this.onStats = onStats;
+    const length = engine.stateLen();
+    this.prev = new Float32Array(length);
+    this.current = new Float32Array(length);
+    this.readState(this.current);
+    this.prev.set(this.current);
+    this.attachInput();
+  }
+
+  private readState(target: Float32Array): void {
+    const source = this.engine.stateFloats();
+    const count = Math.min(target.length, source.length);
+    for (let i = 0; i < count; i += 1) target[i] = source[i] ?? 0;
+  }
+
+  private readonly press = (event: KeyboardEvent): void => {
+    const target = event.target;
+    if (
+      target instanceof HTMLElement &&
+      (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+        target.isContentEditable)
+    ) {
+      return;
+    }
+    if (!GAME_CODES.has(event.code)) return;
+    event.preventDefault();
+    this.keys.add(event.code);
+    this.engine.setInput(runtimeControlMask(this.keys));
+  };
+
+  private readonly release = (event: KeyboardEvent): void => {
+    if (!this.keys.has(event.code)) return;
+    this.keys.delete(event.code);
+    this.engine.setInput(runtimeControlMask(this.keys));
+  };
+
+  private readonly clearKeys = (): void => {
+    this.keys.clear();
+    this.engine.setInput(0);
+  };
+
+  private attachInput(): void {
+    window.addEventListener('keydown', this.press);
+    window.addEventListener('keyup', this.release);
+    window.addEventListener('blur', this.clearKeys);
+  }
+
+  private detachInput(): void {
+    window.removeEventListener('keydown', this.press);
+    window.removeEventListener('keyup', this.release);
+    window.removeEventListener('blur', this.clearKeys);
+  }
+
+  start(): void {
+    if (this.raf !== 0) return;
+    this.lastTime = performance.now();
+    this.statsLast = this.lastTime;
+    const frame = (now: number): void => {
+      if (this.disposed) return;
+      const frameStart = performance.now();
+      const elapsedMs = Math.min(100, Math.max(0, now - this.lastTime));
+      this.lastTime = now;
+      this.accumulator += elapsedMs / 1000;
+      let steps = 0;
+      let stepMsTotal = 0;
+      while (this.accumulator >= FIXED_DT && steps < 5) {
+        this.prev.set(this.current);
+        const started = performance.now();
+        this.engine.step();
+        stepMsTotal += performance.now() - started;
+        this.readState(this.current);
+        this.accumulator -= FIXED_DT;
+        steps += 1;
+      }
+      if (this.accumulator > FIXED_DT * 5) this.accumulator = 0;
+      if (steps > 0) this.tickMs = stepMsTotal / steps;
+      const alpha = Math.min(1, Math.max(0, this.accumulator / FIXED_DT));
+      this.renderer.render(this.prev, this.current, alpha);
+
+      this.fpsFrames += 1;
+      this.fpsElapsed += elapsedMs;
+      this.frameWorkTotal += performance.now() - frameStart;
+      if (now - this.statsLast >= 250) {
+        this.fps = this.fpsElapsed > 0 ? (this.fpsFrames * 1000) / this.fpsElapsed : 0;
+        this.frameMs = this.fpsFrames > 0 ? this.frameWorkTotal / this.fpsFrames : 0;
+        this.fpsFrames = 0;
+        this.fpsElapsed = 0;
+        this.frameWorkTotal = 0;
+        this.statsLast = now;
+        this.onStats({
+          fps: this.fps,
+          frameMs: this.frameMs,
+          tickMs: this.tickMs,
+          drawCalls: this.renderer.lastDrawCalls,
+          tickCount: this.engine.tickCount(),
+          tickHash: this.engine.tickHash(),
+          entityCount: Math.floor(this.current.length / 8),
+          playerX: this.current[1] ?? 0,
+          playerY: this.current[2] ?? 0,
+          renderer: this.renderer.kind,
+        });
+      }
+      this.raf = requestAnimationFrame(frame);
+    };
+    this.raf = requestAnimationFrame(frame);
+  }
+
+  resize(cssWidth: number, cssHeight: number, dpr: number): void {
+    this.renderer.resize(cssWidth, cssHeight, dpr);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    if (this.raf !== 0) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.detachInput();
+    this.renderer.destroy();
+    this.canvas.width = 1;
+    this.canvas.height = 1;
+  }
+}

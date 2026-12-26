@@ -2170,6 +2170,8 @@ version = "0.1.0"
 dependencies = [
  "pixia-ir",
  "pixia-physics",
+ "serde",
+ "serde_json",
  "thiserror 2.0.24",
 ]
 
@@ -2202,8 +2204,11 @@ dependencies = [
 name = "pixia-runtime-wasm"
 version = "0.1.0"
 dependencies = [
+ "pixia-compiler",
  "pixia-ir",
  "pixia-physics",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

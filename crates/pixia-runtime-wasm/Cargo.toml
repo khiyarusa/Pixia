@@ -10,3 +10,6 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 pixia-ir.workspace = true
 pixia-physics.workspace = true
+pixia-compiler.workspace = true
+serde.workspace = true
+serde_json.workspace = true

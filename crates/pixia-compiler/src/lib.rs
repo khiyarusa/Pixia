@@ -1,48 +1,346 @@
-//! Compiler / codegen: IR → runtime bundle.
+//! Compiler / codegen v0: validated IR → baked runtime data + atlas layout.
 //!
 //! Contract (docs/01, docs/04, docs/09):
 //! - Validation runs before compile; invalid IR is a typed error, never output.
-//! - Compilation is deterministic: two compiles of the same project yield the
-//!   identical bundle hash.
+//! - Compilation is deterministic: same IR + same asset sizes ⇒ identical
+//!   data JSON and atlas layout on every machine.
 //! - The editor preview and HTML5 export consume the same compiled bundle.
-//!
-//! Stage 00 is a typed stub; stage 04/08 implement scene baking and behaviour
-//! compilation.
 
-use pixia_ir::{Project, ValidationError};
+use pixia_ir::{Component, Entity, Id, Project, Scene, TileCell, TileLayerKind, ValidationError};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+pub const COMPILED_SCHEMA_VERSION: u32 = 1;
+pub const DEFAULT_ATLAS_MAX_WIDTH: u32 = 1024;
+pub const DEFAULT_ASSET_SIZE: u32 = 64;
+pub const ATLAS_PADDING: u32 = 1;
+
+/// Natural pixel size of one project asset, supplied by the UI image loader.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetSize {
+    pub id: Id,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AtlasRect {
+    pub asset_id: Id,
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Deterministic single-atlas layout (basic shelf packer, stage 04).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AtlasLayout {
+    pub width: u32,
+    pub height: u32,
+    pub rects: Vec<AtlasRect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedAsset {
+    pub id: Id,
+    pub name: String,
+    pub path: String,
+    pub licence: String,
+    pub source: String,
+    pub atlas: Option<AtlasRect>,
+}
+
+/// Maps tile ids used in TileCell to project sprite assets (basic palette v0).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedTileAsset {
+    pub tile: u16,
+    pub asset_id: Id,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedLayer {
+    pub id: Id,
+    pub name: String,
+    pub kind: TileLayerKind,
+    pub tile_size: u32,
+    pub visible: bool,
+    pub cells: Vec<TileCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedEntity {
+    pub id: Id,
+    pub name: String,
+    pub components: Vec<Component>,
+}
+
+impl From<&Entity> for BakedEntity {
+    fn from(entity: &Entity) -> Self {
+        Self {
+            id: entity.id,
+            name: entity.name.clone(),
+            components: entity.components.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedScene {
+    pub id: Id,
+    pub name: String,
+    pub width: f32,
+    pub height: f32,
+    pub layers: Vec<BakedLayer>,
+    pub entities: Vec<BakedEntity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedData {
+    pub schema_version: u32,
+    pub project_name: String,
+    pub pixia_version: String,
+    pub tick_hz: u32,
+    pub scenes: Vec<BakedScene>,
+    pub assets: Vec<BakedAsset>,
+    pub tile_assets: Vec<BakedTileAsset>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct RuntimeBundle {
     pub schema_version: u32,
     pub project_name: String,
     pub scene_count: usize,
     pub tick_hz: u32,
+    pub data: BakedData,
+    pub data_json: String,
+    pub atlas: AtlasLayout,
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum CompileError {
     #[error("project validation failed: {0}")]
     InvalidProject(#[from] ValidationError),
+    #[error("failed to serialize compiled bundle: {0}")]
+    Serialize(String),
 }
 
-/// Validates and compiles a project into a runtime bundle.
+/// Basic palette v0: maps tile ids to the bundled CC0 tile images.
+fn tile_asset_filename(tile: u16) -> Option<&'static str> {
+    match tile {
+        1 => Some("tile-grass.png"),
+        2 => Some("tile-spikes.png"),
+        3 => Some("tile-gem.png"),
+        _ => None,
+    }
+}
+
+fn bake_scene(scene: &Scene) -> BakedScene {
+    BakedScene {
+        id: scene.id,
+        name: scene.name.clone(),
+        width: scene.size.width as f32,
+        height: scene.size.height as f32,
+        layers: scene
+            .layers
+            .iter()
+            .map(|layer| BakedLayer {
+                id: layer.id,
+                name: layer.name.clone(),
+                kind: layer.kind,
+                tile_size: layer.tile_size,
+                visible: layer.visible,
+                cells: layer.iter_cells().collect(),
+            })
+            .collect(),
+        entities: scene.entities.iter().map(BakedEntity::from).collect(),
+    }
+}
+
+/// Deterministic shelf packer. Assets sorted by descending height, then width,
+/// then id; rows wrap at max width; atlas dimensions are powers of two.
+pub fn pack_atlas(project: &Project, sizes: &[AssetSize]) -> AtlasLayout {
+    let mut items: Vec<(AssetSize, usize)> = project
+        .assets
+        .iter()
+        .enumerate()
+        .map(|(order, asset)| {
+            let found = sizes.iter().find(|size| size.id == asset.id);
+            let width = found.map_or(DEFAULT_ASSET_SIZE, |s| s.width.max(1));
+            let height = found.map_or(DEFAULT_ASSET_SIZE, |s| s.height.max(1));
+            (
+                AssetSize {
+                    id: asset.id,
+                    width,
+                    height,
+                },
+                order,
+            )
+        })
+        .collect();
+    items.sort_by(|a, b| {
+        b.0.height
+            .cmp(&a.0.height)
+            .then_with(|| b.0.width.cmp(&a.0.width))
+            .then_with(|| a.0.id.0.cmp(&b.0.id.0))
+            .then_with(|| a.1.cmp(&b.1))
+    });
+
+    let max_row_width = items
+        .iter()
+        .map(|(item, _)| item.width + ATLAS_PADDING)
+        .max()
+        .unwrap_or(0);
+    let atlas_max_width = DEFAULT_ATLAS_MAX_WIDTH.max(max_row_width);
+
+    let mut rects: Vec<AtlasRect> = Vec::with_capacity(items.len());
+    let mut cursor_x = ATLAS_PADDING;
+    let mut cursor_y = ATLAS_PADDING;
+    let mut row_height = 0_u32;
+    let mut used_width = 1_u32;
+    let mut used_height = 1_u32;
+
+    for (item, _) in items {
+        if cursor_x > ATLAS_PADDING && cursor_x + item.width + ATLAS_PADDING > atlas_max_width {
+            cursor_x = ATLAS_PADDING;
+            cursor_y += row_height + ATLAS_PADDING;
+            row_height = 0;
+        }
+        rects.push(AtlasRect {
+            asset_id: item.id,
+            x: cursor_x,
+            y: cursor_y,
+            width: item.width,
+            height: item.height,
+        });
+        used_width = used_width.max(cursor_x + item.width + ATLAS_PADDING);
+        used_height = used_height.max(cursor_y + item.height + ATLAS_PADDING);
+        cursor_x += item.width + ATLAS_PADDING;
+        row_height = row_height.max(item.height);
+    }
+    rects.sort_by_key(|rect| rect.asset_id.0);
+    AtlasLayout {
+        width: used_width.next_power_of_two().max(1),
+        height: used_height.next_power_of_two().max(1),
+        rects,
+    }
+}
+
+fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
+    let mut tile_assets = Vec::new();
+    if !project.scenes.is_empty() {
+        for tile in 1..=3_u16 {
+            let Some(filename) = tile_asset_filename(tile) else {
+                continue;
+            };
+            if let Some(asset) = project
+                .assets
+                .iter()
+                .find(|asset| asset.path.ends_with(filename))
+            {
+                tile_assets.push(BakedTileAsset {
+                    tile,
+                    asset_id: asset.id,
+                });
+            }
+        }
+    }
+    BakedData {
+        schema_version: COMPILED_SCHEMA_VERSION,
+        project_name: project.name.clone(),
+        pixia_version: project.pixia_version.clone(),
+        tick_hz: pixia_physics::TICK_HZ,
+        scenes: project.scenes.iter().map(bake_scene).collect(),
+        assets: project
+            .assets
+            .iter()
+            .map(|asset| BakedAsset {
+                id: asset.id,
+                name: asset.name.clone(),
+                path: asset.path.clone(),
+                licence: asset.licence.clone(),
+                source: asset.source.clone(),
+                atlas: atlas
+                    .rects
+                    .iter()
+                    .find(|rect| rect.asset_id == asset.id)
+                    .cloned(),
+            })
+            .collect(),
+        tile_assets,
+    }
+}
+
+/// Validates and compiles a project using default asset sizes.
 ///
-/// Requires: none.
-/// Ensures: on `Ok`, the returned bundle has `tick_hz == 60` and deterministic
-/// metadata; on `Err`, nothing was emitted.
+/// Requires: none. Ensures: on `Ok`, tick_hz == 60 and deterministic output;
+/// on `Err`, nothing was emitted.
 pub fn compile(project: &Project) -> Result<RuntimeBundle, CompileError> {
+    compile_with_sizes(project, &[])
+}
+
+/// Validates and compiles with real asset pixel sizes (atlas packing).
+pub fn compile_with_sizes(
+    project: &Project,
+    sizes: &[AssetSize],
+) -> Result<RuntimeBundle, CompileError> {
     project.validate()?;
+    let atlas = pack_atlas(project, sizes);
+    let data = bake_data(project, &atlas);
+    let data_json =
+        serde_json::to_string(&data).map_err(|e| CompileError::Serialize(e.to_string()))?;
     Ok(RuntimeBundle {
-        schema_version: project.schema_version,
+        schema_version: COMPILED_SCHEMA_VERSION,
         project_name: project.name.clone(),
         scene_count: project.scenes.len(),
         tick_hz: pixia_physics::TICK_HZ,
+        data,
+        data_json,
+        atlas,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pixia_ir::{Asset, AssetKind, Scene, TileLayer};
+
+    fn sample_project() -> Project {
+        let mut project = Project::new("Demo");
+        let hero_id = project.allocate_id();
+        project.assets.push(Asset {
+            id: hero_id,
+            name: "Hero".into(),
+            kind: AssetKind::Sprite,
+            path: "assets/hero.png".into(),
+            source: "test".into(),
+            licence: "CC0-1.0".into(),
+        });
+        let grass_id = project.allocate_id();
+        project.assets.push(Asset {
+            id: grass_id,
+            name: "Grass".into(),
+            kind: AssetKind::Sprite,
+            path: "assets-cc0/kenney-match3/sprites/tiles/tile-grass.png".into(),
+            source: "test".into(),
+            licence: "CC0-1.0".into(),
+        });
+        let scene_id = project.allocate_id();
+        let layer_id = project.allocate_id();
+        let mut scene = Scene::new(scene_id, "Level");
+        let mut layer = TileLayer::new(layer_id, "Ground", TileLayerKind::Ground);
+        layer.set_tile(1, 1, 1);
+        scene.layers.push(layer);
+        project.scenes.push(scene);
+        project
+    }
 
     #[test]
     fn compiles_valid_project_deterministically() {
@@ -51,6 +349,7 @@ mod tests {
         let b = compile(&project).unwrap();
         assert_eq!(a, b);
         assert_eq!(a.tick_hz, 60);
+        assert_eq!(a.atlas.rects.len(), 0);
     }
 
     #[test]
@@ -63,5 +362,49 @@ mod tests {
             compile(&project),
             Err(CompileError::InvalidProject(_))
         ));
+    }
+
+    #[test]
+    fn bakes_tiles_entities_and_atlas_non_overlapping() {
+        let project = sample_project();
+        let sizes = vec![
+            AssetSize {
+                id: project.assets[0].id,
+                width: 128,
+                height: 128,
+            },
+            AssetSize {
+                id: project.assets[1].id,
+                width: 32,
+                height: 32,
+            },
+        ];
+        let bundle = compile_with_sizes(&project, &sizes).unwrap();
+        let parsed: BakedData = serde_json::from_str(&bundle.data_json).unwrap();
+        assert_eq!(parsed.scenes[0].layers[0].cells.len(), 1);
+        assert_eq!(parsed.scenes[0].layers[0].cells[0].tile, 1);
+        assert_eq!(parsed.tile_assets.len(), 1);
+        assert_eq!(parsed.tile_assets[0].tile, 1);
+        assert_eq!(parsed.tile_assets[0].asset_id, project.assets[1].id);
+        assert_eq!(bundle.atlas.rects.len(), 2);
+        assert!(bundle.atlas.width.is_power_of_two());
+        assert!(bundle.atlas.height.is_power_of_two());
+        let rects = &bundle.atlas.rects;
+        for (i, a) in rects.iter().enumerate() {
+            assert!(a.x + a.width <= bundle.atlas.width);
+            assert!(a.y + a.height <= bundle.atlas.height);
+            for b in rects.iter().skip(i + 1) {
+                let overlap = a.x < b.x + b.width
+                    && b.x < a.x + a.width
+                    && a.y < b.y + b.height
+                    && b.y < a.y + a.height;
+                assert!(!overlap, "atlas rects overlap");
+            }
+        }
+        // Goldens: packer determinism across input order.
+        let reversed: Vec<AssetSize> = sizes.iter().rev().cloned().collect();
+        let bundle_rev = compile_with_sizes(&project, &reversed).unwrap();
+        assert_eq!(bundle.atlas, bundle_rev.atlas);
+        assert_eq!(bundle.data_json, bundle_rev.data_json);
     }
 }

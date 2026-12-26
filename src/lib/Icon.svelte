@@ -2,6 +2,7 @@
   interface Props {
     name:
       | 'play'
+      | 'stop'
       | 'plus'
       | 'minus'
       | 'continue'
@@ -49,6 +50,8 @@
 >
   {#if name === 'play'}
     <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" stroke="none" />
+  {:else if name === 'stop'}
+    <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
   {:else if name === 'plus'}
     <path d="M12 5v14M5 12h14" />
   {:else if name === 'minus'}

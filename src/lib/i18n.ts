@@ -19,6 +19,7 @@ export interface EditorCopy {
   undo: string;
   redo: string;
   play: string;
+  stop: string;
   export: string;
   close: string;
   rail: Record<RailSection, string>;
@@ -31,6 +32,7 @@ export interface EditorCopy {
   resetView: string;
   grid: string;
   statusDraft: string;
+  statusPlaying: string;
   rendererLabel: string;
   webglLabel: string;
   canvas2dLabel: string;
@@ -42,6 +44,14 @@ export interface EditorCopy {
   saveStub: string;
   playStub: string;
   exportStub: string;
+  runtimeLoading: string;
+  runtimeError: string;
+  runtimeHint: string;
+  runtimeOverlayTitle: string;
+  fpsLabel: string;
+  tickMsLabel: string;
+  drawCallsLabel: string;
+  tickLabel: string;
   templateName: string;
   emptyName: string;
   tools: Record<ToolId, string>;
@@ -138,6 +148,7 @@ export const COPY: Record<Lang, Copy> = {
       undo: 'واگرد',
       redo: 'دوباره',
       play: 'اجرا کن',
+      stop: 'توقف',
       export: 'خروجی بگیر',
       close: 'بستن',
       rail: {
@@ -162,6 +173,7 @@ export const COPY: Record<Lang, Copy> = {
       resetView: 'برگشت به وسط',
       grid: 'شبکه',
       statusDraft: 'پیش‌نویس',
+      statusPlaying: 'در حال اجرا',
       rendererLabel: 'رندر',
       webglLabel: 'WebGL2',
       canvas2dLabel: 'Canvas2D',
@@ -173,6 +185,14 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'ذخیرهٔ پروژه توی مرحله‌های بعد فعال می‌شه.',
       playStub: 'موتور بازی توی مرحلهٔ بعد راه می‌افته.',
       exportStub: 'خروجی گرفتن توی مرحلهٔ بعد فعال می‌شه.',
+      runtimeLoading: 'داریم بازی رو آماده می‌کنیم…',
+      runtimeError: 'بازی بالا نیومد؛ دوباره «اجرا کن» رو بزن.',
+      runtimeHint: 'با کلیدهای جهت‌نما یا WASD حرکت کن؛ Space بپر، Shift بدو، Esc برگرد.',
+      runtimeOverlayTitle: 'عملکرد',
+      fpsLabel: 'فریم بر ثانیه',
+      tickMsLabel: 'میلی‌ثانیهٔ شبیه‌سازی',
+      drawCallsLabel: 'فراخوان رسم',
+      tickLabel: 'تیک',
       templateName: 'پلتفرمر کوچولو',
       emptyName: 'بازی خالی',
       tools: {
@@ -264,6 +284,7 @@ export const COPY: Record<Lang, Copy> = {
       undo: 'Undo',
       redo: 'Redo',
       play: 'Play',
+      stop: 'Stop',
       export: 'Export',
       close: 'Close',
       rail: {
@@ -288,6 +309,7 @@ export const COPY: Record<Lang, Copy> = {
       resetView: 'Reset view',
       grid: 'Grid',
       statusDraft: 'Draft',
+      statusPlaying: 'Playing',
       rendererLabel: 'Renderer',
       webglLabel: 'WebGL2',
       canvas2dLabel: 'Canvas2D',
@@ -299,6 +321,14 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'Project saving turns on in a later stage.',
       playStub: 'The game runtime lands in the next stage.',
       exportStub: 'Export turns on in the next stage.',
+      runtimeLoading: 'Getting your game ready…',
+      runtimeError: 'The game could not start — hit Play again.',
+      runtimeHint: 'Arrow keys or WASD to move, Space to jump, Shift to run, Esc to stop.',
+      runtimeOverlayTitle: 'Performance',
+      fpsLabel: 'FPS',
+      tickMsLabel: 'Sim ms',
+      drawCallsLabel: 'Draw calls',
+      tickLabel: 'Tick',
       templateName: 'Tiny Platformer',
       emptyName: 'Empty game',
       tools: {

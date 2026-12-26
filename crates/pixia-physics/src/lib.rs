@@ -10,6 +10,14 @@
 
 use pixia_ir::Id;
 
+mod rng;
+mod sim;
+pub use rng::Pcg32;
+pub use sim::{
+    SimEntity, Simulation, ACTION_DOWN, ACTION_JUMP, ACTION_LEFT, ACTION_RIGHT, ACTION_RUN,
+    ACTION_UP, ALL_ACTIONS, DEFAULT_SEED, STATE_FLOATS_PER_ENTITY,
+};
+
 pub const TICK_HZ: u32 = 60;
 pub const FIXED_DT: f32 = 1.0 / TICK_HZ as f32;
 

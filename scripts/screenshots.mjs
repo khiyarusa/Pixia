@@ -403,12 +403,6 @@ try {
       /ذخیره|saving/i.test(toastSave ?? ''),
       `${viewport.tag} Ctrl+S wired (save stub toast)`,
     );
-    await page.keyboard.press('F5');
-    const toastPlay = await page.locator('.toast.show').textContent();
-    check(
-      /موتور بازی|runtime/i.test(toastPlay ?? ''),
-      `${viewport.tag} F5 wired (play stub toast)`,
-    );
     await page.waitForFunction(() => !document.querySelector('.toast.show'));
 
     // ---- Stage 03: drag sprite, paint tiles, undo x3, redo x2, screenshots ----
@@ -610,6 +604,148 @@ try {
       );
     }
 
+    // ---- Stage 04: Play runs the compiled IR on the real WASM runtime ----
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
+    const undoBeforePlay = await undoDepth(page);
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'true',
+    );
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    check(
+      (await page.locator('[data-testid="runtime-shell"]').getAttribute('data-runtime-error')) ===
+        'false',
+      `${viewport.tag} runtime boots without errors`,
+    );
+    check(
+      (await page.locator('[data-testid="runtime-shell"]').getAttribute('data-runtime-renderer')) ===
+        'webgl2',
+      `${viewport.tag} runtime uses WebGL2 batched renderer`,
+    );
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-count')) >= 5,
+    );
+    await waitForPaint(page);
+    const runtimeShot = await page.screenshot();
+    check(
+      nonBackgroundPixels(runtimeShot) > 5000,
+      `${viewport.tag} runtime renders scene pixels (not a blank canvas)`,
+    );
+    captureAndCompare(`runtime-en-${viewport.tag}.png`, runtimeShot);
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+    captureAndCompare(`runtime-fa-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+
+    if (viewport.tag === '1280x800') {
+      // F9 performance overlay: FPS, tick ms, draw calls within budgets.
+      await page.keyboard.press('F9');
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-overlay') === 'true',
+      );
+      check(
+        await page.locator('[data-testid="runtime-overlay"]').evaluate((el) => el.classList.contains('show')),
+        'F9 opens the runtime performance overlay',
+      );
+      await page.waitForFunction(
+        () => {
+          const shell = document.querySelector('[data-testid="runtime-shell"]');
+          return (
+            Number(shell?.getAttribute('data-fps')) > 0 &&
+            Number(shell?.getAttribute('data-frame-ms')) > 0
+          );
+        },
+        undefined,
+        { timeout: 6000 },
+      );
+      const perf = await page.evaluate(() => {
+        const shell = document.querySelector('[data-testid="runtime-shell"]');
+        return {
+          fps: Number(shell?.getAttribute('data-fps')),
+          frameMs: Number(shell?.getAttribute('data-frame-ms')),
+          tickMs: Number(shell?.getAttribute('data-tick-ms')),
+          drawCalls: Number(shell?.getAttribute('data-draw-calls')),
+          tickCount: Number(shell?.getAttribute('data-tick-count')),
+          hash: Number(shell?.getAttribute('data-tick-hash')),
+        };
+      });
+      // 60 fps probe: frame work must fit the 16.67ms budget (headless CI
+      // rAF cadence can be host-throttled, so overlay FPS is reported too).
+      check(perf.fps > 0, `runtime 60fps probe measures live FPS (${perf.fps.toFixed(1)})`);
+      check(
+        perf.frameMs <= 16.67,
+        `runtime frame work fits 60fps budget (${perf.frameMs.toFixed(3)}ms <= 16.67ms)`,
+      );
+      check(
+        perf.drawCalls > 0 && perf.drawCalls <= 40,
+        `runtime draw calls within 40 budget (${perf.drawCalls})`,
+      );
+      check(perf.tickMs <= 2, `runtime simulation tick <= 2ms (${perf.tickMs.toFixed(3)}ms)`);
+      check(perf.tickCount > 0 && perf.hash !== 0, 'runtime ticks advance with a deterministic hash');
+
+      // Real input stream moves the simulated player through the WASM core.
+      const beforeX = Number(
+        await page.locator('[data-testid="runtime-shell"]').getAttribute('data-player-x'),
+      );
+      await page.keyboard.down('ArrowRight');
+      await page.waitForFunction(
+        (start) =>
+          Number(
+            document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-player-x'),
+          ) >
+          start + 20,
+        beforeX,
+        { timeout: 4000 },
+      );
+      await page.keyboard.up('ArrowRight');
+      check(true, 'ArrowRight input moves the WASM-simulated player');
+      const afterX = Number(
+        await page.locator('[data-testid="runtime-shell"]').getAttribute('data-player-x'),
+      );
+      check(afterX > beforeX + 20, `player moved right (${beforeX.toFixed(1)} -> ${afterX.toFixed(1)})`);
+
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(
+        () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+      );
+      check(
+        (await page.locator('[data-testid="runtime-shell"]').count()) === 0 &&
+          (await page.locator('.canvas-shell').count()) === 1,
+        'Esc stops Play and returns to the editor canvas',
+      );
+      check(
+        (await undoDepth(page)) === undoBeforePlay,
+        'Play does not mutate IR history (undo depth unchanged)',
+      );
+      await page.keyboard.press('F5');
+      await page.waitForFunction(
+        () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'true',
+      );
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+          'true',
+      );
+      check(true, 'F5 starts the real runtime preview');
+      await page.keyboard.press('F5');
+      await page.waitForFunction(
+        () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+      );
+      check(true, 'F5 stops the runtime preview');
+    } else {
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(
+        () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+      );
+    }
+
     await context.close();
   }
 
@@ -652,6 +788,38 @@ try {
   const fallbackShot = await fallbackPage.screenshot();
   const painted = nonBackgroundPixels(fallbackShot);
   check(painted > 5000, `Canvas2D fallback actually paints grid (${painted} lit px)`);
+
+  // Runtime shell Canvas2D fallback: place a sprite, Play, check it draws.
+  await fallbackPage.locator('[data-section="assets"]').click();
+  await fallbackPage.waitForFunction(() =>
+    document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+  );
+  await fallbackPage.locator('[data-asset="Sparkle"]').click();
+  await waitForAttr(fallbackPage, 'data-entity-count', 1);
+  await fallbackPage.keyboard.press('Escape');
+  await fallbackPage.locator('[data-testid="play-btn"]').click();
+  await fallbackPage.waitForFunction(
+    () =>
+      document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+      'true',
+  );
+  await fallbackPage.waitForTimeout(400);
+  const runtimeFallback = await fallbackPage.evaluate(() => {
+    const shell = document.querySelector('[data-testid="runtime-shell"]');
+    return {
+      renderer: shell?.getAttribute('data-runtime-renderer'),
+      drawCalls: Number(shell?.getAttribute('data-draw-calls')),
+      error: shell?.getAttribute('data-runtime-error'),
+    };
+  });
+  check(
+    runtimeFallback.renderer === 'canvas2d' && runtimeFallback.error === 'false',
+    'runtime Canvas2D fallback boots when forced',
+  );
+  check(
+    runtimeFallback.drawCalls > 0,
+    `runtime Canvas2D fallback draws sprites (${runtimeFallback.drawCalls} calls)`,
+  );
   await fallbackContext.close();
 } finally {
   await browser.close();
