@@ -1,0 +1,23 @@
+[package]
+name = "pixia-store"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+pixia-ir.workspace = true
+pixia-assets = { path = "../pixia-assets" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+base64 = "0.23.1"
+crc32fast = "1.5.6"
+sha2 = "0.11.3"
+
+[dev-dependencies]
+proptest = "1.12.0"
+pixia-commands = { path = "../pixia-commands" }
+png = "0.18.1"

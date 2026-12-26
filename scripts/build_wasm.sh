@@ -4,6 +4,7 @@
 # - pixia_runtime.wasm: compiler + deterministic simulation (runtime shell)
 # - pixia_export.wasm: HTML5 packager (atlas, strip, credits, deterministic zip)
 # - pixia_agent.wasm: agent planner/tool layer (typed Command Bus steps)
+# - pixia_store.wasm: project migration/serialize/zip/thumbnail store
 # Usage: scripts/build_wasm.sh [--check]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -45,3 +46,4 @@ build_one pixia-commands pixia_commands src/lib/wasm/pixia_core.wasm
 build_one pixia-runtime-wasm pixia_runtime_wasm src/lib/wasm/pixia_runtime.wasm
 build_one pixia-export pixia_export src/lib/wasm/pixia_export.wasm
 build_one pixia-agent pixia_agent src/lib/wasm/pixia_agent.wasm
+build_one pixia-store pixia_store src/lib/wasm/pixia_store.wasm

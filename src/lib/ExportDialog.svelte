@@ -10,14 +10,20 @@
     openExportedGame,
     type ExportResult,
   } from './export';
+  import {
+    downloadProjectZip,
+    exportProjectZip,
+    importProjectZipFile,
+  } from './storage';
 
   interface Props {
     lang: Lang;
     project: ProjectDto;
     onClose: () => void;
+    onImportProject?: (project: ProjectDto) => Promise<void>;
   }
 
-  let { lang, project, onClose }: Props = $props();
+  let { lang, project, onClose, onImportProject }: Props = $props();
   const copy = $derived(COPY[lang].editor);
   const ui = $derived(copy.exportUi);
 
@@ -35,6 +41,44 @@
   let error = $state('');
   let result = $state<ExportResult | null>(null);
   let runBlocked = $state(false);
+  let zipBusy = $state(false);
+  let zipNote = $state('');
+  let zipError = $state('');
+  let zipInput = $state<HTMLInputElement | null>(null);
+
+  async function exportProjectZipNow(): Promise<void> {
+    if (zipBusy) return;
+    zipBusy = true;
+    zipNote = '';
+    zipError = '';
+    try {
+      const built = await exportProjectZip(project);
+      downloadProjectZip(built.zipBase64, project.name);
+      zipNote = `${built.files.length} · ${formatBytes(built.totalBytes)}`;
+    } catch (err) {
+      zipError = `${ui.projectZipError}${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      zipBusy = false;
+    }
+  }
+
+  async function importProjectZipChosen(file: File | undefined): Promise<void> {
+    if (!file || zipBusy) return;
+    zipBusy = true;
+    zipNote = '';
+    zipError = '';
+    try {
+      const imported = await importProjectZipFile(file);
+      await onImportProject?.(imported.project);
+      zipNote = ui.projectZipImported;
+      step = -1;
+      result = null;
+    } catch (err) {
+      zipError = `${ui.projectZipError}${err instanceof Error ? err.message : String(err)}`;
+    } finally {
+      zipBusy = false;
+    }
+  }
 
   const CATEGORY_ORDER = ['shell', 'wasm', 'atlas', 'audio', 'data', 'fonts', 'docs'];
   const report = $derived(result?.report ?? null);
@@ -250,6 +294,50 @@
         {/if}
       </div>
     {/if}
+
+    <section class="project-zip" data-testid="project-zip">
+      <span class="report-label">{ui.projectZipTitle}</span>
+      <div class="dialog-actions">
+        <button
+          type="button"
+          class="btn-secondary"
+          data-testid="project-zip-export"
+          disabled={zipBusy}
+          onclick={() => void exportProjectZipNow()}
+        >
+          <Icon name="export" size={16} />
+          <span>{ui.projectZipExport}</span>
+        </button>
+        <button
+          type="button"
+          class="btn-secondary"
+          data-testid="project-zip-import-btn"
+          disabled={zipBusy}
+          onclick={() => zipInput?.click()}
+        >
+          <Icon name="assets" size={16} />
+          <span>{ui.projectZipImport}</span>
+        </button>
+        <input
+          bind:this={zipInput}
+          type="file"
+          accept=".zip,application/zip"
+          class="visually-hidden"
+          data-testid="project-zip-input"
+          onchange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            void importProjectZipChosen(file);
+            event.currentTarget.value = '';
+          }}
+        />
+      </div>
+      {#if zipNote}
+        <p class="status-line" data-testid="project-zip-note">{zipNote}</p>
+      {/if}
+      {#if zipError}
+        <p class="error-line" role="alert" data-testid="project-zip-error">{zipError}</p>
+      {/if}
+    </section>
 
     <footer class="dialog-actions">
       {#if result}
@@ -580,6 +668,24 @@
     color: var(--ok, #7df2c7);
     font-size: 13px;
     font-weight: 700;
+  }
+  .project-zip {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: rgb(255 255 255 / 0.025);
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
   .dialog-actions {
     display: flex;

@@ -19,6 +19,12 @@ interface WasmExports {
 }
 
 let wasmPromise: Promise<WasmExports> | null = null;
+let lastCoreCallMs = 0;
+
+/** Pure Rust Command Bus call latency of the last core call (ms). */
+export function getLastCoreCallMs(): number {
+  return lastCoreCallMs;
+}
 
 function hasTauriHost(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -48,7 +54,10 @@ async function wasmCall(request: CoreRequestDto): Promise<CoreResponseDto> {
   const input = encoder.encode(JSON.stringify(request));
   const inPtr = core.pixia_alloc(input.length);
   new Uint8Array(core.memory.buffer, inPtr, input.length).set(input);
+  const started = typeof performance !== 'undefined' ? performance.now() : 0;
   const outPtr = core.pixia_core_call(inPtr, input.length);
+  lastCoreCallMs =
+    Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - started);
   const view = new DataView(core.memory.buffer);
   const length = view.getUint32(outPtr, true);
   const payload = new Uint8Array(core.memory.buffer, outPtr + 4, length);
@@ -63,7 +72,10 @@ async function wasmCall(request: CoreRequestDto): Promise<CoreResponseDto> {
 
 export async function coreCall(request: CoreRequestDto): Promise<CoreResponseDto> {
   if (hasTauriHost()) {
+    const started = typeof performance !== 'undefined' ? performance.now() : 0;
     const response = await invoke<CoreResponseDto>('core_call', { request });
+    lastCoreCallMs =
+      Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - started);
     if (!isCoreResponseDto(response)) {
       throw new Error('Tauri core returned an invalid typed response');
     }
@@ -140,4 +152,8 @@ export async function corePlaceEntity(
       scale,
     }),
   );
+}
+
+export async function coreUseProject(project: import('./bridge').ProjectDto): Promise<SessionSnapshotDto> {
+  return requireSnapshot(await coreCall({ method: 'useProject', project }));
 }

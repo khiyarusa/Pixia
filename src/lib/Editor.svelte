@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
   import RuntimePreview from './RuntimePreview.svelte';
@@ -20,7 +20,10 @@
     corePlaceEntity,
     coreRedo,
     coreUndo,
+    coreUseProject,
+    getLastCoreCallMs,
   } from './core';
+  import { saveRecentProject, writeAutosave } from './storage';
   import { assetUrl, loadAssetImages } from './assets';
   import { DEFAULT_SPRITE_SCALE, TILE_GRID, TILE_PALETTE } from './sceneConst';
   import { formatZoom } from './viewport';
@@ -43,9 +46,18 @@
     choice: ChoiceId;
     onToggleLang: () => void;
     onHome: () => void;
+    initialProject?: ProjectDto | null;
+    initialProjectId?: string | null;
   }
 
-  let { lang, choice, onToggleLang, onHome }: Props = $props();
+  let {
+    lang,
+    choice,
+    onToggleLang,
+    onHome,
+    initialProject = null,
+    initialProjectId = null,
+  }: Props = $props();
   const t = $derived(COPY[lang].editor);
 
   interface EditorCanvasApi {
@@ -148,6 +160,54 @@
     visible: boolean;
     nonce: number;
   } | null>(null);
+
+  let currentProjectId = untrack(
+    () =>
+      initialProjectId ??
+      `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+  );
+  let autosaveCount = $state(0);
+  let autosavePending = $state(false);
+  let autosaveAt = $state(0);
+  let autosaveVersion = 0;
+  let autosaveSavedVersion = 0;
+  let autosaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let autosaveInterval: ReturnType<typeof setInterval> | undefined;
+  let autosaveRunning = false;
+
+  function scheduleAutosave(): void {
+    autosaveVersion += 1;
+    autosavePending = true;
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(() => {
+      void runAutosave();
+    }, 600);
+  }
+
+  async function runAutosave(): Promise<void> {
+    if (!project || autosaveRunning) return;
+    const versionAtStart = autosaveVersion;
+    const snapshotProject = project;
+    autosaveRunning = true;
+    try {
+      const at = await writeAutosave(snapshotProject, currentProjectId);
+      autosaveAt = at;
+      autosaveCount += 1;
+      autosaveSavedVersion = versionAtStart;
+      if (autosaveVersion === versionAtStart) {
+        autosavePending = false;
+      } else if (autosaveTimer) {
+        clearTimeout(autosaveTimer);
+        autosaveTimer = setTimeout(() => {
+          void runAutosave();
+        }, 600);
+      }
+    } catch {
+      autosavePending = false;
+    } finally {
+      autosaveRunning = false;
+    }
+  }
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -320,14 +380,14 @@
   ): Promise<void> {
     if (commands.length === 0) return;
     try {
-      const started = typeof performance !== 'undefined' ? performance.now() : 0;
       const snap = await coreApply(commands, {
         actor: 'user',
         labelFa,
         labelEn,
       });
-      lastCommandMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - started);
+      lastCommandMs = getLastCoreCallMs();
       syncSnapshot(snap);
+      scheduleAutosave();
     } catch {
       handleFailure();
     }
@@ -338,17 +398,14 @@
     labelFa: string,
     labelEn: string,
   ): Promise<ProjectDto> {
-    const started = typeof performance !== 'undefined' ? performance.now() : 0;
     const snap = await coreApply(commands, {
       actor: 'ai',
       labelFa,
       labelEn,
     });
-    lastCommandMs = Math.max(
-      0,
-      (typeof performance !== 'undefined' ? performance.now() : 0) - started,
-    );
+    lastCommandMs = getLastCoreCallMs();
     syncSnapshot(snap);
+    scheduleAutosave();
     return snap.project;
   }
 
@@ -359,6 +416,7 @@
     }
     try {
       syncSnapshot(await coreUndo());
+      scheduleAutosave();
       showToast(t.undoDone);
     } catch {
       handleFailure();
@@ -372,6 +430,7 @@
     }
     try {
       syncSnapshot(await coreRedo());
+      scheduleAutosave();
       showToast(t.redoDone);
     } catch {
       handleFailure();
@@ -397,8 +456,33 @@
     exportOpen = true;
   }
 
-  function triggerSave(): void {
-    showToast(t.saveStub);
+  let saving = false;
+  async function triggerSave(): Promise<void> {
+    if (!project || saving) return;
+    saving = true;
+    try {
+      const shot = canvasApi?.captureScreenshot() ?? '';
+      await saveRecentProject(currentProjectId, project.name, project, undefined, shot);
+      autosavePending = false;
+      autosaveSavedVersion = autosaveVersion;
+      autosaveAt = Date.now();
+      showToast(t.savedToast);
+    } catch {
+      showToast(t.saveFailed);
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function importProject(imported: ProjectDto): Promise<void> {
+    const snap = await coreUseProject(imported);
+    selection = [];
+    syncSnapshot(snap);
+    scheduleAutosave();
+  }
+
+  function triggerSaveKey(): void {
+    void triggerSave();
   }
 
   function deleteSelected(): void {
@@ -632,6 +716,7 @@
     try {
       const snap = await corePlaceEntity(sceneId, asset.name, asset.id, x, y, scale);
       syncSnapshot(snap);
+      scheduleAutosave();
       const created = snap.project.scenes
         .find((scene) => scene.id === sceneId)
         ?.entities.find((entity) => !previousIds.has(entity.id));
@@ -764,7 +849,7 @@
     }
     if (mod && key === 's') {
       event.preventDefault();
-      triggerSave();
+      triggerSaveKey();
       return;
     }
     if (event.key === 'F5') {
@@ -818,16 +903,24 @@
   }
 
   onMount(() => {
-    const chosenName =
-      choice === 'template' ? COPY[lang].editor.templateName : COPY[lang].editor.emptyName;
-    const create = choice === 'template' ? coreNewTemplate : coreNewProject;
-    void create(chosenName)
+    const boot = initialProject
+      ? coreUseProject(initialProject)
+      : (() => {
+          const chosenName =
+            choice === 'template' ? COPY[lang].editor.templateName : COPY[lang].editor.emptyName;
+          const create = choice === 'template' ? coreNewTemplate : coreNewProject;
+          return create(chosenName);
+        })();
+    void boot
       .then((snap) => {
         syncSnapshot(snap);
       })
       .catch(() => {
         showToast(t.commandFailed);
       });
+    autosaveInterval = setInterval(() => {
+      if (autosavePending) void runAutosave();
+    }, 20000);
     window.addEventListener('keydown', handleKeydown);
     window.addEventListener('pointermove', updateAssetDrag);
     window.addEventListener('pointerup', finishAssetDrag);
@@ -839,6 +932,8 @@
       window.removeEventListener('pointercancel', finishAssetDrag);
       if (toastTimer) clearTimeout(toastTimer);
       if (pulseTimer) clearTimeout(pulseTimer);
+      if (autosaveTimer) clearTimeout(autosaveTimer);
+      if (autosaveInterval) clearInterval(autosaveInterval);
     };
   });
 </script>
@@ -854,6 +949,9 @@
   data-entity-count={activeScene?.entities.length ?? 0}
   data-selected-count={selection.length}
   data-last-command-ms={lastCommandMs.toFixed(3)}
+  data-autosave-count={autosaveCount}
+  data-autosave-pending={autosavePending ? 'true' : 'false'}
+  data-autosave-at={autosaveAt}
   data-tool={tool}
   aria-busy={!projectReady}
 >
@@ -1435,7 +1533,12 @@
   </footer>
 
   {#if exportOpen && project}
-    <ExportDialog {lang} {project} onClose={() => (exportOpen = false)} />
+    <ExportDialog
+      {lang}
+      {project}
+      onClose={() => (exportOpen = false)}
+      onImportProject={importProject}
+    />
   {/if}
 
   <div class="toast {toast !== '' ? 'show' : ''}" role="status" aria-live="polite">

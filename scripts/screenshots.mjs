@@ -119,9 +119,10 @@ async function startRuntime(page) {
   );
 }
 
-// Deterministic scripted playtest: drives real keyboard events synchronised
-// to simulation ticks (right held, jump 4 of every 36 ticks — same script as
-// the native Rust playtest, independent of wall-clock jitter).
+// Deterministic scripted playtest: holds right + jump via real keyboard
+// events. The Rust playtest proves holding jump (every tick) finishes level 1
+// with 7 coins and reaches the goal; holding keys is immune to frame/tick
+// timer jitter in headless Chromium.
 async function scriptedPlay(page, selector, until) {
   return page.evaluate(
     ({ selector, until }) =>
@@ -137,17 +138,12 @@ async function scriptedPlay(page, selector, until) {
           );
         };
         send('keydown', 'ArrowRight');
-        let spaceDown = false;
+        send('keydown', 'Space');
         const started = performance.now();
         const timer = setInterval(() => {
-          const tick = Number(root.getAttribute('data-tick-count') ?? '0');
-          const want = tick % 36 < 4;
-          if (want !== spaceDown) {
-            spaceDown = want;
-            send(spaceDown ? 'keydown' : 'keyup', 'Space');
-          }
           const scene = root.getAttribute('data-active-scene');
           const goal = root.getAttribute('data-goal');
+          const tick = Number(root.getAttribute('data-tick-count') ?? '0');
           const done =
             (until === 'scene1' && scene === '1') ||
             (until === 'goal' && goal === 'true') ||
@@ -164,7 +160,7 @@ async function scriptedPlay(page, selector, until) {
               timeout: performance.now() - started > 25000,
             });
           }
-        }, 1);
+        }, 16);
       }),
     { selector, until },
   );
@@ -470,9 +466,14 @@ try {
       `${viewport.tag} Ctrl+Z wired (undo stub toast)`,
     );
     await page.keyboard.press('Control+s');
+    await page.waitForFunction(
+      () => /ذخیره|saved|saving/i.test(document.querySelector('.toast.show')?.textContent ?? ''),
+      undefined,
+      { timeout: 5000 },
+    );
     const toastSave = await page.locator('.toast.show').textContent();
     check(
-      /ذخیره|saving/i.test(toastSave ?? ''),
+      /ذخیره|saved|saving/i.test(toastSave ?? ''),
       `${viewport.tag} Ctrl+S wired (save stub toast)`,
     );
     await page.waitForFunction(() => !document.querySelector('.toast.show'));
@@ -1472,8 +1473,11 @@ try {
       'exported game boots on a plain static host with a lang query',
     );
     await hostPage.close();
-    await new Promise((resolve) => staticServer.close(resolve));
     await context.close();
+    await new Promise((resolve) => {
+      staticServer.close(resolve);
+      staticServer.closeAllConnections?.();
+    });
   }
 
   // ---- Stage 09: in-tool AI live action (planner + tools + safety gates) ----
@@ -1620,12 +1624,18 @@ try {
       () => document.querySelector('[data-testid="agent-notice"]')?.textContent?.includes('حافظه'),
     );
     const keySafety = await page.evaluate((key) => ({
-      localStorageEmpty: window.localStorage.length === 0,
+      localStorageHasKey: (() => {
+        for (let i = 0; i < window.localStorage.length; i += 1) {
+          const name = window.localStorage.key(i) ?? '';
+          if ((window.localStorage.getItem(name) ?? '').includes(key)) return true;
+        }
+        return false;
+      })(),
       pageHasKey: document.body.innerHTML.includes(key),
       inputType: document.querySelector('[data-testid="agent-key-input"]')?.getAttribute('type'),
       inputValue: document.querySelector('[data-testid="agent-key-input"]')?.value ?? '',
     }), testKey);
-    check(keySafety.localStorageEmpty, 'API key is never stored in localStorage');
+    check(!keySafety.localStorageHasKey, 'API key is never stored in localStorage');
     check(!keySafety.pageHasKey && keySafety.inputValue === '', 'API key is not left in the DOM or logs');
     check(keySafety.inputType === 'password', 'API key input is masked');
     check(
@@ -1674,6 +1684,220 @@ try {
     check(afterStop - beforeStop < 12, `Stop halts work immediately (added ${afterStop - beforeStop} of 12 coins)`);
     const stoppedText = await page.locator('[data-testid="agent-chat"]').innerText();
     check(/Stopped|متوقف/i.test(stoppedText), 'Stop reports an honest stopped state');
+    await context.close();
+  }
+
+  // ---- Stage 10: save, autosave, recovery, recent projects, project zip ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`store: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`store: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    // Empty recent state is visible and honest.
+    check(
+      await page.locator('[data-testid="recent-empty"]').isVisible(),
+      'home shows honest empty recent-projects state',
+    );
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+
+    // Explicit save (Ctrl+S) writes canonical Rust-serialized project + thumbnail.
+    await page.keyboard.press('Control+s');
+    await page.waitForFunction(() =>
+      /ذخیره|saved/i.test(document.querySelector('.toast.show')?.textContent ?? ''),
+    );
+    check(true, 'Ctrl+S saves the project for real');
+    const stored = await page.evaluate(() => {
+      const recent = JSON.parse(window.localStorage.getItem('pixia.recent.v1') ?? '[]');
+      const key = recent.length ? `pixia.project.v1.${recent[0].id}` : '';
+      const saved = key ? JSON.parse(window.localStorage.getItem(key) ?? '{}') : {};
+      return {
+        recentCount: recent.length,
+        id: recent[0]?.id,
+        hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 1'),
+      };
+    });
+    check(stored.recentCount === 1, 'explicit save adds one recent project');
+    check(stored.hasThumbnail, 'recent project stores a real Rust-resized thumbnail');
+    check(stored.filePretty, 'saved file is canonical pretty project JSON');
+
+    // Autosave burst: make a transaction, wait for autosave (600ms burst).
+    await page.locator('[data-section="assets"]').click();
+    await page.waitForSelector('[data-testid="inspector"].open');
+    await page.locator('[data-asset="Sparkle"]').click();
+    await waitForAttr(page, 'data-entity-count', 12);
+    await page.waitForFunction(
+      () => {
+        const root = document.querySelector('.editor-root');
+        return (
+          root?.getAttribute('data-autosave-pending') === 'false' &&
+          Number(root?.getAttribute('data-autosave-count')) >= 1
+        );
+      },
+      undefined,
+      { timeout: 5000 },
+    );
+    const autosaveInfo = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('pixia.autosave.v1');
+      if (!raw) return { present: false };
+      const parsed = JSON.parse(raw);
+      return {
+        present: true,
+        hasFile: typeof parsed.projectFile === 'string' && parsed.projectFile.includes('Agent') === false,
+        savedAt: parsed.savedAt,
+      };
+    });
+    check(autosaveInfo.present && autosaveInfo.hasFile, 'transaction burst writes an autosave snapshot');
+
+    // Going home shows recovery prompt (autosave newer than manual save) with diff.
+    await page.locator('[data-testid="back-home"]').click();
+    await page.waitForSelector('[data-testid="recent-section"]');
+    await page.waitForSelector('[data-testid="recovery-banner"]');
+    const recoveryInfo = await page.evaluate(() => ({
+      diff: document.querySelector('[data-testid="recovery-diff"]')?.textContent ?? '',
+      cards: document.querySelectorAll('.recent-card').length,
+      hasThumb: Boolean(document.querySelector('.recent-thumb img')),
+    }));
+    check(/\+1|1/.test(recoveryInfo.diff), `recovery prompt shows diff summary (${recoveryInfo.diff})`);
+    check(recoveryInfo.cards === 1 && recoveryInfo.hasThumb, 'home recent card shows real thumbnail');
+    await page.locator('[data-testid="recent-section"]').scrollIntoViewIfNeeded();
+    await waitForPaint(page);
+    captureAndCompare('home-recent-fa-1280x800.png', await page.screenshot());
+    await page.locator('.lang-toggle').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('.recent-head h2').textContent())?.trim() === 'Recent projects' &&
+        (await page.locator('[data-testid="recovery-restore"]').textContent())?.trim() === 'Recover it',
+      'home recent + recovery copy switches to English',
+    );
+    await page.locator('.lang-toggle').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+
+    // Recover autosave: opens editor with the unsaved extra entity (12).
+    await page.locator('[data-testid="recovery-restore"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.editor-root')?.getAttribute('data-project-ready') === 'true' &&
+        Number(document.querySelector('.editor-root')?.getAttribute('data-entity-count')) === 12,
+    );
+    check(true, 'recovery restores the autosaved project with unsaved change');
+    await page.locator('[data-testid="back-home"]').click();
+    await page.waitForSelector('[data-testid="recent-section"]');
+    check(
+      (await page.locator('[data-testid="recovery-banner"]').count()) === 0,
+      'recovery banner clears after restoring',
+    );
+
+    // Duplicate / rename / delete (confirmed) on recent cards.
+    const recentId = stored.id;
+    await page.locator(`[data-testid="recent-duplicate-${recentId}"]`).click();
+    await page.waitForFunction(() => document.querySelectorAll('.recent-card').length === 2);
+    check(true, 'duplicate recent project creates a second independent entry');
+    await page.locator(`[data-testid="recent-rename-${recentId}"]`).click();
+    await page.locator('[data-testid="recent-rename-input"]').fill('مرحلهٔ من');
+    await page.locator('[data-testid="recent-rename-save"]').click();
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('.recent-name')].some((el) => el.textContent === 'مرحلهٔ من'),
+    );
+    check(true, 'rename recent project updates its label');
+    await page.locator(`[data-testid="recent-delete-${recentId}"]`).click();
+    await page.waitForSelector('[data-testid="recent-delete-confirm"]');
+    check(
+      (await page.locator('.recent-card').count()) === 2,
+      'delete asks confirmation before removing',
+    );
+    await page.locator('[data-testid="recent-delete-no"]').click();
+    check((await page.locator('.recent-card').count()) === 2, 'cancel keeps the recent project');
+    await page.locator(`[data-testid="recent-delete-${recentId}"]`).click();
+    await page.locator('[data-testid="recent-delete-yes"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.recent-card').length === 1);
+    check(true, 'confirmed delete removes the recent project');
+    // Rename the copy back so we can recover/open it later.
+    const copyId = await page.evaluate(() => {
+      const recent = JSON.parse(window.localStorage.getItem('pixia.recent.v1') ?? '[]');
+      return recent[0]?.id ?? '';
+    });
+    await page.locator(`[data-testid="recent-rename-${copyId}"]`).click();
+    await page.locator('[data-testid="recent-rename-input"]').fill('پلتفرمر کوچولو');
+    await page.locator('[data-testid="recent-rename-save"]').click();
+
+    // Corrupt the saved file -> repair screen with plain-language fixes.
+    await page.evaluate((id) => {
+      const key = `pixia.project.v1.${id}`;
+      const raw = JSON.parse(window.localStorage.getItem(key) ?? '{}');
+      raw.file = '{ broken project';
+      window.localStorage.setItem(key, JSON.stringify(raw));
+    }, copyId);
+    await page.locator(`[data-testid="recent-open-${copyId}"]`).click();
+    await page.waitForSelector('[data-testid="repair-screen"]');
+    const repairText = await page.locator('[data-testid="repair-screen"]').innerText();
+    check(/سالم نیست|not valid/i.test(repairText), 'repair screen explains invalid project in plain words');
+    await page.locator('[data-testid="repair-fresh"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.editor-root')?.getAttribute('data-project-ready') === 'true' &&
+        Number(document.querySelector('.editor-root')?.getAttribute('data-entity-count')) === 0,
+    );
+    check(true, 'repair screen starts a fresh project instead of a dead app');
+
+    // Project zip export/import round trip through the real dialog + Rust store.
+    await page.locator('[data-testid="back-home"]').click();
+    await page.waitForSelector('[data-testid="recent-section"]');
+    const templateCard = page.locator('[data-choice="template"]');
+    await templateCard.click();
+    await page.waitForFunction(
+      () => document.querySelector('.editor-root')?.getAttribute('data-project-ready') === 'true',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.waitForSelector('[data-testid="export-dialog"]');
+    const zipDlPromise = page.waitForEvent('download');
+    await page.locator('[data-testid="project-zip-export"]').click();
+    const zipDl = await zipDlPromise;
+    const projectZip = '/tmp/opencode/pixia-project.zip';
+    await zipDl.saveAs(projectZip);
+    const zipList = execFileSync('unzip', ['-Z1', projectZip]).toString();
+    check(zipList.includes('project.pixia.json'), 'project zip contains project.pixia.json');
+    check(zipList.includes('assets/licenses.json'), 'project zip records asset licences');
+    const zipContents = readFileSync(projectZip);
+    check(zipContents.length > 1000, `project zip has real content (${zipContents.length} bytes)`);
+
+    // Import the zip into a different blank project.
+    await page.locator('[data-testid="export-close"]').click();
+    await page.locator('[data-testid="back-home"]').click();
+    await page.locator('[data-choice="empty"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.editor-root')?.getAttribute('data-project-ready') === 'true' &&
+        Number(document.querySelector('.editor-root')?.getAttribute('data-entity-count')) === 0,
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.waitForSelector('[data-testid="export-dialog"]');
+    await page.locator('[data-testid="project-zip-input"]').setInputFiles(projectZip);
+    await page.waitForSelector('[data-testid="project-zip-note"]');
+    await page.locator('[data-testid="export-close"]').click();
+    await page.waitForFunction(
+      () =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-entity-count')) >= 11,
+      undefined,
+      { timeout: 8000 },
+    );
+    check(
+      (await page.locator('[data-testid="project-name"]').textContent())?.trim() === 'پلتفرمر کوچولو',
+      'imported project zip loads the template project with entities',
+    );
+    const importDepth = Number(await page.locator('.editor-root').getAttribute('data-undo-depth'));
+    check(importDepth === 0, 'import starts with clean history');
     await context.close();
   }
 

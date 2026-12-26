@@ -88,6 +88,9 @@ export interface EditorCopy {
   saveStub: string;
   playStub: string;
   exportStub: string;
+  savedToast: string;
+  saveFailed: string;
+  autosavedToast: string;
   agentCursor: string;
   agentUi: {
     title: string;
@@ -154,6 +157,11 @@ export interface EditorCopy {
     errorPrefix: string;
     runBlocked: string;
     category: Record<string, string>;
+    projectZipTitle: string;
+    projectZipExport: string;
+    projectZipImport: string;
+    projectZipImported: string;
+    projectZipError: string;
   };
   runtimeLoading: string;
   runtimeError: string;
@@ -236,6 +244,29 @@ export interface Copy {
   creator: string;
   choices: Record<ChoiceId, ChoiceCopy>;
   toast: Record<ToastId, string>;
+  homeUi: {
+    recentTitle: string;
+    recentEmpty: string;
+    open: string;
+    duplicate: string;
+    rename: string;
+    delete: string;
+    deleteConfirm: string;
+    deleteYes: string;
+    deleteNo: string;
+    renamePrompt: string;
+    renameSave: string;
+    renameCancel: string;
+    recoveryTitle: string;
+    recoveryBody: string;
+    recoveryNoSaved: string;
+    recoveryRestore: string;
+    recoveryDiscard: string;
+    repairTitle: string;
+    repairBody: string;
+    repairFresh: string;
+    savedAt: string;
+  };
   editor: EditorCopy;
 }
 
@@ -275,6 +306,29 @@ export const COPY: Record<Lang, Copy> = {
       template: 'قالب پلتفرمر توی مرحلهٔ بعد باز می‌شه.',
       continue: 'هنوز بازی ذخیره‌شده‌ای نداری.',
       empty: 'بازی خالی توی مرحلهٔ بعد ساخته می‌شه.',
+    },
+    homeUi: {
+      recentTitle: 'پروژه‌های اخیر',
+      recentEmpty: 'هنوز پروژه‌ای ذخیره نکردی؛ با Ctrl+S توی ویرایشگر ذخیره می‌شه.',
+      open: 'باز کن',
+      duplicate: 'کپی',
+      rename: 'تغییر نام',
+      delete: 'حذف',
+      deleteConfirm: 'این پروژه از لیست اخیرها حذف بشه؟',
+      deleteYes: 'بله، حذف کن',
+      deleteNo: 'نه',
+      renamePrompt: 'اسم تازه',
+      renameSave: 'ثبت',
+      renameCancel: 'لغو',
+      recoveryTitle: 'نسخهٔ ذخیرهٔ خودکار پیدا شد',
+      recoveryBody: 'برنامه قبلاً بسته شده بود؛ این تغییرها ذخیره نشده بودن:',
+      recoveryNoSaved: 'هنوز نسخهٔ دستی ذخیره نشده بود.',
+      recoveryRestore: 'بازیابی کن',
+      recoveryDiscard: 'دور بریز',
+      repairTitle: 'این فایل پروژه سالم نیست',
+      repairBody: 'می‌تونی یه پروژهٔ تازه شروع کنی یا نسخهٔ خودکار رو بازیابی کنی.',
+      repairFresh: 'شروع پروژهٔ تازه',
+      savedAt: 'ذخیره‌شده',
     },
     editor: {
       projectLabel: 'پروژه',
@@ -321,6 +375,9 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'ذخیرهٔ پروژه توی مرحله‌های بعد فعال می‌شه.',
       playStub: 'موتور بازی توی مرحلهٔ بعد راه می‌افته.',
       exportStub: 'خروجی گرفتن توی مرحلهٔ بعد فعال می‌شه.',
+      savedToast: 'پروژه ذخیره شد.',
+      saveFailed: 'ذخیره نشد؛ دوباره امتحان کن.',
+      autosavedToast: 'خودکار ذخیره شد.',
       agentCursor: 'دستیار',
       agentUi: {
         title: 'دستیار',
@@ -398,6 +455,11 @@ export const COPY: Record<Lang, Copy> = {
         warningsTitle: 'نکته‌ها',
         errorPrefix: 'خروجی ساخته نشد: ',
         runBlocked: 'مرورگر پنجرهٔ بازی رو باز نکرد؛ فایل زیپ رو دانلود کن.',
+        projectZipTitle: 'پروژهٔ کامل',
+        projectZipExport: 'گرفتن زیپ پروژه',
+        projectZipImport: 'آوردن زیپ پروژه',
+        projectZipImported: 'پروژه وارد شد.',
+        projectZipError: 'این زیپ پروژه سالم نبود: ',
         category: {
           shell: 'پوستهٔ بازی',
           wasm: 'هستهٔ شبیه‌سازی',
@@ -569,6 +631,29 @@ export const COPY: Record<Lang, Copy> = {
       continue: 'No saved game yet.',
       empty: 'Empty games arrive in the next stage.',
     },
+    homeUi: {
+      recentTitle: 'Recent projects',
+      recentEmpty: 'No saved projects yet — Ctrl+S in the editor saves one.',
+      open: 'Open',
+      duplicate: 'Duplicate',
+      rename: 'Rename',
+      delete: 'Delete',
+      deleteConfirm: 'Remove this project from recents?',
+      deleteYes: 'Yes, delete',
+      deleteNo: 'No',
+      renamePrompt: 'New name',
+      renameSave: 'Save',
+      renameCancel: 'Cancel',
+      recoveryTitle: 'An autosave was found',
+      recoveryBody: 'The app closed earlier; these changes were not saved:',
+      recoveryNoSaved: 'No manual save existed yet.',
+      recoveryRestore: 'Recover it',
+      recoveryDiscard: 'Discard',
+      repairTitle: 'This project file is not valid',
+      repairBody: 'Start a fresh project or recover the autosave instead.',
+      repairFresh: 'Start fresh project',
+      savedAt: 'saved',
+    },
     editor: {
       projectLabel: 'Project',
       sceneFallback: 'New scene',
@@ -614,6 +699,9 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'Project saving turns on in a later stage.',
       playStub: 'The game runtime lands in the next stage.',
       exportStub: 'Export turns on in the next stage.',
+      savedToast: 'Project saved.',
+      saveFailed: 'Could not save — try again.',
+      autosavedToast: 'Autosaved.',
       agentCursor: 'Assistant',
       agentUi: {
         title: 'Assistant',
@@ -691,6 +779,11 @@ export const COPY: Record<Lang, Copy> = {
         warningsTitle: 'Notes',
         errorPrefix: 'Export failed: ',
         runBlocked: 'The browser blocked the game window — download the zip instead.',
+        projectZipTitle: 'Full project',
+        projectZipExport: 'Export project zip',
+        projectZipImport: 'Import project zip',
+        projectZipImported: 'Project imported.',
+        projectZipError: 'That project zip was not valid: ',
         category: {
           shell: 'Game shell',
           wasm: 'Simulation core',

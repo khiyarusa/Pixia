@@ -4,6 +4,7 @@
   import Editor from './lib/Editor.svelte';
   import { bridgeInfo } from './lib/bridge';
   import type { ChoiceId, Lang } from './lib/i18n';
+  import type { ProjectDto } from './lib/bridge';
 
   interface Props {
     initialLang?: Lang;
@@ -14,17 +15,30 @@
   let lang = $state<Lang>(initialLang);
   let screen = $state<'home' | 'editor'>('home');
   let editorChoice = $state<ChoiceId>('empty');
+  let pendingProject = $state<ProjectDto | null>(null);
+  let pendingProjectId = $state<string | null>(null);
 
   function toggleLang(): void {
     lang = lang === 'fa' ? 'en' : 'fa';
   }
 
   function openEditor(choice: ChoiceId): void {
+    pendingProject = null;
+    pendingProjectId = null;
     editorChoice = choice;
     screen = 'editor';
   }
 
+  function openEditorWithProject(project: ProjectDto, id: string): void {
+    pendingProject = project;
+    pendingProjectId = id;
+    editorChoice = 'continue';
+    screen = 'editor';
+  }
+
   function goHome(): void {
+    pendingProject = null;
+    pendingProjectId = null;
     screen = 'home';
   }
 
@@ -42,7 +56,19 @@
 </script>
 
 {#if screen === 'home'}
-  <Home {lang} onToggleLang={toggleLang} onOpen={openEditor} />
+  <Home
+    {lang}
+    onToggleLang={toggleLang}
+    onOpen={openEditor}
+    onOpenProject={openEditorWithProject}
+  />
 {:else}
-  <Editor {lang} choice={editorChoice} onToggleLang={toggleLang} onHome={goHome} />
+  <Editor
+    {lang}
+    choice={editorChoice}
+    onToggleLang={toggleLang}
+    onHome={goHome}
+    initialProject={pendingProject}
+    initialProjectId={pendingProjectId}
+  />
 {/if}

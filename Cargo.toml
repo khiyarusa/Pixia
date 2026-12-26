@@ -15,3 +15,10 @@ pixia-ir = { path = "crates/pixia-ir" }
 pixia-commands = { path = "crates/pixia-commands" }
 pixia-physics = { path = "crates/pixia-physics" }
 pixia-compiler = { path = "crates/pixia-compiler" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

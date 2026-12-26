@@ -2376,6 +2376,9 @@ dependencies = [
 [[package]]
 name = "pixia-assets"
 version = "0.1.0"
+dependencies = [
+ "png",
+]
 
 [[package]]
 name = "pixia-commands"
@@ -2442,6 +2445,23 @@ dependencies = [
  "pixia-physics",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "pixia-store"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "crc32fast",
+ "pixia-assets",
+ "pixia-commands",
+ "pixia-ir",
+ "png",
+ "proptest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.24",
 ]
 
 [[package]]

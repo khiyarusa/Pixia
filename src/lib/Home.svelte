@@ -7,6 +7,19 @@
     type ChoiceId,
     type Lang,
   } from './i18n';
+  import type { ProjectDto } from './bridge';
+  import {
+    deleteRecentProject,
+    discardAutosave,
+    duplicateRecentProject,
+    getRecoveryOffer,
+    listRecentProjects,
+    openRecentProject,
+    readAutosaveProject,
+    renameRecentProject,
+    type RecentProject,
+    type RecoveryOffer,
+  } from './storage';
   import bgUrl from '../../assets-cc0/kenney-match3/sprites/backgrounds/background.png';
   import grassUrl from '../../assets-cc0/kenney-match3/sprites/tiles/tile-grass.png';
   import gemUrl from '../../assets-cc0/kenney-match3/sprites/tiles/tile-gem.png';
@@ -17,11 +30,19 @@
     lang: Lang;
     onToggleLang: () => void;
     onOpen?: (choice: ChoiceId) => void;
+    onOpenProject?: (project: ProjectDto, id: string) => void;
   }
 
-  let { lang, onToggleLang, onOpen }: Props = $props();
+  let { lang, onToggleLang, onOpen, onOpenProject }: Props = $props();
   let toast = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let recent = $state<RecentProject[]>([]);
+  let recovery = $state<RecoveryOffer | null>(null);
+  let repairError = $state('');
+  let renameId = $state<string | null>(null);
+  let renameValue = $state('');
+  let deleteId = $state<string | null>(null);
+  let homeBusy = $state(false);
 
   const t = $derived(COPY[lang]);
 
@@ -29,19 +50,83 @@
     onToggleLang();
   }
 
-  function choose(id: ChoiceId) {
-    if (id !== 'continue' && onOpen) {
-      onOpen(id);
-      return;
-    }
-    toast = t.toast[id];
+  function showToast(message: string) {
+    toast = message;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toast = '';
     }, 3600);
   }
 
+  async function refreshRecent(): Promise<void> {
+    recent = listRecentProjects();
+    recovery = await getRecoveryOffer();
+  }
+
+  function choose(id: ChoiceId) {
+    if (id === 'continue') {
+      const latest = recent[0];
+      if (latest) {
+        void openRecent(latest.id);
+        return;
+      }
+    } else if (onOpen) {
+      onOpen(id);
+      return;
+    }
+    showToast(t.toast[id]);
+  }
+
+  async function openRecent(id: string): Promise<void> {
+    if (homeBusy) return;
+    homeBusy = true;
+    repairError = '';
+    try {
+      const parsed = await openRecentProject(id);
+      onOpenProject?.(parsed.project, id);
+    } catch (error) {
+      repairError = error instanceof Error ? error.message : String(error);
+    } finally {
+      homeBusy = false;
+    }
+  }
+
+  async function restoreRecovery(): Promise<void> {
+    const parsed = await readAutosaveProject();
+    if (!parsed) {
+      recovery = null;
+      return;
+    }
+    discardAutosave();
+    recovery = null;
+    onOpenProject?.(parsed.project, `p-${Date.now().toString(36)}`);
+  }
+
+  function discardRecovery(): void {
+    discardAutosave();
+    recovery = null;
+  }
+
+  function commitRename(id: string): void {
+    renameRecentProject(id, renameValue);
+    renameId = null;
+    renameValue = '';
+    void refreshRecent();
+  }
+
+  function confirmDelete(id: string): void {
+    deleteRecentProject(id);
+    deleteId = null;
+    void refreshRecent();
+  }
+
+  function duplicateProject(id: string): void {
+    duplicateRecentProject(id);
+    void refreshRecent();
+  }
+
   onMount(() => {
+    void refreshRecent();
     return () => {
       if (toastTimer) clearTimeout(toastTimer);
     };
@@ -123,6 +208,200 @@
         </button>
       {/each}
     </section>
+
+    {#if recovery}
+      <section class="recovery-banner" data-testid="recovery-banner" role="status">
+        <div>
+          <strong>{t.homeUi.recoveryTitle}</strong>
+          <p>
+            {t.homeUi.recoveryBody}
+            {#if recovery.diff}
+              <b data-testid="recovery-diff">{lang === 'fa' ? recovery.diff.summaryFa : recovery.diff.summaryEn}</b>
+            {:else}
+              {t.homeUi.recoveryNoSaved}
+            {/if}
+          </p>
+        </div>
+        <div class="recovery-actions">
+          <button
+            type="button"
+            class="mini-btn primary"
+            data-testid="recovery-restore"
+            onclick={() => void restoreRecovery()}
+          >
+            {t.homeUi.recoveryRestore}
+          </button>
+          <button
+            type="button"
+            class="mini-btn"
+            data-testid="recovery-discard"
+            onclick={discardRecovery}
+          >
+            {t.homeUi.recoveryDiscard}
+          </button>
+        </div>
+      </section>
+    {/if}
+
+    {#if repairError}
+      <section class="repair-banner" data-testid="repair-screen" role="alert">
+        <div>
+          <strong>{t.homeUi.repairTitle}</strong>
+          <p>{repairError}</p>
+          <p>{t.homeUi.repairBody}</p>
+        </div>
+        <div class="recovery-actions">
+          {#if recovery}
+            <button
+              type="button"
+              class="mini-btn primary"
+              data-testid="repair-recover"
+              onclick={() => void restoreRecovery()}
+            >
+              {t.homeUi.recoveryRestore}
+            </button>
+          {/if}
+          <button
+            type="button"
+            class="mini-btn"
+            data-testid="repair-fresh"
+            onclick={() => {
+              repairError = '';
+              onOpen?.('empty');
+            }}
+          >
+            {t.homeUi.repairFresh}
+          </button>
+        </div>
+      </section>
+    {/if}
+
+    <section class="recent-section" data-testid="recent-section">
+      <div class="recent-head">
+        <h2>{t.homeUi.recentTitle}</h2>
+        <span>{recent.length}</span>
+      </div>
+      {#if recent.length === 0}
+        <p class="recent-empty" data-testid="recent-empty">{t.homeUi.recentEmpty}</p>
+      {:else}
+        <div class="recent-list" data-testid="recent-list">
+          {#each recent as project (project.id)}
+            <article class="recent-card" data-testid="recent-{project.id}">
+              <button
+                type="button"
+                class="recent-thumb"
+                aria-label="{t.homeUi.open}: {project.name}"
+                data-testid="recent-open-{project.id}"
+                onclick={() => void openRecent(project.id)}
+              >
+                {#if project.thumbnail}
+                  <img src={project.thumbnail} alt="" />
+                {:else}
+                  <span class="thumb-fallback"><Icon name="scene" size={22} /></span>
+                {/if}
+              </button>
+              {#if renameId === project.id}
+                <form
+                  class="recent-rename"
+                  onsubmit={(event) => {
+                    event.preventDefault();
+                    commitRename(project.id);
+                  }}
+                >
+                  <input
+                    type="text"
+                    aria-label={t.homeUi.renamePrompt}
+                    placeholder={t.homeUi.renamePrompt}
+                    data-testid="recent-rename-input"
+                    bind:value={renameValue}
+                  />
+                  <div class="recent-actions">
+                    <button type="submit" class="mini-btn primary" data-testid="recent-rename-save">
+                      {t.homeUi.renameSave}
+                    </button>
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      onclick={() => {
+                        renameId = null;
+                      }}
+                    >
+                      {t.homeUi.renameCancel}
+                    </button>
+                  </div>
+                </form>
+              {:else}
+                <strong class="recent-name" title={project.name}>{project.name}</strong>
+                <div class="recent-actions">
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="recent-open-btn-{project.id}"
+                    onclick={() => void openRecent(project.id)}
+                  >
+                    {t.homeUi.open}
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="recent-duplicate-{project.id}"
+                    onclick={() => duplicateProject(project.id)}
+                  >
+                    {t.homeUi.duplicate}
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-btn"
+                    data-testid="recent-rename-{project.id}"
+                    onclick={() => {
+                      renameId = project.id;
+                      renameValue = project.name;
+                    }}
+                  >
+                    {t.homeUi.rename}
+                  </button>
+                  <button
+                    type="button"
+                    class="mini-btn danger"
+                    data-testid="recent-delete-{project.id}"
+                    onclick={() => {
+                      deleteId = project.id;
+                    }}
+                  >
+                    {t.homeUi.delete}
+                  </button>
+                </div>
+                {#if deleteId === project.id}
+                  <div class="recent-confirm" role="alertdialog" data-testid="recent-delete-confirm">
+                    <span>{t.homeUi.deleteConfirm}</span>
+                    <div class="recent-actions">
+                      <button
+                        type="button"
+                        class="mini-btn danger"
+                        data-testid="recent-delete-yes"
+                        onclick={() => confirmDelete(project.id)}
+                      >
+                        {t.homeUi.deleteYes}
+                      </button>
+                      <button
+                        type="button"
+                        class="mini-btn"
+                        data-testid="recent-delete-no"
+                        onclick={() => {
+                          deleteId = null;
+                        }}
+                      >
+                        {t.homeUi.deleteNo}
+                      </button>
+                    </div>
+                  </div>
+                {/if}
+              {/if}
+            </article>
+          {/each}
+        </div>
+      {/if}
+    </section>
   </main>
 
   <div class="toast {toast !== '' ? 'show' : ''}" role="status" aria-live="polite">
@@ -138,7 +417,8 @@
     min-height: 100vh;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow-x: hidden;
+    overflow-y: auto;
     background:
       radial-gradient(900px 480px at 85% -10%, rgb(183 140 255 / 0.14), transparent 60%),
       radial-gradient(760px 420px at 8% 100%, rgb(255 176 32 / 0.09), transparent 62%),
@@ -603,8 +883,162 @@
     *::before,
     *::after {
       animation-duration: 0.001ms !important;
+      animation-delay: 0ms !important;
       animation-iteration-count: 1 !important;
       transition-duration: 0.001ms !important;
     }
+  }
+
+  .recovery-banner,
+  .repair-banner,
+  .recent-section {
+    width: 100%;
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 14px 18px;
+  }
+  .recovery-banner,
+  .repair-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .recovery-banner {
+    border-color: rgb(255 176 32 / 0.45);
+    background: rgb(255 176 32 / 0.08);
+  }
+  .repair-banner {
+    border-color: rgb(255 107 107 / 0.45);
+    background: rgb(255 107 107 / 0.08);
+  }
+  .recovery-banner p,
+  .repair-banner p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .recovery-banner b {
+    color: var(--text);
+  }
+  .recovery-actions,
+  .recent-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .mini-btn {
+    min-height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .mini-btn.primary {
+    border-color: transparent;
+    background: linear-gradient(180deg, #62b1ff, #3f93f2);
+    color: #081221;
+    font-weight: 700;
+  }
+  .mini-btn.danger {
+    border-color: rgb(255 107 107 / 0.5);
+    color: var(--danger, #ff6b6b);
+  }
+  .recent-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .recent-head h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .recent-head span {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.08);
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .recent-empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.7;
+  }
+  .recent-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 10px;
+  }
+  .recent-card {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 9px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface-2, #262a35);
+    min-width: 0;
+  }
+  .recent-thumb {
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    aspect-ratio: 16 / 9;
+    background: var(--bg);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .recent-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .thumb-fallback {
+    color: var(--muted);
+  }
+  .recent-name {
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .recent-rename {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .recent-rename input {
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    padding: 0 8px;
+    font: inherit;
+    font-size: 12px;
+  }
+  .recent-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 9px;
+    background: rgb(255 107 107 / 0.1);
+    border: 1px solid rgb(255 107 107 / 0.35);
+    font-size: 11px;
+    color: var(--muted);
   }
 </style>
