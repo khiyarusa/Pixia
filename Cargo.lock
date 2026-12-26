@@ -2137,7 +2137,6 @@ version = "0.1.0"
 dependencies = [
  "pixia-commands",
  "pixia-ir",
- "serde",
  "serde_json",
  "tauri",
  "tauri-build",

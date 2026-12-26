@@ -20,7 +20,15 @@
       | 'ai'
       | 'close'
       | 'grid'
-      | 'reset';
+      | 'reset'
+      | 'cursor'
+      | 'brush'
+      | 'bucket'
+      | 'rect'
+      | 'eraser'
+      | 'eyedropper'
+      | 'magnet'
+      | 'trash';
     size?: number;
   }
 
@@ -102,6 +110,28 @@
   {:else if name === 'reset'}
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
     <circle cx="12" cy="12" r="2" />
+  {:else if name === 'cursor'}
+    <path d="M6 3.5 18.5 11l-5.3 1.4 2.8 6-2.6 1.2-2.8-6L6 17.5v-14Z" />
+  {:else if name === 'brush'}
+    <path d="M14.5 4.5 19 9l-7.5 7.5-4.5-4.5L14.5 4.5Z" />
+    <path d="M7 12c-2 1-3 3-3 6 2.5 0 4.5-1 5.5-3" />
+  {:else if name === 'bucket'}
+    <path d="M5 11 11 5l7 7-6 6a2 2 0 0 1-3 0l-4-4a2 2 0 0 1 0-3Z" />
+    <path d="M9 7l2-2M19 14c1 1.5 1.5 2.5 1.5 3.2a1.5 1.5 0 0 1-3 0c0-.7.5-1.7 1.5-3.2Z" />
+  {:else if name === 'rect'}
+    <rect x="4" y="6" width="16" height="12" rx="1.5" stroke-dasharray="3 2.5" />
+  {:else if name === 'eraser'}
+    <path d="M8 19h11" />
+    <path d="M5.5 14.5 13 7l4 4-7.5 7.5H7L5.5 17v-2.5Z" />
+  {:else if name === 'eyedropper'}
+    <path d="M14.5 4.5a2.1 2.1 0 0 1 3 3L9 16l-4 1 1-4 8.5-8.5Z" />
+    <path d="M12.5 6.5l5 5" />
+  {:else if name === 'magnet'}
+    <path d="M6 4v8a6 6 0 0 0 12 0V4h-4v8a2 2 0 0 1-4 0V4H6Z" />
+    <path d="M6 8h4M14 8h4" />
+  {:else if name === 'trash'}
+    <path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12" />
+    <path d="M10 11v5M14 11v5" />
   {/if}
 </svg>
 

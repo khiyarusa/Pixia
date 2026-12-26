@@ -5,39 +5,20 @@
 //! - Bridge messages are typed and versioned; heavy work lives in Rust core crates.
 //! - No secrets in the repository; the AI key is stored in the OS keyring.
 
-use pixia_commands::{apply_batch, Actor, ApplyResponse, BridgeInfo, Command, CommandError};
+use std::sync::Mutex;
+
+use pixia_commands::{
+    apply_batch, handle_core_request, Actor, ApplyResponse, BridgeErrorInfo, BridgeInfo, Command,
+    CommandSession, CoreRequest, CoreResponse,
+};
 use pixia_ir::Project;
-use serde::{Deserialize, Serialize};
+use tauri::State;
 
-/// Typed error DTO for the bridge; mirrors `BridgeErrorDto` in `src/lib/bridge.ts`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BridgeError {
-    pub code: String,
-    pub message: String,
-}
+/// Desktop core session state (project + bounded history).
+#[derive(Default)]
+pub struct CoreState(pub Mutex<Option<CommandSession>>);
 
-impl From<CommandError> for BridgeError {
-    fn from(error: CommandError) -> Self {
-        let code = match &error {
-            CommandError::SceneNotFound(_) => "sceneNotFound",
-            CommandError::EntityNotFound(_) => "entityNotFound",
-            CommandError::EntityAlreadyExists(_) => "entityAlreadyExists",
-            CommandError::ComponentNotFound { .. } => "componentNotFound",
-            CommandError::ComponentAlreadyExists { .. } => "componentAlreadyExists",
-            CommandError::CannotRemoveTransform(_) => "cannotRemoveTransform",
-            CommandError::EmptyName { .. } => "emptyName",
-            CommandError::InvalidField { .. } => "invalidField",
-            CommandError::Validation(_) => "validation",
-            CommandError::EmptyTransaction => "emptyTransaction",
-            CommandError::InverseUnavailable(_) => "inverseUnavailable",
-        };
-        Self {
-            code: code.to_string(),
-            message: error.to_string(),
-        }
-    }
-}
+type BridgeError = BridgeErrorInfo;
 
 /// Typed bridge probe: versioned schema constants shared with the UI.
 #[tauri::command]
@@ -50,17 +31,17 @@ fn bridge_info() -> BridgeInfo {
     BridgeInfo::current()
 }
 
-/// Creates a validated empty project.
+/// Creates a validated starter project (one scene, three layers, CC0 assets).
 #[tauri::command]
 fn new_project(name: String) -> Result<Project, BridgeError> {
-    let project = Project::new(name);
+    let project = pixia_commands::starter_project(name);
     project
         .validate()
-        .map_err(|error| BridgeError::from(CommandError::Validation(error)))?;
+        .map_err(|error| BridgeError::from(pixia_commands::CommandError::Validation(error)))?;
     Ok(project)
 }
 
-/// Applies a batch of typed commands atomically through the Command Bus.
+/// Stage 01 stateless batch command (kept for contract tests).
 #[tauri::command]
 fn apply_commands(
     project: Project,
@@ -70,14 +51,26 @@ fn apply_commands(
     apply_batch(&project, actor, commands).map_err(BridgeError::from)
 }
 
+/// Unified typed core protocol used by the editor (also served by the WASM core).
+#[tauri::command]
+fn core_call(request: CoreRequest, state: State<'_, CoreState>) -> CoreResponse {
+    let mut guard = match state.0.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    handle_core_request(&mut guard, request)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(CoreState::default())
         .invoke_handler(tauri::generate_handler![
             schema_version,
             bridge_info,
             new_project,
-            apply_commands
+            apply_commands,
+            core_call
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pixia");
@@ -117,5 +110,43 @@ mod tests {
         assert_eq!(error.code, "emptyTransaction");
         let error = new_project("   ".into()).unwrap_err();
         assert_eq!(error.code, "validation");
+    }
+
+    #[test]
+    fn core_protocol_creates_starter_project_and_applies_tiles() {
+        let mut session: Option<CommandSession> = None;
+        let created = handle_core_request(
+            &mut session,
+            CoreRequest::NewProject {
+                name: "Desktop".into(),
+            },
+        );
+        assert!(created.ok);
+        let project = created.snapshot.unwrap().project;
+        assert_eq!(project.scenes[0].layers.len(), 3);
+        let scene = project.scenes[0].id;
+        let layer = project.scenes[0].layers[0].id;
+        let applied = handle_core_request(
+            &mut session,
+            CoreRequest::ApplyCommands {
+                actor: Actor::User,
+                commands: vec![Command::PaintTiles {
+                    scene,
+                    layer,
+                    cells: vec![pixia_ir::TileCell {
+                        x: 2,
+                        y: 2,
+                        tile: 1,
+                    }],
+                }],
+                label_fa: Some("نقاشی".into()),
+                label_en: Some("Paint".into()),
+            },
+        );
+        assert!(applied.ok);
+        assert_eq!(
+            applied.snapshot.unwrap().project.scenes[0].layers[0].get_tile(2, 2),
+            1
+        );
     }
 }

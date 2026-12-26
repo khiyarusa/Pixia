@@ -97,6 +97,7 @@ describe('Rust <-> TS typed bridge projection', () => {
         }),
         { maxLength: 3 },
       ),
+      layers: constant([]),
     });
     const project: Arbitrary<ProjectDto> = record({
       schemaVersion: constant(1),

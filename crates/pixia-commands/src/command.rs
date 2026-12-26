@@ -1,8 +1,9 @@
 use pixia_ir::{
-    Component, ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene, Transform,
-    ValidationError,
+    Component, ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene, TileCell,
+    TileLayer, Transform, ValidationError,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// Who executed a command. Serialized into the audit log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,6 +53,14 @@ pub enum CommandError {
     EmptyTransaction,
     #[error("cannot compute inverse: {0}")]
     InverseUnavailable(String),
+    #[error("scene {scene} has no layer {layer}")]
+    LayerNotFound { scene: Id, layer: Id },
+    #[error("tile command must include at least one cell")]
+    EmptyTileCells,
+    #[error("tile ({x}, {y}) is outside the scene bounds")]
+    TileOutOfBounds { x: u32, y: u32 },
+    #[error("command would not change anything")]
+    NoChange,
 }
 
 impl From<FieldError> for CommandError {
@@ -76,6 +85,10 @@ pub struct ChangeEvent {
     pub component_kind: Option<ComponentKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tiles: Vec<TileCell>,
 }
 
 impl ChangeEvent {
@@ -86,7 +99,19 @@ impl ChangeEvent {
             entity_id: None,
             component_kind: None,
             field: None,
+            layer_id: None,
+            tiles: Vec::new(),
         }
+    }
+
+    fn in_layer(mut self, layer: Id) -> Self {
+        self.layer_id = Some(layer);
+        self
+    }
+
+    fn with_tiles(mut self, tiles: Vec<TileCell>) -> Self {
+        self.tiles = tiles;
+        self
     }
 
     fn in_scene(mut self, scene: Id) -> Self {
@@ -121,6 +146,7 @@ pub enum ChangeKind {
     ComponentAdded,
     ComponentRemoved,
     FieldSet,
+    TilesPainted,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -170,6 +196,18 @@ pub enum Command {
         field: String,
         value: FieldValue,
     },
+    PaintTiles {
+        scene: Id,
+        layer: Id,
+        cells: Vec<TileCell>,
+    },
+    FillTiles {
+        scene: Id,
+        layer: Id,
+        start_x: u32,
+        start_y: u32,
+        tile: u16,
+    },
 }
 
 /// Contract implemented by every IR mutation.
@@ -218,6 +256,56 @@ fn scene_idx(project: &Project, id: Id) -> Result<usize, CommandError> {
         .iter()
         .position(|scene| scene.id == id)
         .ok_or(CommandError::SceneNotFound(id))
+}
+
+fn layer_position(project: &Project, scene: Id, layer: Id) -> Result<(usize, usize), CommandError> {
+    let scene_index = scene_idx(project, scene)?;
+    let layer_index = project.scenes[scene_index]
+        .layers
+        .iter()
+        .position(|item| item.id == layer)
+        .ok_or(CommandError::LayerNotFound { scene, layer })?;
+    Ok((scene_index, layer_index))
+}
+
+fn layer_ref(project: &Project, scene: Id, layer: Id) -> Result<&TileLayer, CommandError> {
+    let (si, li) = layer_position(project, scene, layer)?;
+    Ok(&project.scenes[si].layers[li])
+}
+
+fn tile_dimensions(scene: &Scene, layer: &TileLayer) -> (u32, u32) {
+    (
+        scene.size.width.div_ceil(layer.tile_size),
+        scene.size.height.div_ceil(layer.tile_size),
+    )
+}
+
+fn layer_tiles_map(layer: &TileLayer) -> BTreeMap<(u32, u32), u16> {
+    layer
+        .iter_cells()
+        .map(|cell| ((cell.y, cell.x), cell.tile))
+        .collect()
+}
+
+fn diff_tile_cells(before: &TileLayer, after: &TileLayer, use_after_value: bool) -> Vec<TileCell> {
+    let before_map = layer_tiles_map(before);
+    let after_map = layer_tiles_map(after);
+    let mut keys: BTreeSet<(u32, u32)> = BTreeSet::new();
+    keys.extend(before_map.keys().copied());
+    keys.extend(after_map.keys().copied());
+    let mut cells = Vec::new();
+    for (y, x) in keys {
+        let old = before_map.get(&(y, x)).copied().unwrap_or(0);
+        let new = after_map.get(&(y, x)).copied().unwrap_or(0);
+        if old != new {
+            cells.push(TileCell {
+                x,
+                y,
+                tile: if use_after_value { new } else { old },
+            });
+        }
+    }
+    cells
 }
 
 impl Command {
@@ -360,6 +448,86 @@ impl Command {
                         source,
                     })?;
             }
+            Self::PaintTiles {
+                scene,
+                layer,
+                cells,
+            } => {
+                if cells.is_empty() {
+                    return Err(CommandError::EmptyTileCells);
+                }
+                let (si, li) = layer_position(project, *scene, *layer)?;
+                let (cols, rows) = {
+                    let scene_ref = &project.scenes[si];
+                    tile_dimensions(scene_ref, &scene_ref.layers[li])
+                };
+                for cell in cells {
+                    if cell.x >= cols || cell.y >= rows {
+                        return Err(CommandError::TileOutOfBounds {
+                            x: cell.x,
+                            y: cell.y,
+                        });
+                    }
+                }
+                let layer_mut = &mut project.scenes[si].layers[li];
+                for cell in cells {
+                    layer_mut.set_tile(cell.x, cell.y, cell.tile);
+                }
+            }
+            Self::FillTiles {
+                scene,
+                layer,
+                start_x,
+                start_y,
+                tile,
+            } => {
+                let (si, li) = layer_position(project, *scene, *layer)?;
+                let (cols, rows, target) = {
+                    let scene_ref = &project.scenes[si];
+                    let layer_ref = &scene_ref.layers[li];
+                    let (cols, rows) = tile_dimensions(scene_ref, layer_ref);
+                    let target = layer_ref.get_tile(*start_x, *start_y);
+                    (cols, rows, target)
+                };
+                if *start_x >= cols || *start_y >= rows {
+                    return Err(CommandError::TileOutOfBounds {
+                        x: *start_x,
+                        y: *start_y,
+                    });
+                }
+                if target == *tile {
+                    return Err(CommandError::NoChange);
+                }
+                let mut visited: BTreeSet<(u32, u32)> = BTreeSet::new();
+                let mut queue: VecDeque<(u32, u32)> = VecDeque::new();
+                let mut region: Vec<(u32, u32)> = Vec::new();
+                visited.insert((*start_x, *start_y));
+                queue.push_back((*start_x, *start_y));
+                while let Some((x, y)) = queue.pop_front() {
+                    region.push((x, y));
+                    let neighbours = [
+                        (x.wrapping_sub(1), y),
+                        (x + 1, y),
+                        (x, y.wrapping_sub(1)),
+                        (x, y + 1),
+                    ];
+                    for (nx, ny) in neighbours {
+                        if nx >= cols || ny >= rows {
+                            continue;
+                        }
+                        if project.scenes[si].layers[li].get_tile(nx, ny) != target {
+                            continue;
+                        }
+                        if visited.insert((nx, ny)) {
+                            queue.push_back((nx, ny));
+                        }
+                    }
+                }
+                let layer_mut = &mut project.scenes[si].layers[li];
+                for (x, y) in region {
+                    layer_mut.set_tile(x, y, *tile);
+                }
+            }
         }
         Ok(())
     }
@@ -376,6 +544,8 @@ impl IrCommand for Command {
             Self::AddComponent { component, .. } => format!("افزودن {}", component.kind()),
             Self::RemoveComponent { kind, .. } => format!("برداشتن {kind}"),
             Self::SetComponentField { field, .. } => format!("تغییر {field}"),
+            Self::PaintTiles { .. } => "نقاشی کاشی‌ها".to_string(),
+            Self::FillTiles { .. } => "پر کردن محدوده".to_string(),
         }
     }
 
@@ -389,6 +559,8 @@ impl IrCommand for Command {
             Self::AddComponent { component, .. } => format!("Add {}", component.kind()),
             Self::RemoveComponent { kind, .. } => format!("Remove {kind}"),
             Self::SetComponentField { field, .. } => format!("Set {field}"),
+            Self::PaintTiles { .. } => "Paint tiles".to_string(),
+            Self::FillTiles { .. } => "Fill tiles".to_string(),
         }
     }
 
@@ -407,7 +579,7 @@ impl IrCommand for Command {
         Ok(())
     }
 
-    fn inverse(&self, before: &Project, _after: &Project) -> Result<Self, CommandError> {
+    fn inverse(&self, before: &Project, after: &Project) -> Result<Self, CommandError> {
         match self {
             Self::CreateEntity { scene, entity } => Ok(Self::DeleteEntity {
                 scene: *scene,
@@ -495,10 +667,49 @@ impl IrCommand for Command {
                     value: old,
                 })
             }
+            Self::PaintTiles {
+                scene,
+                layer,
+                cells,
+            } => {
+                let target = layer_ref(before, *scene, *layer)?;
+                let mut coordinates: BTreeSet<(u32, u32)> = BTreeSet::new();
+                for cell in cells {
+                    coordinates.insert((cell.y, cell.x));
+                }
+                let old_cells = coordinates
+                    .into_iter()
+                    .map(|(y, x)| TileCell {
+                        x,
+                        y,
+                        tile: target.get_tile(x, y),
+                    })
+                    .collect();
+                Ok(Self::PaintTiles {
+                    scene: *scene,
+                    layer: *layer,
+                    cells: old_cells,
+                })
+            }
+            Self::FillTiles { scene, layer, .. } => {
+                let before_layer = layer_ref(before, *scene, *layer)?;
+                let after_layer = layer_ref(after, *scene, *layer)?;
+                let old_cells = diff_tile_cells(before_layer, after_layer, false);
+                if old_cells.is_empty() {
+                    return Err(CommandError::InverseUnavailable(
+                        "fill changed no cells".to_string(),
+                    ));
+                }
+                Ok(Self::PaintTiles {
+                    scene: *scene,
+                    layer: *layer,
+                    cells: old_cells,
+                })
+            }
         }
     }
 
-    fn changes(&self, _before: &Project, after: &Project) -> Vec<ChangeEvent> {
+    fn changes(&self, before: &Project, after: &Project) -> Vec<ChangeEvent> {
         let scene_of = |entity: Id| {
             locate_entity(after, entity)
                 .ok()
@@ -564,6 +775,31 @@ impl IrCommand for Command {
                     ev = ev.in_scene(scene);
                 }
                 vec![ev]
+            }
+            Self::PaintTiles {
+                scene,
+                layer,
+                cells,
+            } => {
+                vec![ChangeEvent::new(ChangeKind::TilesPainted)
+                    .in_scene(*scene)
+                    .in_layer(*layer)
+                    .with_tiles(cells.clone())]
+            }
+            Self::FillTiles { scene, layer, .. } => {
+                let changed = match (
+                    layer_ref(before, *scene, *layer),
+                    layer_ref(after, *scene, *layer),
+                ) {
+                    (Ok(before_layer), Ok(after_layer)) => {
+                        diff_tile_cells(before_layer, after_layer, true)
+                    }
+                    _ => Vec::new(),
+                };
+                vec![ChangeEvent::new(ChangeKind::TilesPainted)
+                    .in_scene(*scene)
+                    .in_layer(*layer)
+                    .with_tiles(changed)]
             }
         }
     }
@@ -643,6 +879,88 @@ mod tests {
         };
         assert!(bad.apply(&mut target).is_err());
         assert_eq!(serialize_project(&target).unwrap(), bytes);
+    }
+
+    #[test]
+    fn paint_tiles_and_fill_tiles_inverse_restore_exact_state() {
+        let project = crate::starter_project("Tiles");
+        let scene = project.scenes[0].id;
+        let layer = project.scenes[0].layers[0].id;
+        let before = serialize_project(&project).unwrap();
+        let mut after = project.clone();
+        let paint = Command::PaintTiles {
+            scene,
+            layer,
+            cells: vec![
+                TileCell {
+                    x: 1,
+                    y: 1,
+                    tile: 1,
+                },
+                TileCell {
+                    x: 2,
+                    y: 1,
+                    tile: 1,
+                },
+                TileCell {
+                    x: 1,
+                    y: 2,
+                    tile: 1,
+                },
+            ],
+        };
+        paint.apply(&mut after).unwrap();
+        assert_eq!(after.scenes[0].layers[0].get_tile(1, 1), 1);
+        assert_eq!(after.scenes[0].layers[0].chunks.len(), 1);
+        let undo = paint.inverse(&project, &after).unwrap();
+        let mut restored = after.clone();
+        undo.apply(&mut restored).unwrap();
+        assert_eq!(serialize_project(&restored).unwrap(), before);
+
+        let fill = Command::FillTiles {
+            scene,
+            layer,
+            start_x: 0,
+            start_y: 0,
+            tile: 2,
+        };
+        let mut filled = project.clone();
+        fill.apply(&mut filled).unwrap();
+        assert_eq!(filled.scenes[0].layers[0].get_tile(0, 0), 2);
+        assert_eq!(filled.scenes[0].layers[0].get_tile(29, 16), 2);
+        assert_eq!(filled.scenes[0].layers[0].get_tile(1, 1), 2);
+        let fill_undo = fill.inverse(&project, &filled).unwrap();
+        let mut restored = filled.clone();
+        fill_undo.apply(&mut restored).unwrap();
+        assert_eq!(serialize_project(&restored).unwrap(), before);
+        assert_eq!(fill.requires(&filled), Err(CommandError::NoChange));
+    }
+
+    #[test]
+    fn paint_100_tile_stroke_is_within_budget() {
+        let mut project = crate::starter_project("Perf");
+        let scene = project.scenes[0].id;
+        let layer = project.scenes[0].layers[0].id;
+        let cells: Vec<TileCell> = (0..100)
+            .map(|i| TileCell {
+                x: i % 30,
+                y: i / 30,
+                tile: 1,
+            })
+            .collect();
+        let command = Command::PaintTiles {
+            scene,
+            layer,
+            cells,
+        };
+        let started = std::time::Instant::now();
+        command.requires(&project).unwrap();
+        command.apply(&mut project).unwrap();
+        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+        assert!(
+            elapsed_ms <= 16.0,
+            "100-tile stroke took {elapsed_ms:.2} ms (budget 16 ms)"
+        );
     }
 
     #[test]

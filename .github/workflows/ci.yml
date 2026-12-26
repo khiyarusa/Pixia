@@ -43,6 +43,9 @@ jobs:
       - if: steps.check.outputs.run == 'true'
         name: Runtime wasm32 compile check
         run: cargo check -p pixia-runtime-wasm --target wasm32-unknown-unknown
+      - if: steps.check.outputs.run == 'true'
+        name: Browser-preview WASM core freshness
+        run: bash scripts/build_wasm.sh --check
 
   frontend:
     runs-on: ubuntu-latest

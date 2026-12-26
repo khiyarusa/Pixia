@@ -52,6 +52,12 @@ pub enum ValidationError {
     DuplicateComponent { entity: Id, kind: ComponentKind },
     #[error("entity {0} components are not in canonical kind order")]
     NonCanonicalComponentOrder(Id),
+    #[error("scene {scene} layer {layer} has invalid tile data: {reason}")]
+    InvalidTilemap {
+        scene: Id,
+        layer: Id,
+        reason: String,
+    },
     #[error("entity {entity} has an invalid {path}: {reason}")]
     InvalidComponent {
         entity: Id,
@@ -140,6 +146,9 @@ impl Project {
         for scene in &self.scenes {
             register(scene.id, &mut seen_ids, &mut max_id)?;
             scene_ids.insert(scene.id);
+            for layer in &scene.layers {
+                register(layer.id, &mut seen_ids, &mut max_id)?;
+            }
         }
         for entity in self.scenes.iter().flat_map(|s| s.entities.iter()) {
             register(entity.id, &mut seen_ids, &mut max_id)?;
@@ -239,6 +248,81 @@ impl Project {
                     path: format!("scene.{}.size", scene.name),
                     reason: "width and height must be positive".to_string(),
                 });
+            }
+            for layer in &scene.layers {
+                if layer.name.trim().is_empty() {
+                    return Err(ValidationError::EmptyName {
+                        kind: "tile layer",
+                        id: layer.id,
+                    });
+                }
+                if layer.tile_size == 0 {
+                    return Err(ValidationError::InvalidTilemap {
+                        scene: scene.id,
+                        layer: layer.id,
+                        reason: "tile size must be positive".to_string(),
+                    });
+                }
+                let cols = scene.size.width.div_ceil(layer.tile_size);
+                let rows = scene.size.height.div_ceil(layer.tile_size);
+                let mut last_chunk: Option<(u32, u32)> = None;
+                for chunk in &layer.chunks {
+                    let current = (chunk.y, chunk.x);
+                    if let Some(previous) = last_chunk {
+                        if current <= previous {
+                            return Err(ValidationError::InvalidTilemap {
+                                scene: scene.id,
+                                layer: layer.id,
+                                reason: "chunks are not in canonical order".to_string(),
+                            });
+                        }
+                    }
+                    last_chunk = Some(current);
+                    if chunk.cells.is_empty() {
+                        return Err(ValidationError::InvalidTilemap {
+                            scene: scene.id,
+                            layer: layer.id,
+                            reason: "empty chunks are not stored".to_string(),
+                        });
+                    }
+                    let mut last_cell: Option<(u32, u32)> = None;
+                    for cell in &chunk.cells {
+                        if cell.x >= TILE_CHUNK_SIZE || cell.y >= TILE_CHUNK_SIZE {
+                            return Err(ValidationError::InvalidTilemap {
+                                scene: scene.id,
+                                layer: layer.id,
+                                reason: "cell coordinates must be within a 32x32 chunk".to_string(),
+                            });
+                        }
+                        if cell.tile == 0 {
+                            return Err(ValidationError::InvalidTilemap {
+                                scene: scene.id,
+                                layer: layer.id,
+                                reason: "empty cells are not stored".to_string(),
+                            });
+                        }
+                        let current_cell = (cell.y, cell.x);
+                        if let Some(previous) = last_cell {
+                            if current_cell <= previous {
+                                return Err(ValidationError::InvalidTilemap {
+                                    scene: scene.id,
+                                    layer: layer.id,
+                                    reason: "cells are not in canonical order".to_string(),
+                                });
+                            }
+                        }
+                        last_cell = Some(current_cell);
+                        let world_x = chunk.x * TILE_CHUNK_SIZE + cell.x;
+                        let world_y = chunk.y * TILE_CHUNK_SIZE + cell.y;
+                        if world_x >= cols || world_y >= rows {
+                            return Err(ValidationError::InvalidTilemap {
+                                scene: scene.id,
+                                layer: layer.id,
+                                reason: "tile is outside the scene bounds".to_string(),
+                            });
+                        }
+                    }
+                }
             }
             for entity in &scene.entities {
                 if entity.name.trim().is_empty() {
@@ -559,6 +643,79 @@ mod tests {
             project.validate(),
             Err(ValidationError::InvalidComponent { .. })
         ));
+    }
+
+    #[test]
+    fn tile_layer_stores_sparse_chunks_canonically_and_clears() {
+        let mut layer = TileLayer::new(Id(9), "زمین", TileLayerKind::Ground);
+        layer.set_tile(0, 0, 1);
+        layer.set_tile(33, 70, 2);
+        layer.set_tile(33, 70, 3);
+        assert_eq!(layer.get_tile(0, 0), 1);
+        assert_eq!(layer.get_tile(33, 70), 3);
+        assert_eq!(layer.get_tile(32, 32), 0);
+        assert_eq!(layer.chunks.len(), 2);
+        assert_eq!((layer.chunks[0].x, layer.chunks[0].y), (0, 0));
+        assert_eq!((layer.chunks[1].x, layer.chunks[1].y), (1, 2));
+        layer.set_tile(0, 0, 0);
+        assert_eq!(layer.chunks.len(), 1);
+        layer.set_tile(33, 70, 0);
+        assert!(layer.chunks.is_empty());
+    }
+
+    #[test]
+    fn validation_rejects_out_of_bounds_and_non_canonical_tiles() {
+        let mut project = sample_project();
+        let layer_id = project.allocate_id();
+        let mut layer = TileLayer::new(layer_id, "Ground", TileLayerKind::Ground);
+        layer.set_tile(0, 0, 1);
+        // 960x540 / 32 = 30 x 17 tiles; x=30 is outside.
+        layer.set_tile(30, 0, 1);
+        project.scenes[0].layers.push(layer);
+        assert!(matches!(
+            project.validate(),
+            Err(ValidationError::InvalidTilemap { layer, .. }) if layer == layer_id
+        ));
+
+        let mut project = sample_project();
+        let layer_id = project.allocate_id();
+        let mut layer = TileLayer::new(layer_id, "Ground", TileLayerKind::Ground);
+        layer.chunks.push(TileChunk {
+            x: 0,
+            y: 0,
+            cells: vec![
+                TileCell {
+                    x: 1,
+                    y: 0,
+                    tile: 1,
+                },
+                TileCell {
+                    x: 0,
+                    y: 0,
+                    tile: 1,
+                },
+            ],
+        });
+        project.scenes[0].layers.push(layer);
+        assert!(matches!(
+            project.validate(),
+            Err(ValidationError::InvalidTilemap { .. })
+        ));
+    }
+
+    #[test]
+    fn neighbour_mask_and_autotile_cover_all_256_masks() {
+        let mut layer = TileLayer::new(Id(1), "Ground", TileLayerKind::Ground);
+        for y in 0..3 {
+            for x in 0..3 {
+                layer.set_tile(x, y, 1);
+            }
+        }
+        assert_eq!(neighbour_mask(&layer, 1, 1), 0xFF);
+        assert_eq!(neighbour_mask(&layer, 0, 0), 4 | 8 | 16); // E, SE, S occupied
+        for mask in 0_u16..=255 {
+            assert_eq!(autotile_variant(mask as u8), mask);
+        }
     }
 
     #[test]

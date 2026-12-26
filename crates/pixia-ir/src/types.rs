@@ -638,6 +638,7 @@ pub struct Scene {
     pub size: Size,
     pub background: Option<String>,
     pub entities: Vec<Entity>,
+    pub layers: Vec<TileLayer>,
 }
 
 impl Scene {
@@ -648,8 +649,202 @@ impl Scene {
             size: Size::default(),
             background: None,
             entities: Vec::new(),
+            layers: Vec::new(),
         }
     }
+}
+
+/// Sparse chunked tilemap storage (docs/03): 32×32 chunks, only non-empty cells.
+pub const TILE_CHUNK_SIZE: u32 = 32;
+pub const DEFAULT_TILE_SIZE: u32 = 32;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TileLayerKind {
+    Ground,
+    Decoration,
+    Collision,
+    Foreground,
+}
+
+impl TileLayerKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ground => "ground",
+            Self::Decoration => "decoration",
+            Self::Collision => "collision",
+            Self::Foreground => "foreground",
+        }
+    }
+}
+
+/// One painted tile. `x`/`y` are world tile coordinates in commands and local
+/// 0..31 coordinates inside [`TileChunk::cells`]. `tile == 0` means empty.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileCell {
+    pub x: u32,
+    pub y: u32,
+    pub tile: u16,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileChunk {
+    pub x: u32,
+    pub y: u32,
+    /// Non-empty cells sorted canonically by `(y, x)`; local coordinates 0..31.
+    pub cells: Vec<TileCell>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TileLayer {
+    pub id: Id,
+    pub name: String,
+    pub kind: TileLayerKind,
+    pub tile_size: u32,
+    pub visible: bool,
+    /// Chunks sorted canonically by `(y, x)`; empty chunks are never stored.
+    pub chunks: Vec<TileChunk>,
+}
+
+impl TileLayer {
+    pub fn new(id: Id, name: impl Into<String>, kind: TileLayerKind) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            kind,
+            tile_size: DEFAULT_TILE_SIZE,
+            visible: true,
+            chunks: Vec::new(),
+        }
+    }
+
+    /// Reads a tile at world tile coordinates (0 when empty).
+    pub fn get_tile(&self, x: u32, y: u32) -> u16 {
+        let cx = x / TILE_CHUNK_SIZE;
+        let cy = y / TILE_CHUNK_SIZE;
+        let lx = x % TILE_CHUNK_SIZE;
+        let ly = y % TILE_CHUNK_SIZE;
+        let Some(chunk) = self.chunks.iter().find(|c| c.x == cx && c.y == cy) else {
+            return 0;
+        };
+        chunk
+            .cells
+            .iter()
+            .find(|cell| cell.x == lx && cell.y == ly)
+            .map_or(0, |cell| cell.tile)
+    }
+
+    /// Writes a tile at world tile coordinates; `tile == 0` clears the cell.
+    /// Maintains canonical sorted chunks/cells and drops empty chunks.
+    pub fn set_tile(&mut self, x: u32, y: u32, tile: u16) {
+        let cx = x / TILE_CHUNK_SIZE;
+        let cy = y / TILE_CHUNK_SIZE;
+        let lx = x % TILE_CHUNK_SIZE;
+        let ly = y % TILE_CHUNK_SIZE;
+
+        if tile == 0 {
+            if let Some(index) = self
+                .chunks
+                .iter()
+                .position(|chunk| chunk.x == cx && chunk.y == cy)
+            {
+                let chunk = &mut self.chunks[index];
+                chunk.cells.retain(|cell| !(cell.x == lx && cell.y == ly));
+                if chunk.cells.is_empty() {
+                    self.chunks.remove(index);
+                }
+            }
+            return;
+        }
+
+        let chunk_index = match self
+            .chunks
+            .iter()
+            .position(|chunk| chunk.x == cx && chunk.y == cy)
+        {
+            Some(index) => index,
+            None => {
+                let new_chunk = TileChunk {
+                    x: cx,
+                    y: cy,
+                    cells: Vec::new(),
+                };
+                let insert_at = self
+                    .chunks
+                    .iter()
+                    .position(|chunk| (chunk.y, chunk.x) > (cy, cx))
+                    .unwrap_or(self.chunks.len());
+                self.chunks.insert(insert_at, new_chunk);
+                insert_at
+            }
+        };
+
+        let chunk = &mut self.chunks[chunk_index];
+        match chunk
+            .cells
+            .iter_mut()
+            .find(|cell| cell.x == lx && cell.y == ly)
+        {
+            Some(cell) => cell.tile = tile,
+            None => {
+                let insert_at = chunk
+                    .cells
+                    .iter()
+                    .position(|cell| (cell.y, cell.x) > (ly, lx))
+                    .unwrap_or(chunk.cells.len());
+                chunk
+                    .cells
+                    .insert(insert_at, TileCell { x: lx, y: ly, tile });
+            }
+        }
+    }
+
+    /// Iterates painted cells with world tile coordinates, in canonical order.
+    pub fn iter_cells(&self) -> impl Iterator<Item = TileCell> + '_ {
+        self.chunks.iter().flat_map(|chunk| {
+            chunk.cells.iter().map(move |cell| TileCell {
+                x: chunk.x * TILE_CHUNK_SIZE + cell.x,
+                y: chunk.y * TILE_CHUNK_SIZE + cell.y,
+                tile: cell.tile,
+            })
+        })
+    }
+}
+
+/// Returns the 8-neighbour occupancy bitmask around (`x`, `y`) in a layer.
+/// Bits: N=1, NE=2, E=4, SE=8, S=16, SW=32, W=64, NW=128.
+pub fn neighbour_mask(layer: &TileLayer, x: u32, y: u32) -> u8 {
+    const OFFSETS: [(i32, i32, u8); 8] = [
+        (0, -1, 1),
+        (1, -1, 2),
+        (1, 0, 4),
+        (1, 1, 8),
+        (0, 1, 16),
+        (-1, 1, 32),
+        (-1, 0, 64),
+        (-1, -1, 128),
+    ];
+    let mut mask = 0_u8;
+    for (dx, dy, bit) in OFFSETS {
+        let nx = i64::from(x) + i64::from(dx);
+        let ny = i64::from(y) + i64::from(dy);
+        if nx < 0 || ny < 0 {
+            continue;
+        }
+        if layer.get_tile(nx as u32, ny as u32) != 0 {
+            mask |= bit;
+        }
+    }
+    mask
+}
+
+/// Basic autotile rule table: maps a neighbour mask to its variant index.
+/// All 256 masks are covered deterministically; stage 14 deepens the blob table.
+pub const fn autotile_variant(mask: u8) -> u16 {
+    mask as u16
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

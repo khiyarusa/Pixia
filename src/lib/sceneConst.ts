@@ -1,0 +1,32 @@
+// Presentation mapping for the CC0 starter tileset (stage 03 basic palette).
+// Tile ids live in the Rust IR TileCell; images are licensed CC0 Kenney sprites.
+export interface TileSwatch {
+  tile: number;
+  path: string;
+  labelKey: 'tileGrass' | 'tileSpike' | 'tileGem';
+}
+
+export const TILE_PALETTE: readonly TileSwatch[] = [
+  {
+    tile: 1,
+    path: 'assets-cc0/kenney-match3/sprites/tiles/tile-grass.png',
+    labelKey: 'tileGrass',
+  },
+  {
+    tile: 2,
+    path: 'assets-cc0/kenney-match3/sprites/tiles/tile-spikes.png',
+    labelKey: 'tileSpike',
+  },
+  {
+    tile: 3,
+    path: 'assets-cc0/kenney-match3/sprites/tiles/tile-gem.png',
+    labelKey: 'tileGem',
+  },
+];
+
+export function tilePath(tile: number): string | undefined {
+  return TILE_PALETTE.find((swatch) => swatch.tile === tile)?.path;
+}
+
+export const DEFAULT_SPRITE_SCALE = 0.25;
+export const TILE_GRID = 32;

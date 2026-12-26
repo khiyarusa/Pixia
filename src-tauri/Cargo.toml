@@ -14,7 +14,6 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 pixia-commands.workspace = true
 pixia-ir.workspace = true
-serde.workspace = true
 tauri = { version = "2", features = [] }
 
 [dev-dependencies]

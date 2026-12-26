@@ -3,7 +3,7 @@
     "schemaVersion": 1,
     "pixiaVersion": "0.1.0",
     "name": "Golden Slice",
-    "nextId": 6,
+    "nextId": 8,
     "scenes": [
       {
         "id": 1,
@@ -93,6 +93,58 @@
               }
             ]
           }
+        ],
+        "layers": [
+          {
+            "id": 6,
+            "name": "Ground",
+            "kind": "ground",
+            "tileSize": 32,
+            "visible": true,
+            "chunks": [
+              {
+                "x": 0,
+                "y": 0,
+                "cells": [
+                  {
+                    "x": 0,
+                    "y": 0,
+                    "tile": 1
+                  },
+                  {
+                    "x": 1,
+                    "y": 0,
+                    "tile": 1
+                  },
+                  {
+                    "x": 0,
+                    "y": 1,
+                    "tile": 1
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": 7,
+            "name": "Decoration",
+            "kind": "decoration",
+            "tileSize": 32,
+            "visible": true,
+            "chunks": [
+              {
+                "x": 0,
+                "y": 0,
+                "cells": [
+                  {
+                    "x": 3,
+                    "y": 1,
+                    "tile": 3
+                  }
+                ]
+              }
+            ]
+          }
         ]
       }
     ],
@@ -124,7 +176,7 @@
     "labelFa": "2 تغییر",
     "labelEn": "2 edits",
     "actor": "user",
-    "timestampMs": 1798236116291,
+    "timestampMs": 1798240166816,
     "commands": [
       {
         "type": "moveEntity",

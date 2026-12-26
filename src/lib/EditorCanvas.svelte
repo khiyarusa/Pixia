@@ -1,31 +1,163 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { COPY, type Lang } from './i18n';
+  import { COPY, type Lang, type ToolId } from './i18n';
   import { createRenderer, type RendererKind, type SceneRenderer } from './renderer';
+  import type {
+    WorldRect,
+    RenderSprite,
+    RenderOverlayFill,
+    RenderOverlayLine,
+  } from './renderer';
   import {
     clampZoom,
+    screenToWorld,
     stepZoom,
+    worldToScreen,
     zoomAround,
     type CameraState,
   } from './viewport';
+  import type {
+    ChangeEventDto,
+    CommandDto,
+    EntityDto,
+    ProjectDto,
+    SceneDto,
+    SpriteDto,
+    TileCellDto,
+    TileLayerDto,
+    TransformDto,
+  } from './bridge';
+  import { assetUrl } from './assets';
+  import { TILE_GRID, tilePath } from './sceneConst';
 
   interface Props {
     lang: Lang;
+    project: ProjectDto | null;
+    images: ReadonlyMap<string, HTMLImageElement>;
+    events: ChangeEventDto[];
     gridVisible: boolean;
-    sceneWidth?: number;
-    sceneHeight?: number;
+    tool: ToolId;
+    activeLayerId: number | null;
+    activeTile: number;
+    snapEnabled: boolean;
+    selection: number[];
+    onChangeSelection: (ids: number[]) => void;
+    onApply: (
+      commands: CommandDto[],
+      labelFa: string,
+      labelEn: string,
+    ) => Promise<void>;
+    onTilePick: (tile: number) => void;
+    placePulse?: {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      nonce: number;
+    } | null;
     onZoomChange?: (zoom: number) => void;
     onRendererReady?: (kind: RendererKind) => void;
   }
 
   let {
     lang,
+    project,
+    images,
+    events,
     gridVisible,
-    sceneWidth = 960,
-    sceneHeight = 540,
+    tool,
+    activeLayerId,
+    activeTile,
+    snapEnabled,
+    selection,
+    onChangeSelection,
+    onApply,
+    onTilePick,
+    placePulse = null,
     onZoomChange,
     onRendererReady,
   }: Props = $props();
+
+  const labels = $derived(COPY[lang].editor);
+
+  function cmdPair(key:
+    | 'cmdMove'
+    | 'cmdResize'
+    | 'cmdRotate'
+    | 'cmdPaint'
+    | 'cmdErase'
+    | 'cmdFill'
+    | 'cmdPlace'
+    | 'cmdDelete'): [string, string] {
+    return [COPY.fa.editor[key], COPY.en.editor[key]];
+  }
+
+  interface EntityVisual {
+    id: number;
+    sceneId: number;
+    name: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    rotation: number;
+    opacity: number;
+    tint: string;
+    url: string;
+    naturalW: number;
+    naturalH: number;
+    scaleX: number;
+    scaleY: number;
+    transform: TransformDto;
+    sprite: SpriteDto | null;
+  }
+
+  type ResizeHandle = 'nw' | 'ne' | 'sw' | 'se';
+
+  type Interaction =
+    | {
+        kind: 'pan';
+        startClientX: number;
+        startClientY: number;
+        startOffsetX: number;
+        startOffsetY: number;
+      }
+    | {
+        kind: 'move';
+        startWorldX: number;
+        startWorldY: number;
+        anchorOrigX: number;
+        anchorOrigY: number;
+        originals: Array<{ id: number; x: number; y: number }>;
+      }
+    | {
+        kind: 'resize';
+        handle: ResizeHandle;
+        entityId: number;
+        fixedX: number;
+        fixedY: number;
+        naturalWidth: number;
+        naturalHeight: number;
+      }
+    | {
+        kind: 'rotate';
+        entityId: number;
+        centerX: number;
+        centerY: number;
+        startAngle: number;
+        originalRotation: number;
+      }
+    | { kind: 'marquee'; startX: number; startY: number }
+    | {
+        kind: 'brush' | 'rect';
+        erase: boolean;
+        startCell: TileCellDto;
+        lastCell: TileCellDto;
+        sceneId: number;
+        layerId: number;
+        tileSize: number;
+        cells: Map<string, TileCellDto>;
+      };
 
   let wrapperEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
@@ -37,11 +169,65 @@
   let offsetY = $state(0);
   let cssWidth = $state(1);
   let cssHeight = $state(1);
-  let dragging = $state(false);
+  let isPanning = $state(false);
+  let spaceDown = $state(false);
 
+  let movePreview = $state<{ dx: number; dy: number } | null>(null);
+  let resizePreview = $state<{
+    id: number;
+    x: number;
+    y: number;
+    scaleX: number;
+    scaleY: number;
+  } | null>(null);
+  let rotatePreview = $state<{ id: number; rotation: number } | null>(null);
+  let marquee = $state<{ x1: number; y1: number; x2: number; y2: number } | null>(
+    null,
+  );
+  let previewCells = $state<TileCellDto[]>([]);
+  let hoverCell = $state<{ x: number; y: number } | null>(null);
+
+  let interaction: Interaction | null = null;
   let pendingFrame = 0;
-  let lastPointerX = 0;
-  let lastPointerY = 0;
+  let pendingDirty: WorldRect | null = null;
+  let fullRedrawPending = true;
+  let hasRendered = false;
+  let lastPanClient = { x: 0, y: 0 };
+
+  const activeScene = $derived<SceneDto | null>(project?.scenes[0] ?? null);
+  const activeLayer = $derived<TileLayerDto | null>(
+    activeScene?.layers.find((layer) => layer.id === activeLayerId) ??
+      activeScene?.layers[0] ??
+      null,
+  );
+
+  function cameraState(): CameraState {
+    return { zoom, offsetX, offsetY };
+  }
+
+  function sceneDims(): { width: number; height: number } {
+    return activeScene
+      ? { width: activeScene.size.width, height: activeScene.size.height }
+      : { width: 960, height: 540 };
+  }
+
+  function unionRects(a: WorldRect, b: WorldRect): WorldRect {
+    const x = Math.min(a.x, b.x);
+    const y = Math.min(a.y, b.y);
+    const x2 = Math.max(a.x + a.width, b.x + b.width);
+    const y2 = Math.max(a.y + a.height, b.y + b.height);
+    return { x, y, width: x2 - x, height: y2 - y };
+  }
+
+  function requestRender(dirty: WorldRect | null = null): void {
+    if (dirty === null) {
+      fullRedrawPending = true;
+      pendingDirty = null;
+    } else if (!fullRedrawPending) {
+      pendingDirty = pendingDirty ? unionRects(pendingDirty, dirty) : dirty;
+    }
+    scheduleRender();
+  }
 
   function scheduleRender(): void {
     if (pendingFrame) return;
@@ -53,8 +239,32 @@
 
   function renderNow(): void {
     if (!renderer) return;
-    const camera: CameraState = { zoom, offsetX, offsetY };
-    renderer.render({ camera, gridVisible, sceneWidth, sceneHeight });
+    const dims = sceneDims();
+    const dirty = fullRedrawPending || !hasRendered ? null : pendingDirty;
+    renderer.render({
+      camera: cameraState(),
+      gridVisible,
+      sceneWidth: dims.width,
+      sceneHeight: dims.height,
+      images,
+      tiles: tileVisuals,
+      sprites: entityVisuals.map((visual) => ({
+        url: visual.url,
+        x: visual.x,
+        y: visual.y,
+        width: visual.width,
+        height: visual.height,
+        rotation: visual.rotation,
+        opacity: visual.opacity,
+        tint: visual.tint,
+      })),
+      overlayFills: overlay.fills,
+      overlayLines: overlay.lines,
+      dirtyWorld: dirty,
+    });
+    hasRendered = true;
+    fullRedrawPending = false;
+    pendingDirty = null;
   }
 
   function notifyZoom(): void {
@@ -64,7 +274,7 @@
   function applyZoom(next: number): void {
     zoom = clampZoom(next);
     notifyZoom();
-    scheduleRender();
+    requestRender(null);
   }
 
   export function zoomIn(): void {
@@ -80,37 +290,887 @@
     offsetX = 0;
     offsetY = 0;
     notifyZoom();
-    scheduleRender();
+    requestRender(null);
   }
 
-  function onPointerDown(event: PointerEvent): void {
-    if (event.button !== 0 && event.button !== 1) return;
+  export function clientToWorldPoint(
+    clientX: number,
+    clientY: number,
+  ): { x: number; y: number } {
+    return worldFromClient(clientX, clientY);
+  }
+
+  const entityVisuals = $derived.by<EntityVisual[]>(() => {
+    const scene = activeScene;
+    if (!scene || !project) return [];
+    const visuals: EntityVisual[] = [];
+    for (const entity of scene.entities) {
+      const transform = entity.components.find(
+        (component): component is TransformDto => component.type === 'transform',
+      );
+      const sprite = entity.components.find(
+        (component): component is SpriteDto => component.type === 'sprite',
+      );
+      if (!transform) continue;
+      const asset =
+        sprite && sprite.asset !== null
+          ? project.assets.find((item) => item.id === sprite.asset)
+          : undefined;
+      const url = asset ? assetUrl(asset.path) : undefined;
+      if (!url) continue;
+      const image = images.get(url);
+      const naturalW = image?.naturalWidth ?? 128;
+      const naturalH = image?.naturalHeight ?? 128;
+      let x = transform.x;
+      let y = transform.y;
+      let rotation = transform.rotation;
+      let scaleX = transform.scaleX;
+      let scaleY = transform.scaleY;
+      if (movePreview && selection.includes(entity.id)) {
+        x += movePreview.dx;
+        y += movePreview.dy;
+      }
+      if (resizePreview && resizePreview.id === entity.id) {
+        x = resizePreview.x;
+        y = resizePreview.y;
+        scaleX = resizePreview.scaleX;
+        scaleY = resizePreview.scaleY;
+      }
+      if (rotatePreview && rotatePreview.id === entity.id) {
+        rotation = rotatePreview.rotation;
+      }
+      visuals.push({
+        id: entity.id,
+        sceneId: scene.id,
+        name: entity.name,
+        x,
+        y,
+        width: naturalW * scaleX,
+        height: naturalH * scaleY,
+        rotation,
+        opacity: sprite?.opacity ?? 1,
+        tint: sprite?.tint ?? '#ffffff',
+        url,
+        naturalW,
+        naturalH,
+        scaleX,
+        scaleY,
+        transform,
+        sprite: sprite ?? null,
+      });
+    }
+    return visuals;
+  });
+
+  const tileVisuals = $derived.by<RenderSprite[]>(() => {
+    const scene = activeScene;
+    if (!scene) return [];
+    const out: RenderSprite[] = [];
+    for (const layer of scene.layers) {
+      if (!layer.visible || layer.kind === 'collision') continue;
+      const tileSize = layer.tileSize;
+      for (const chunk of layer.chunks) {
+        for (const cell of chunk.cells) {
+          const path = tilePath(cell.tile);
+          const url = path ? assetUrl(path) : undefined;
+          if (!url) continue;
+          const worldX = (chunk.x * 32 + cell.x) * tileSize;
+          const worldY = (chunk.y * 32 + cell.y) * tileSize;
+          out.push({
+            url,
+            x: worldX,
+            y: worldY,
+            width: tileSize,
+            height: tileSize,
+            opacity: 1,
+            tint: '#ffffff',
+          });
+        }
+      }
+    }
+    return out;
+  });
+
+  function cellDirtyRect(cells: TileCellDto[], tileSize: number): WorldRect {
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    for (const cell of cells) {
+      minX = Math.min(minX, cell.x);
+      minY = Math.min(minY, cell.y);
+      maxX = Math.max(maxX, cell.x);
+      maxY = Math.max(maxY, cell.y);
+    }
+    if (!Number.isFinite(minX)) {
+      return { x: 0, y: 0, width: 1, height: 1 };
+    }
+    return {
+      x: minX * tileSize,
+      y: minY * tileSize,
+      width: (maxX - minX + 1) * tileSize,
+      height: (maxY - minY + 1) * tileSize,
+    };
+  }
+
+  interface HandlePositions {
+    nw: { x: number; y: number };
+    ne: { x: number; y: number };
+    sw: { x: number; y: number };
+    se: { x: number; y: number };
+    rotate: { x: number; y: number };
+  }
+
+  function handlePositions(visual: EntityVisual): HandlePositions {
+    const topX = visual.x + visual.width / 2;
+    return {
+      nw: { x: visual.x, y: visual.y },
+      ne: { x: visual.x + visual.width, y: visual.y },
+      sw: { x: visual.x, y: visual.y + visual.height },
+      se: { x: visual.x + visual.width, y: visual.y + visual.height },
+      rotate: { x: topX, y: visual.y - 28 / zoom },
+    };
+  }
+
+  const overlay = $derived.by<{
+    fills: RenderOverlayFill[];
+    lines: RenderOverlayLine[];
+  }>(() => {
+    const fills: RenderOverlayFill[] = [];
+    const lines: RenderOverlayLine[] = [];
+    const scene = activeScene;
+    if (!scene) return { fills, lines };
+
+    // Collision layer cells visible as translucent squares.
+    for (const layer of scene.layers) {
+      if (layer.kind !== 'collision' || !layer.visible) continue;
+      const ts = layer.tileSize;
+      for (const chunk of layer.chunks) {
+        for (const cell of chunk.cells) {
+          fills.push({
+            rect: {
+              x: (chunk.x * 32 + cell.x) * ts,
+              y: (chunk.y * 32 + cell.y) * ts,
+              width: ts,
+              height: ts,
+            },
+            color: '#ff5d5d',
+            alpha: 0.26,
+          });
+        }
+      }
+    }
+
+    // Transient tile paint / rectangle preview.
+    const layerTs = activeLayer?.tileSize ?? TILE_GRID;
+    for (const cell of previewCells) {
+      fills.push({
+        rect: {
+          x: cell.x * layerTs,
+          y: cell.y * layerTs,
+          width: layerTs,
+          height: layerTs,
+        },
+        color: cell.tile === 0 ? '#ff5d5d' : '#ffb020',
+        alpha: cell.tile === 0 ? 0.42 : 0.5,
+      });
+    }
+
+    // Hover cell outline for tile tools.
+    if (
+      hoverCell &&
+      activeLayer &&
+      tool !== 'select' &&
+      tool !== 'fill' &&
+      tool !== 'eyedropper'
+    ) {
+      const ts = activeLayer.tileSize;
+      const x1 = hoverCell.x * ts;
+      const y1 = hoverCell.y * ts;
+      const x2 = x1 + ts;
+      const y2 = y1 + ts;
+      const c = tool === 'eraser' ? '#ff5d5d' : '#ffb020';
+      lines.push({ x1, y1, x2, y2: y1, color: c, alpha: 0.9 });
+      lines.push({ x1: x2, y1, x2, y2, color: c, alpha: 0.9 });
+      lines.push({ x1: x2, y1: y2, x2: x1, y2, color: c, alpha: 0.9 });
+      lines.push({ x1, y1: y2, x2, y2: y1, color: c, alpha: 0.9 });
+    }
+
+    // Marquee band.
+    if (marquee) {
+      const x1 = Math.min(marquee.x1, marquee.x2);
+      const x2 = Math.max(marquee.x1, marquee.x2);
+      const y1 = Math.min(marquee.y1, marquee.y2);
+      const y2 = Math.max(marquee.y1, marquee.y2);
+      fills.push({
+        rect: { x: x1, y: y1, width: x2 - x1, height: y2 - y1 },
+        color: '#4da3ff',
+        alpha: 0.14,
+      });
+      const c = '#4da3ff';
+      lines.push({ x1, y1, x2, y2: y1, color: c, alpha: 0.9 });
+      lines.push({ x1: x2, y1, x2, y2, color: c, alpha: 0.9 });
+      lines.push({ x1: x2, y1: y2, x2: x1, y2, color: c, alpha: 0.9 });
+      lines.push({ x1, y1: y2, x2, y2: y1, color: c, alpha: 0.9 });
+    }
+
+    // Selection outlines + transform handles.
+    const selectedVisuals = entityVisuals.filter((visual) =>
+      selection.includes(visual.id),
+    );
+    const hs = 4 / zoom;
+    for (const visual of selectedVisuals) {
+      const x1 = visual.x;
+      const y1 = visual.y;
+      const x2 = visual.x + visual.width;
+      const y2 = visual.y + visual.height;
+      const c = '#4da3ff';
+      lines.push({ x1, y1, x2, y2: y1, color: c, alpha: 0.95 });
+      lines.push({ x1: x2, y1, x2, y2, color: c, alpha: 0.95 });
+      lines.push({ x1: x2, y1: y2, x2: x1, y2, color: c, alpha: 0.95 });
+      lines.push({ x1, y1: y2, x2, y2: y1, color: c, alpha: 0.95 });
+    }
+    if (tool === 'select' && selectedVisuals.length === 1 && selectedVisuals[0]) {
+      const visual = selectedVisuals[0];
+      const handles = handlePositions(visual);
+      const topCenter = { x: visual.x + visual.width / 2, y: visual.y };
+      lines.push({
+        x1: topCenter.x,
+        y1: topCenter.y,
+        x2: handles.rotate.x,
+        y2: handles.rotate.y,
+        color: '#4da3ff',
+        alpha: 0.75,
+      });
+      for (const handle of [
+        handles.nw,
+        handles.ne,
+        handles.sw,
+        handles.se,
+        handles.rotate,
+      ]) {
+        fills.push({
+          rect: {
+            x: handle.x - hs,
+            y: handle.y - hs,
+            width: hs * 2,
+            height: hs * 2,
+          },
+          color: '#4da3ff',
+          alpha: 1,
+        });
+      }
+    }
+    return { fills, lines };
+  });
+
+  function worldFromClient(clientX: number, clientY: number): { x: number; y: number } {
+    const rect = wrapperEl?.getBoundingClientRect();
+    const localX = rect ? clientX - rect.left : clientX;
+    const localY = rect ? clientY - rect.top : clientY;
+    const dims = sceneDims();
+    return screenToWorld(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      localX,
+      localY,
+    );
+  }
+
+  function clientFromWorld(worldX: number, worldY: number): { x: number; y: number } {
+    const dims = sceneDims();
+    return worldToScreen(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      worldX,
+      worldY,
+    );
+  }
+
+  const pulseBox = $derived.by(() => {
+    if (!placePulse) return null;
+    const dims = sceneDims();
+    const a = worldToScreen(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      placePulse.x,
+      placePulse.y,
+    );
+    const b = worldToScreen(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      placePulse.x + placePulse.width,
+      placePulse.y + placePulse.height,
+    );
+    return {
+      left: a.x,
+      top: a.y,
+      width: Math.max(8, b.x - a.x),
+      height: Math.max(8, b.y - a.y),
+      nonce: placePulse.nonce,
+    };
+  });
+
+  function worldToCell(
+    world: { x: number; y: number },
+    layer: TileLayerDto,
+  ): { x: number; y: number } | null {
+    const scene = activeScene;
+    if (!scene) return null;
+    const cols = Math.ceil(scene.size.width / layer.tileSize);
+    const rows = Math.ceil(scene.size.height / layer.tileSize);
+    const x = Math.floor(world.x / layer.tileSize);
+    const y = Math.floor(world.y / layer.tileSize);
+    if (x < 0 || y < 0 || x >= cols || y >= rows) return null;
+    return { x, y };
+  }
+
+  function getTile(layer: TileLayerDto, x: number, y: number): number {
+    const cx = Math.floor(x / 32);
+    const cy = Math.floor(y / 32);
+    const lx = x % 32;
+    const ly = y % 32;
+    const chunk = layer.chunks.find((item) => item.x === cx && item.y === cy);
+    if (!chunk) return 0;
+    return chunk.cells.find((cell) => cell.x === lx && cell.y === ly)?.tile ?? 0;
+  }
+
+  function cellKey(x: number, y: number): string {
+    return `${x},${y}`;
+  }
+
+  function lineCells(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    tile: number,
+  ): TileCellDto[] {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const steps = Math.max(Math.abs(dx), Math.abs(dy));
+    const cells: TileCellDto[] = [];
+    if (steps === 0) return [{ x: from.x, y: from.y, tile }];
+    for (let i = 0; i <= steps; i += 1) {
+      const x = Math.round(from.x + (dx * i) / steps);
+      const y = Math.round(from.y + (dy * i) / steps);
+      cells.push({ x, y, tile });
+    }
+    return cells;
+  }
+
+  function rectCells(
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+    tile: number,
+  ): TileCellDto[] {
+    const x0 = Math.min(from.x, to.x);
+    const x1 = Math.max(from.x, to.x);
+    const y0 = Math.min(from.y, to.y);
+    const y1 = Math.max(from.y, to.y);
+    const cells: TileCellDto[] = [];
+    for (let y = y0; y <= y1; y += 1) {
+      for (let x = x0; x <= x1; x += 1) {
+        cells.push({ x, y, tile });
+      }
+    }
+    return cells;
+  }
+
+  function capturePointer(event: PointerEvent): void {
     const target = event.currentTarget;
-    if (target instanceof HTMLElement) {
+    if (target instanceof HTMLElement && !target.hasPointerCapture(event.pointerId)) {
       target.setPointerCapture(event.pointerId);
     }
-    dragging = true;
-    lastPointerX = event.clientX;
-    lastPointerY = event.clientY;
-    event.preventDefault();
   }
 
-  function onPointerMove(event: PointerEvent): void {
-    if (!dragging) return;
-    offsetX += event.clientX - lastPointerX;
-    offsetY += event.clientY - lastPointerY;
-    lastPointerX = event.clientX;
-    lastPointerY = event.clientY;
-    scheduleRender();
-  }
-
-  function onPointerUp(event: PointerEvent): void {
-    if (!dragging) return;
-    dragging = false;
+  function releasePointer(event: PointerEvent): void {
     const target = event.currentTarget;
     if (target instanceof HTMLElement && target.hasPointerCapture(event.pointerId)) {
       target.releasePointerCapture(event.pointerId);
     }
+  }
+
+  function updateHover(world: { x: number; y: number } | null): void {
+    if (!activeLayer || !world || tool === 'select' || tool === 'fill' || tool === 'eyedropper') {
+      if (hoverCell) {
+        const oldDirty = cellDirtyRect(
+          [{ x: hoverCell.x, y: hoverCell.y, tile: 1 }],
+          activeLayer?.tileSize ?? TILE_GRID,
+        );
+        hoverCell = null;
+        requestRender(oldDirty);
+      }
+      return;
+    }
+    const cell = worldToCell(world, activeLayer);
+    if (cell?.x === hoverCell?.x && cell?.y === hoverCell?.y) return;
+    const ts = activeLayer.tileSize;
+    const oldDirty = hoverCell
+      ? cellDirtyRect([{ x: hoverCell.x, y: hoverCell.y, tile: 1 }], ts)
+      : null;
+    hoverCell = cell;
+    const newDirty = cell
+      ? cellDirtyRect([{ x: cell.x, y: cell.y, tile: 1 }], ts)
+      : null;
+    if (oldDirty && newDirty) requestRender(unionRects(oldDirty, newDirty));
+    else if (oldDirty) requestRender(oldDirty);
+    else if (newDirty) requestRender(newDirty);
+  }
+
+  function handlePointerDown(event: PointerEvent): void {
+    if (!wrapperEl) return;
+    const rect = wrapperEl.getBoundingClientRect();
+    const localX = event.clientX - rect.left;
+    const localY = event.clientY - rect.top;
+    const world = worldFromClient(event.clientX, event.clientY);
+
+    const wantsPan = event.button === 1 || (event.button === 0 && spaceDown);
+    if (wantsPan) {
+      interaction = {
+        kind: 'pan',
+        startClientX: event.clientX,
+        startClientY: event.clientY,
+        startOffsetX: offsetX,
+        startOffsetY: offsetY,
+      };
+      isPanning = true;
+      capturePointer(event);
+      event.preventDefault();
+      return;
+    }
+    if (event.button !== 0) return;
+    if (!activeScene || !project) return;
+
+    if (tool === 'select') {
+      const selectedVisuals = entityVisuals.filter((visual) =>
+        selection.includes(visual.id),
+      );
+      if (selectedVisuals.length === 1 && selectedVisuals[0]) {
+        const visual = selectedVisuals[0];
+        const handles = handlePositions(visual);
+        const corners: Array<[ResizeHandle, { x: number; y: number }]> = [
+          ['nw', handles.nw],
+          ['ne', handles.ne],
+          ['sw', handles.sw],
+          ['se', handles.se],
+        ];
+        const near = (worldPoint: { x: number; y: number }): boolean => {
+          const screenPoint = clientFromWorld(worldPoint.x, worldPoint.y);
+          return Math.hypot(screenPoint.x - localX, screenPoint.y - localY) <= 11;
+        };
+        if (near(handles.rotate)) {
+          const centerX = visual.x + visual.width / 2;
+          const centerY = visual.y + visual.height / 2;
+          interaction = {
+            kind: 'rotate',
+            entityId: visual.id,
+            centerX,
+            centerY,
+            startAngle: Math.atan2(world.y - centerY, world.x - centerX),
+            originalRotation: visual.rotation,
+          };
+          rotatePreview = { id: visual.id, rotation: visual.rotation };
+          capturePointer(event);
+          return;
+        }
+        for (const [handle, position] of corners) {
+          if (near(position)) {
+            const fixed =
+              handle === 'nw'
+                ? handles.se
+                : handle === 'ne'
+                  ? handles.sw
+                  : handle === 'sw'
+                    ? handles.ne
+                    : handles.nw;
+            interaction = {
+              kind: 'resize',
+              handle,
+              entityId: visual.id,
+              fixedX: fixed.x,
+              fixedY: fixed.y,
+              naturalWidth: visual.naturalW,
+              naturalHeight: visual.naturalH,
+            };
+            resizePreview = {
+              id: visual.id,
+              x: visual.x,
+              y: visual.y,
+              scaleX: visual.scaleX,
+              scaleY: visual.scaleY,
+            };
+            capturePointer(event);
+            return;
+          }
+        }
+      }
+
+      let hit: EntityVisual | null = null;
+      for (let i = entityVisuals.length - 1; i >= 0; i -= 1) {
+        const visual = entityVisuals[i];
+        if (!visual) continue;
+        if (
+          world.x >= visual.x &&
+          world.x <= visual.x + visual.width &&
+          world.y >= visual.y &&
+          world.y <= visual.y + visual.height
+        ) {
+          hit = visual;
+          break;
+        }
+      }
+      if (hit) {
+        if (event.shiftKey) {
+          const next = selection.includes(hit.id)
+            ? selection.filter((id) => id !== hit.id)
+            : [...selection, hit.id];
+          onChangeSelection(next);
+          return;
+        }
+        const nextSelection = selection.includes(hit.id) ? selection : [hit.id];
+        if (!selection.includes(hit.id)) onChangeSelection(nextSelection);
+        const originals = entityVisuals
+          .filter((visual) => nextSelection.includes(visual.id))
+          .map((visual) => ({ id: visual.id, x: visual.x, y: visual.y }));
+        const anchor = originals.find((item) => item.id === hit?.id) ?? originals[0];
+        if (!anchor) return;
+        interaction = {
+          kind: 'move',
+          startWorldX: world.x,
+          startWorldY: world.y,
+          anchorOrigX: anchor.x,
+          anchorOrigY: anchor.y,
+          originals,
+        };
+        movePreview = { dx: 0, dy: 0 };
+        capturePointer(event);
+        requestRender(null);
+        return;
+      }
+      if (!event.shiftKey && selection.length > 0) onChangeSelection([]);
+      interaction = { kind: 'marquee', startX: world.x, startY: world.y };
+      marquee = { x1: world.x, y1: world.y, x2: world.x, y2: world.y };
+      capturePointer(event);
+      requestRender(null);
+      return;
+    }
+
+    if (!activeLayer) return;
+    const cell = worldToCell(world, activeLayer);
+    if (!cell) return;
+    if (tool === 'eyedropper') {
+      const picked = getTile(activeLayer, cell.x, cell.y);
+      if (picked > 0) onTilePick(picked);
+      return;
+    }
+    if (tool === 'fill') {
+      const pair = cmdPair('cmdFill');
+      void onApply(
+        [
+          {
+            type: 'fillTiles',
+            scene: activeScene.id,
+            layer: activeLayer.id,
+            startX: cell.x,
+            startY: cell.y,
+            tile: activeTile,
+          },
+        ],
+        pair[0],
+        pair[1],
+      ).catch(() => undefined);
+      return;
+    }
+    if (tool === 'brush' || tool === 'eraser' || tool === 'rect') {
+      const erase = tool === 'eraser';
+      const paintTile = erase ? 0 : activeTile;
+      const first: TileCellDto = { x: cell.x, y: cell.y, tile: paintTile };
+      interaction = {
+        kind: tool === 'rect' ? 'rect' : 'brush',
+        erase,
+        startCell: first,
+        lastCell: first,
+        sceneId: activeScene.id,
+        layerId: activeLayer.id,
+        tileSize: activeLayer.tileSize,
+        cells: new Map([[cellKey(cell.x, cell.y), first]]),
+      };
+      previewCells = [first];
+      hoverCell = { x: cell.x, y: cell.y };
+      capturePointer(event);
+      requestRender(cellDirtyRect([first], activeLayer.tileSize));
+    }
+  }
+
+  function handlePointerMove(event: PointerEvent): void {
+    const world = worldFromClient(event.clientX, event.clientY);
+    if (!interaction) {
+      updateHover(world);
+      return;
+    }
+    const current = interaction;
+    if (current.kind === 'pan') {
+      offsetX = current.startOffsetX + (event.clientX - current.startClientX);
+      offsetY = current.startOffsetY + (event.clientY - current.startClientY);
+      requestRender(null);
+      return;
+    }
+    if (current.kind === 'move') {
+      let dx = world.x - current.startWorldX;
+      let dy = world.y - current.startWorldY;
+      if (snapEnabled) {
+        dx =
+          Math.round((current.anchorOrigX + dx) / TILE_GRID) * TILE_GRID -
+          current.anchorOrigX;
+        dy =
+          Math.round((current.anchorOrigY + dy) / TILE_GRID) * TILE_GRID -
+          current.anchorOrigY;
+      }
+      movePreview = { dx, dy };
+      requestRender(null);
+      return;
+    }
+    if (current.kind === 'resize') {
+      let x = Math.min(world.x, current.fixedX);
+      let y = Math.min(world.y, current.fixedY);
+      let width = Math.max(4, Math.abs(world.x - current.fixedX));
+      let height = Math.max(4, Math.abs(world.y - current.fixedY));
+      if (snapEnabled) {
+        x = Math.round(x / TILE_GRID) * TILE_GRID;
+        y = Math.round(y / TILE_GRID) * TILE_GRID;
+        width = Math.max(TILE_GRID / 4, Math.round(width / TILE_GRID) * TILE_GRID);
+        height = Math.max(TILE_GRID / 4, Math.round(height / TILE_GRID) * TILE_GRID);
+      }
+      resizePreview = {
+        id: current.entityId,
+        x,
+        y,
+        scaleX: width / current.naturalWidth,
+        scaleY: height / current.naturalHeight,
+      };
+      requestRender(null);
+      return;
+    }
+    if (current.kind === 'rotate') {
+      const angle = Math.atan2(world.y - current.centerY, world.x - current.centerX);
+      let rotation =
+        current.originalRotation + ((angle - current.startAngle) * 180) / Math.PI;
+      if (snapEnabled) rotation = Math.round(rotation / 15) * 15;
+      rotatePreview = { id: current.entityId, rotation };
+      requestRender(null);
+      return;
+    }
+    if (current.kind === 'marquee') {
+      marquee = { x1: current.startX, y1: current.startY, x2: world.x, y2: world.y };
+      requestRender(null);
+      return;
+    }
+    if (current.kind === 'brush' || current.kind === 'rect') {
+      const layer = activeScene?.layers.find((item) => item.id === current.layerId);
+      if (!layer) return;
+      const cell = worldToCell(world, layer);
+      if (!cell) return;
+      const oldDirty =
+        previewCells.length > 0
+          ? cellDirtyRect(previewCells, current.tileSize)
+          : null;
+      const paintTile = current.erase ? 0 : activeTile;
+      if (current.kind === 'brush') {
+        const segment = lineCells(current.lastCell, cell, paintTile);
+        for (const item of segment) {
+          current.cells.set(cellKey(item.x, item.y), item);
+        }
+        current.lastCell = { x: cell.x, y: cell.y, tile: paintTile };
+        previewCells = [...current.cells.values()];
+      } else {
+        previewCells = rectCells(current.startCell, cell, paintTile);
+      }
+      hoverCell = { x: cell.x, y: cell.y };
+      const newDirty = cellDirtyRect(previewCells, current.tileSize);
+      if (oldDirty) requestRender(unionRects(oldDirty, newDirty));
+      else requestRender(newDirty);
+    }
+  }
+
+  function finishInteraction(event: PointerEvent, cancelled = false): void {
+    if (!interaction) return;
+    const current = interaction;
+    interaction = null;
+    releasePointer(event);
+    if (current.kind === 'pan') {
+      isPanning = false;
+      return;
+    }
+    if (cancelled) {
+      movePreview = null;
+      resizePreview = null;
+      rotatePreview = null;
+      marquee = null;
+      previewCells = [];
+      requestRender(null);
+      return;
+    }
+    if (current.kind === 'move') {
+      const preview = movePreview;
+      movePreview = null;
+      if (preview && (Math.abs(preview.dx) > 0.001 || Math.abs(preview.dy) > 0.001)) {
+        const commands: CommandDto[] = current.originals.map((original) => ({
+          type: 'moveEntity',
+          entity: original.id,
+          x: original.x + preview.dx,
+          y: original.y + preview.dy,
+        }));
+        requestRender(null);
+        const pair = cmdPair('cmdMove');
+        void onApply(commands, pair[0], pair[1]).catch(() => undefined);
+      } else {
+        requestRender(null);
+      }
+      return;
+    }
+    if (current.kind === 'resize') {
+      const preview = resizePreview;
+      resizePreview = null;
+      if (preview) {
+        const commands: CommandDto[] = [
+          {
+            type: 'setComponentField',
+            entity: preview.id,
+            kind: 'transform',
+            field: 'x',
+            value: { type: 'number', value: preview.x },
+          },
+          {
+            type: 'setComponentField',
+            entity: preview.id,
+            kind: 'transform',
+            field: 'y',
+            value: { type: 'number', value: preview.y },
+          },
+          {
+            type: 'setComponentField',
+            entity: preview.id,
+            kind: 'transform',
+            field: 'scaleX',
+            value: { type: 'number', value: preview.scaleX },
+          },
+          {
+            type: 'setComponentField',
+            entity: preview.id,
+            kind: 'transform',
+            field: 'scaleY',
+            value: { type: 'number', value: preview.scaleY },
+          },
+        ];
+        requestRender(null);
+        const pair = cmdPair('cmdResize');
+        void onApply(commands, pair[0], pair[1]).catch(
+          () => undefined,
+        );
+      } else {
+        requestRender(null);
+      }
+      return;
+    }
+    if (current.kind === 'rotate') {
+      const preview = rotatePreview;
+      rotatePreview = null;
+      if (preview) {
+        const command: CommandDto = {
+          type: 'setComponentField',
+          entity: preview.id,
+          kind: 'transform',
+          field: 'rotation',
+          value: { type: 'number', value: preview.rotation },
+        };
+        requestRender(null);
+        const pair = cmdPair('cmdRotate');
+        void onApply([command], pair[0], pair[1]).catch(
+          () => undefined,
+        );
+      } else {
+        requestRender(null);
+      }
+      return;
+    }
+    if (current.kind === 'marquee') {
+      const rect = marquee;
+      marquee = null;
+      if (rect && (Math.abs(rect.x2 - rect.x1) > 2 || Math.abs(rect.y2 - rect.y1) > 2)) {
+        const x1 = Math.min(rect.x1, rect.x2);
+        const x2 = Math.max(rect.x1, rect.x2);
+        const y1 = Math.min(rect.y1, rect.y2);
+        const y2 = Math.max(rect.y1, rect.y2);
+        const ids = entityVisuals
+          .filter((visual) => {
+            const cx = visual.x + visual.width / 2;
+            const cy = visual.y + visual.height / 2;
+            return cx >= x1 && cx <= x2 && cy >= y1 && cy <= y2;
+          })
+          .map((visual) => visual.id);
+        onChangeSelection(ids);
+      }
+      requestRender(null);
+      return;
+    }
+    if (current.kind === 'brush' || current.kind === 'rect') {
+      const cells = previewCells.slice();
+      const dirty = cellDirtyRect(cells, current.tileSize);
+      previewCells = [];
+      if (cells.length > 0) {
+        requestRender(dirty);
+        const command: CommandDto = {
+          type: 'paintTiles',
+          scene: current.sceneId,
+          layer: current.layerId,
+          cells,
+        };
+        const pair = cmdPair(current.erase ? 'cmdErase' : 'cmdPaint');
+        void onApply([command], pair[0], pair[1]).catch(() => undefined);
+      } else {
+        requestRender(null);
+      }
+    }
+  }
+
+  function handlePointerLeave(): void {
+    if (!interaction) updateHover(null);
+  }
+
+  function handleWheel(event: WheelEvent): void {
+    event.preventDefault();
+    if (!canvasEl) return;
+    const rect = canvasEl.getBoundingClientRect();
+    const cursorX = event.clientX - rect.left;
+    const cursorY = event.clientY - rect.top;
+    const dims = sceneDims();
+    const nextZoom = stepZoom(zoom, event.deltaY < 0 ? 1 : -1);
+    const nextCamera = zoomAround(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      cursorX,
+      cursorY,
+      nextZoom,
+    );
+    zoom = nextCamera.zoom;
+    offsetX = nextCamera.offsetX;
+    offsetY = nextCamera.offsetY;
+    notifyZoom();
+    requestRender(null);
   }
 
   onMount(() => {
@@ -131,39 +1191,34 @@
       cssWidth = Math.max(1, rect.width);
       cssHeight = Math.max(1, rect.height);
       renderer?.resize(cssWidth, cssHeight, window.devicePixelRatio || 1);
-      scheduleRender();
+      requestRender(null);
     };
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(wrapper);
+    wrapper.addEventListener('wheel', handleWheel, { passive: false });
 
-    const onWheel = (event: WheelEvent): void => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.code !== 'Space') return;
+      const target = event.target;
+      if (
+        target instanceof HTMLElement &&
+        ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(target.tagName)
+      ) {
+        return;
+      }
+      spaceDown = true;
       event.preventDefault();
-      const rect = canvas.getBoundingClientRect();
-      const cursorX = event.clientX - rect.left;
-      const cursorY = event.clientY - rect.top;
-      const direction = event.deltaY < 0 ? 1 : -1;
-      const nextZoom = stepZoom(zoom, direction);
-      const nextCamera = zoomAround(
-        { zoom, offsetX, offsetY },
-        cssWidth,
-        cssHeight,
-        sceneWidth,
-        sceneHeight,
-        cursorX,
-        cursorY,
-        nextZoom,
-      );
-      zoom = nextCamera.zoom;
-      offsetX = nextCamera.offsetX;
-      offsetY = nextCamera.offsetY;
-      notifyZoom();
-      scheduleRender();
     };
-    wrapper.addEventListener('wheel', onWheel, { passive: false });
-
+    const onKeyUp = (event: KeyboardEvent): void => {
+      if (event.code === 'Space') spaceDown = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
     return () => {
-      wrapper.removeEventListener('wheel', onWheel);
+      wrapper.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
       observer.disconnect();
       if (pendingFrame) cancelAnimationFrame(pendingFrame);
       renderer?.destroy();
@@ -172,30 +1227,101 @@
   });
 
   $effect(() => {
-    // Track viewport/grid props and repaint on change (coalesced by rAF).
-    void cssWidth;
-    void cssHeight;
-    void gridVisible;
-    void sceneWidth;
-    void sceneHeight;
-    void rendererKind;
-    if (renderer) scheduleRender();
+    // Change-event driven repaint: tile commands use dirty world rects.
+    const scene = activeScene;
+    const currentEvents = events;
+    const _images = images;
+    const layer = activeLayer;
+    if (!project || !scene) {
+      requestRender(null);
+      return;
+    }
+    let dirty: WorldRect | null = null;
+    const onlyTiles =
+      currentEvents.length > 0 &&
+      currentEvents.every((event) => event.kind === 'tilesPainted');
+    if (onlyTiles && layer) {
+      let minX = Number.POSITIVE_INFINITY;
+      let minY = Number.POSITIVE_INFINITY;
+      let maxX = Number.NEGATIVE_INFINITY;
+      let maxY = Number.NEGATIVE_INFINITY;
+      let valid = true;
+      for (const event of currentEvents) {
+        if (
+          event.sceneId !== scene.id ||
+          event.layerId !== layer.id ||
+          !event.tiles ||
+          event.tiles.length === 0
+        ) {
+          valid = false;
+          break;
+        }
+        for (const tile of event.tiles) {
+          minX = Math.min(minX, tile.x);
+          minY = Math.min(minY, tile.y);
+          maxX = Math.max(maxX, tile.x);
+          maxY = Math.max(maxY, tile.y);
+        }
+      }
+      if (valid && Number.isFinite(minX)) {
+        dirty = {
+          x: minX * layer.tileSize,
+          y: minY * layer.tileSize,
+          width: (maxX - minX + 1) * layer.tileSize,
+          height: (maxY - minY + 1) * layer.tileSize,
+        };
+      }
+    }
+    requestRender(dirty);
   });
+
+  $effect(() => {
+    // Full repaint for chrome/selection/tool/grid/image changes.
+    void gridVisible;
+    void tool;
+    void activeLayerId;
+    void selection;
+    void images;
+    void rendererKind;
+    void activeTile;
+    requestRender(null);
+  });
+
+  function handlePointerUp(event: PointerEvent): void {
+    finishInteraction(event);
+  }
+
+  function handlePointerCancel(event: PointerEvent): void {
+    finishInteraction(event, true);
+  }
 </script>
 
 <div
-  class="canvas-shell {dragging ? 'grabbing' : ''}"
+  class="canvas-shell {isPanning
+    ? 'grabbing'
+    : ''} {spaceDown ? 'pan-ready' : ''} {tool !== 'select'
+    ? 'tool-paint'
+    : ''}"
   bind:this={wrapperEl}
   data-renderer={rendererKind}
   role="application"
-  aria-label={COPY[lang].editor.editorHint}
-  title={COPY[lang].editor.editorHint}
-  onpointerdown={onPointerDown}
-  onpointermove={onPointerMove}
-  onpointerup={onPointerUp}
-  onpointercancel={onPointerUp}
+  aria-label={labels.editorHint}
+  title={labels.editorHint}
+  onpointerdown={handlePointerDown}
+  onpointermove={handlePointerMove}
+  onpointerup={handlePointerUp}
+  onpointercancel={handlePointerCancel}
+  onpointerleave={handlePointerLeave}
 >
   <canvas class="scene-canvas" bind:this={canvasEl}></canvas>
+  {#if pulseBox}
+    {#key pulseBox.nonce}
+      <div
+        class="place-pulse"
+        style="left: {pulseBox.left}px; top: {pulseBox.top}px; width: {pulseBox.width}px; height: {pulseBox.height}px;"
+      ></div>
+    {/key}
+  {/if}
 </div>
 
 <style>
@@ -209,7 +1335,19 @@
     user-select: none;
   }
 
+  .canvas-shell.pan-ready {
+    cursor: grab;
+  }
+
   .canvas-shell.grabbing {
+    cursor: grabbing;
+  }
+
+  .canvas-shell.tool-paint {
+    cursor: crosshair;
+  }
+
+  .canvas-shell.tool-paint.grabbing {
     cursor: grabbing;
   }
 
@@ -218,5 +1356,31 @@
     width: 100%;
     height: 100%;
     image-rendering: pixelated;
+  }
+
+  .place-pulse {
+    position: absolute;
+    pointer-events: none;
+    border: 2px solid var(--accent);
+    border-radius: 8px;
+    box-shadow:
+      0 0 0 4px rgb(255 176 32 / 0.22),
+      0 0 18px rgb(255 176 32 / 0.35);
+    animation: place-ring 220ms cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+  }
+
+  @keyframes place-ring {
+    0% {
+      transform: scale(1.16);
+      opacity: 0.95;
+    }
+    55% {
+      transform: scale(0.96);
+      opacity: 0.8;
+    }
+    100% {
+      transform: scale(1.04);
+      opacity: 0;
+    }
   }
 </style>

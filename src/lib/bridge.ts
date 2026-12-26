@@ -105,12 +105,34 @@ export interface EntityDto {
   components: ComponentDto[];
 }
 
+export interface TileCellDto {
+  x: number;
+  y: number;
+  tile: number;
+}
+
+export interface TileChunkDto {
+  x: number;
+  y: number;
+  cells: TileCellDto[];
+}
+
+export interface TileLayerDto {
+  id: IdDto;
+  name: string;
+  kind: 'ground' | 'decoration' | 'collision' | 'foreground';
+  tileSize: number;
+  visible: boolean;
+  chunks: TileChunkDto[];
+}
+
 export interface SceneDto {
   id: IdDto;
   name: string;
   size: { width: number; height: number };
   background: string | null;
   entities: EntityDto[];
+  layers: TileLayerDto[];
 }
 
 export interface AssetDto {
@@ -174,6 +196,15 @@ export type CommandDto =
       kind: ComponentKindDto;
       field: string;
       value: FieldValueDto;
+    }
+  | { type: 'paintTiles'; scene: IdDto; layer: IdDto; cells: TileCellDto[] }
+  | {
+      type: 'fillTiles';
+      scene: IdDto;
+      layer: IdDto;
+      startX: number;
+      startY: number;
+      tile: number;
     };
 
 export type ChangeKindDto =
@@ -184,7 +215,8 @@ export type ChangeKindDto =
   | 'sceneRenamed'
   | 'componentAdded'
   | 'componentRemoved'
-  | 'fieldSet';
+  | 'fieldSet'
+  | 'tilesPainted';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -192,6 +224,8 @@ export interface ChangeEventDto {
   entityId?: IdDto;
   componentKind?: ComponentKindDto;
   field?: string;
+  layerId?: IdDto;
+  tiles?: TileCellDto[];
 }
 
 export interface TransactionDto {
@@ -221,6 +255,53 @@ export interface ApplyResponseDto {
 export interface BridgeErrorDto {
   code: string;
   message: string;
+}
+
+export interface SessionSnapshotDto {
+  schemaVersion: number;
+  project: ProjectDto;
+  undoDepth: number;
+  redoDepth: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabelFa: string | null;
+  undoLabelEn: string | null;
+  redoLabelFa: string | null;
+  redoLabelEn: string | null;
+  events: ChangeEventDto[];
+}
+
+export type CoreRequestDto =
+  | { method: 'bridgeInfo' }
+  | { method: 'newProject'; name: string }
+  | { method: 'useProject'; project: ProjectDto }
+  | { method: 'snapshot' }
+  | {
+      method: 'applyCommands';
+      actor: ActorDto;
+      commands: CommandDto[];
+      labelFa?: string | null;
+      labelEn?: string | null;
+    }
+  | { method: 'undo' }
+  | { method: 'redo' }
+  | { method: 'historyJson' }
+  | {
+      method: 'placeEntity';
+      scene: IdDto;
+      name: string;
+      assetId: IdDto;
+      x: number;
+      y: number;
+      scale: number;
+    };
+
+export interface CoreResponseDto {
+  ok: boolean;
+  snapshot?: SessionSnapshotDto;
+  bridgeInfo?: BridgeInfoDto;
+  historyJson?: string;
+  error?: BridgeErrorDto;
 }
 
 // ---- Typed invocation wrappers ----
@@ -346,6 +427,35 @@ export function isEntityDto(value: unknown): value is EntityDto {
   );
 }
 
+export function isTileCellDto(value: unknown): value is TileCellDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    isFiniteNumber(value.tile)
+  );
+}
+
+export function isTileLayerDto(value: unknown): value is TileLayerDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    ['ground', 'decoration', 'collision', 'foreground'].includes(String(value.kind)) &&
+    isFiniteNumber(value.tileSize) &&
+    isBool(value.visible) &&
+    Array.isArray(value.chunks) &&
+    value.chunks.every(
+      (chunk) =>
+        isRecord(chunk) &&
+        isFiniteNumber(chunk.x) &&
+        isFiniteNumber(chunk.y) &&
+        Array.isArray(chunk.cells) &&
+        chunk.cells.every(isTileCellDto),
+    )
+  );
+}
+
 export function isSceneDto(value: unknown): value is SceneDto {
   return (
     isRecord(value) &&
@@ -356,7 +466,9 @@ export function isSceneDto(value: unknown): value is SceneDto {
     isFiniteNumber(value.size.height) &&
     (value.background === null || isString(value.background)) &&
     Array.isArray(value.entities) &&
-    value.entities.every(isEntityDto)
+    value.entities.every(isEntityDto) &&
+    Array.isArray(value.layers) &&
+    value.layers.every(isTileLayerDto)
   );
 }
 
@@ -457,6 +569,21 @@ export function isCommandDto(value: unknown): value is CommandDto {
         isString(value.field) &&
         isFieldValueDto(value.value)
       );
+    case 'paintTiles':
+      return (
+        isFiniteNumber(value.scene) &&
+        isFiniteNumber(value.layer) &&
+        Array.isArray(value.cells) &&
+        value.cells.every(isTileCellDto)
+      );
+    case 'fillTiles':
+      return (
+        isFiniteNumber(value.scene) &&
+        isFiniteNumber(value.layer) &&
+        isFiniteNumber(value.startX) &&
+        isFiniteNumber(value.startY) &&
+        isFiniteNumber(value.tile)
+      );
     default:
       return false;
   }
@@ -496,4 +623,40 @@ export function isBridgeInfoDto(value: unknown): value is BridgeInfoDto {
     isFiniteNumber(value.historySchemaVersion) &&
     isFiniteNumber(value.defaultHistoryLimit)
   );
+}
+
+export function isSessionSnapshotDto(value: unknown): value is SessionSnapshotDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.schemaVersion) &&
+    isProjectDto(value.project) &&
+    isFiniteNumber(value.undoDepth) &&
+    isFiniteNumber(value.redoDepth) &&
+    isBool(value.canUndo) &&
+    isBool(value.canRedo) &&
+    Array.isArray(value.events)
+  );
+}
+
+export function isCoreResponseDto(value: unknown): value is CoreResponseDto {
+  if (!isRecord(value) || !isBool(value.ok)) return false;
+  if (value.snapshot !== undefined && !isSessionSnapshotDto(value.snapshot)) {
+    return false;
+  }
+  if (value.bridgeInfo !== undefined && !isBridgeInfoDto(value.bridgeInfo)) {
+    return false;
+  }
+  if (value.historyJson !== undefined && !isString(value.historyJson)) {
+    return false;
+  }
+  if (value.error !== undefined) {
+    if (
+      !isRecord(value.error) ||
+      !isString(value.error.code) ||
+      !isString(value.error.message)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }

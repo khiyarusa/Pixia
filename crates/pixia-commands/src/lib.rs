@@ -10,11 +10,18 @@
 mod bus;
 mod command;
 mod history;
+mod session;
+#[cfg(target_arch = "wasm32")]
+mod wasm;
 
 pub use bus::CommandBus;
 pub use command::{new_scene_with_id, ChangeEvent, ChangeKind, Command, CommandError, IrCommand};
 pub use history::{
     History, HistoryError, LogEntry, Transaction, DEFAULT_HISTORY_LIMIT, HISTORY_SCHEMA_VERSION,
+};
+pub use session::{
+    apply_in_session, handle_core_request, starter_project, CommandSession, CoreRequest,
+    CoreResponse, SessionSnapshot, SESSION_SCHEMA_VERSION,
 };
 
 /// Re-exported actor identity for logs and history (shared with the AI agent).
@@ -49,6 +56,53 @@ pub struct ApplyResponse {
     pub transaction: Transaction,
     pub undo_depth: usize,
     pub redo_depth: usize,
+}
+
+/// Typed error DTO shared by Tauri and WASM bridges (mirrors TS `BridgeErrorDto`).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeErrorInfo {
+    pub code: String,
+    pub message: String,
+}
+
+impl BridgeErrorInfo {
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+
+    pub fn no_session() -> Self {
+        Self::new("noSession", "no project is open in the core session")
+    }
+}
+
+impl From<CommandError> for BridgeErrorInfo {
+    fn from(error: CommandError) -> Self {
+        let code = match &error {
+            CommandError::SceneNotFound(_) => "sceneNotFound",
+            CommandError::EntityNotFound(_) => "entityNotFound",
+            CommandError::EntityAlreadyExists(_) => "entityAlreadyExists",
+            CommandError::ComponentNotFound { .. } => "componentNotFound",
+            CommandError::ComponentAlreadyExists { .. } => "componentAlreadyExists",
+            CommandError::CannotRemoveTransform(_) => "cannotRemoveTransform",
+            CommandError::EmptyName { .. } => "emptyName",
+            CommandError::InvalidField { .. } => "invalidField",
+            CommandError::Validation(_) => "validation",
+            CommandError::EmptyTransaction => "emptyTransaction",
+            CommandError::InverseUnavailable(_) => "inverseUnavailable",
+            CommandError::LayerNotFound { .. } => "layerNotFound",
+            CommandError::EmptyTileCells => "emptyTileCells",
+            CommandError::TileOutOfBounds { .. } => "tileOutOfBounds",
+            CommandError::NoChange => "noChange",
+        };
+        Self {
+            code: code.to_string(),
+            message: error.to_string(),
+        }
+    }
 }
 
 /// Applies one command batch to a project without carrying UI history state.

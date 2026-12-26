@@ -1,3 +1,4 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use pixia_ir::{Project, ValidationError};
@@ -207,11 +208,21 @@ impl CommandBus {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// Browser-preview WASM has no system clock: use a monotonic counter so every
+/// transaction still gets a unique, ordered timestamp in the audit log.
+#[cfg(target_arch = "wasm32")]
+fn now_ms() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(1);
+    COUNTER.fetch_add(1, Ordering::Relaxed)
 }
 
 #[cfg(test)]

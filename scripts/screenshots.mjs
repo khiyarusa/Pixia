@@ -104,7 +104,13 @@ async function waitForPaint(page) {
 async function openEditorFromHome(page) {
   await page.locator('[data-choice="template"]').click();
   await page.locator('.editor-root').waitFor();
-  await waitForPaint(page);
+  await page.waitForFunction(() => {
+    const root = document.querySelector('.editor-root');
+    return (
+      root?.getAttribute('data-project-ready') === 'true' &&
+      Number(root?.getAttribute('data-assets-loaded')) >= 5
+    );
+  });
   // Wait for canvas renderer boot (WebGL2 default, Canvas2D on forced fallback).
   await page.waitForFunction(() => {
     const shell = document.querySelector('.canvas-shell');
@@ -112,6 +118,57 @@ async function openEditorFromHome(page) {
     return kind === 'webgl2' || kind === 'canvas2d';
   });
   await waitForPaint(page);
+}
+
+function worldToClient(viewport, worldX, worldY) {
+  // Scene 960x540 centered at 100% zoom with zero pan offset.
+  return {
+    x: viewport.width / 2 + (worldX - 480),
+    y: viewport.height / 2 + (worldY - 270),
+  };
+}
+
+async function waitForAttr(page, name, expected) {
+  await page.waitForFunction(
+    ([attr, value]) =>
+      document.querySelector('.editor-root')?.getAttribute(attr) === value,
+    [name, String(expected)],
+  );
+}
+
+async function waitForFunctionNoPanel(page) {
+  await page.waitForFunction(
+    () => !document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+  );
+}
+
+async function undoDepth(page) {
+  return Number(
+    await page.locator('.editor-root').getAttribute('data-undo-depth'),
+  );
+}
+
+async function redoDepth(page) {
+  return Number(
+    await page.locator('.editor-root').getAttribute('data-redo-depth'),
+  );
+}
+
+async function clickWorld(page, viewport, worldX, worldY) {
+  const point = worldToClient(viewport, worldX, worldY);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.up();
+  return point;
+}
+
+async function dragWorld(page, viewport, fromWorld, toWorld, steps = 12) {
+  const from = worldToClient(viewport, fromWorld.x, fromWorld.y);
+  const to = worldToClient(viewport, toWorld.x, toWorld.y);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps });
+  await page.mouse.up();
 }
 
 function nonBackgroundPixels(buffer) {
@@ -215,6 +272,9 @@ try {
         vazirmatn: document.fonts.check('16px Vazirmatn'),
         title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
         overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        tools: document.querySelectorAll('[data-testid^="tool-"][data-tool]').length,
+        layers: document.querySelectorAll('[data-testid^="layer-"]').length,
+        dock: Boolean(document.querySelector('[data-testid="tool-dock"]')),
       };
     });
     check(editorFa.topbarH === 44, `${viewport.tag} editor topbar is 44px (${editorFa.topbarH})`);
@@ -232,6 +292,8 @@ try {
     check(editorFa.vazirmatn, `${viewport.tag} Vazirmatn in editor`);
     check(editorFa.overflow <= 1, `${viewport.tag} editor no horizontal overflow (${editorFa.overflow})`);
     check(editorFa.title === 'پلتفرمر کوچولو', `${viewport.tag} project name from template choice`);
+    check(editorFa.dock && editorFa.tools === 6, `${viewport.tag} tile/scene tool dock has 6 tools`);
+    check(editorFa.layers === 3, `${viewport.tag} three layer chips (ground/decoration/collision)`);
     captureAndCompare(`editor-fa-${viewport.tag}.png`, await page.screenshot());
 
     // Inspector overlay: open 280px panel, stays overlay (canvas still >= 90%),
@@ -252,12 +314,14 @@ try {
         visible: panel ? panel.width > 0 : false,
         share,
         panelText: document.querySelector('[data-testid="inspector"]')?.textContent ?? '',
+        assets: document.querySelectorAll('[data-testid^="asset-"]').length,
       };
     });
     check(inspectorFa.width === 280, `${viewport.tag} inspector overlay is 280px (${inspectorFa.width})`);
     check(inspectorFa.share >= 0.9, `${viewport.tag} canvas still >=90% with inspector open (${(inspectorFa.share * 100).toFixed(1)}%)`);
+    check(inspectorFa.assets === 5, `${viewport.tag} asset tray shows 5 real CC0 sprites`);
     check(
-      inspectorFa.panelText.includes('کتابخانهٔ دارایی‌ها'),
+      inspectorFa.panelText.includes('اسپرایت‌ها'),
       `${viewport.tag} assets panel copy honest`,
     );
     if (viewport.tag === '1280x800') {
@@ -346,6 +410,205 @@ try {
       `${viewport.tag} F5 wired (play stub toast)`,
     );
     await page.waitForFunction(() => !document.querySelector('.toast.show'));
+
+    // ---- Stage 03: drag sprite, paint tiles, undo x3, redo x2, screenshots ----
+    await page.locator('[data-section="assets"]').click();
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+    );
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="asset-"]').length === 5,
+    );
+    const heroBox = await page.locator('[data-asset="Hero"]').boundingBox();
+    const dropPoint = worldToClient(viewport, 240, 200);
+    if (heroBox) {
+      await page.mouse.move(heroBox.x + heroBox.width / 2, heroBox.y + heroBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(dropPoint.x, dropPoint.y, { steps: 10 });
+      await page.mouse.up();
+    }
+    await waitForAttr(page, 'data-entity-count', 1);
+    check((await undoDepth(page)) === 1, `${viewport.tag} drag sprite = one transaction (undo depth 1)`);
+    check(
+      (await page.locator('.editor-root').getAttribute('data-selected-count')) === '1',
+      `${viewport.tag} placed sprite is selected`,
+    );
+    check(
+      (await page.locator('.place-pulse').count()) > 0,
+      `${viewport.tag} placement squash+ring pulse appears`,
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+    );
+
+    // Brush stroke on ground layer.
+    await page.locator('[data-testid="tool-brush"]').click();
+    await dragWorld(page, viewport, { x: 2.5 * 32, y: 13.5 * 32 }, { x: 9.5 * 32, y: 13.5 * 32 }, 14);
+    await waitForAttr(page, 'data-undo-depth', 2);
+    const strokeMs = Number(
+      await page.locator('.editor-root').getAttribute('data-last-command-ms'),
+    );
+    check(
+      strokeMs <= 16,
+      `${viewport.tag} paint stroke command within 16ms budget (${strokeMs.toFixed(2)}ms)`,
+    );
+    check(
+      /paint/i.test((await page.locator('[data-testid="undo-btn"]').getAttribute('title')) ?? ''),
+      `${viewport.tag} paint transaction has a human history label`,
+    );
+
+    // Rectangle of gems on decoration layer.
+    await page.locator('[data-testid="tile-3"]').click();
+    await page.locator('[data-testid="layer-decoration"]').click();
+    await page.locator('[data-testid="tool-rect"]').click();
+    await dragWorld(page, viewport, { x: 4.5 * 32, y: 10.5 * 32 }, { x: 6.5 * 32, y: 11.5 * 32 }, 6);
+    await waitForAttr(page, 'data-undo-depth', 3);
+    check(
+      (await page.locator('[data-testid="layer-decoration"]').getAttribute('aria-pressed')) === 'true',
+      `${viewport.tag} layer chip switches to decoration`,
+    );
+
+    // Undo x3 returns to the empty initial project.
+    for (let step = 2; step >= 0; step -= 1) {
+      await page.locator('[data-testid="undo-btn"]').click();
+      await waitForAttr(page, 'data-undo-depth', step);
+    }
+    check((await redoDepth(page)) === 3, `${viewport.tag} undo x3 fills redo stack (3)`);
+    check(
+      (await page.locator('.editor-root').getAttribute('data-entity-count')) === '0',
+      `${viewport.tag} undo x3 removes the placed sprite`,
+    );
+    // Redo x2 restores sprite + ground stroke, not the gem rectangle.
+    for (let step = 1; step <= 2; step += 1) {
+      await page.locator('[data-testid="redo-btn"]').click();
+      await waitForAttr(page, 'data-undo-depth', step);
+    }
+    check(
+      (await page.locator('.editor-root').getAttribute('data-entity-count')) === '1' &&
+        (await redoDepth(page)) === 1,
+      `${viewport.tag} redo x2 restores sprite + tiles (1 redo left)`,
+    );
+
+    // Select sprite: handles + inspector binding, then fa/en screenshots.
+    await page.locator('[data-testid="tool-select"]').click();
+    await page.locator('[data-testid="layer-ground"]').click();
+    await clickWorld(page, viewport, 240, 208);
+    await waitForAttr(page, 'data-selected-count', 1);
+    check((await undoDepth(page)) === 2, `${viewport.tag} clicking a sprite selects without an edit`);
+    await page.locator('[data-section="scene"]').click();
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+    );
+    await waitForPaint(page);
+    check(
+      await page.locator('[data-testid="selection-card"]').isVisible(),
+      `${viewport.tag} inspector binds selected Transform`,
+    );
+    const initialX = await page.locator('[data-testid="field-x"]').inputValue();
+    check(initialX === '224', `${viewport.tag} snapped sprite X is 224 (got ${initialX})`);
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
+    await waitForPaint(page);
+    captureAndCompare(`scene-en-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+    captureAndCompare(`scene-fa-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+
+    if (viewport.tag === '1280x800') {
+      // Inspector binding edits through commands.
+      const fieldX = page.locator('[data-testid="field-x"]');
+      await fieldX.fill('96');
+      await fieldX.press('Tab');
+      await waitForAttr(page, 'data-undo-depth', 3);
+      check((await fieldX.inputValue()) === '96', 'inspector Transform field edits via command');
+
+      // Arrow nudge 1px / Shift 10px.
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
+      await page.keyboard.press('ArrowRight');
+      await waitForAttr(page, 'data-undo-depth', 4);
+      await page.keyboard.press('Shift+ArrowRight');
+      await waitForAttr(page, 'data-undo-depth', 5);
+      check((await fieldX.inputValue()) === '107', 'arrow nudge moves selection 1px / 10px');
+
+      // Click-to-place second sprite, then rubber-band multi-select.
+      await page.locator('[data-section="assets"]').click();
+      await page.waitForFunction(() =>
+        document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+      );
+      await page.locator('[data-asset="Sparkle"]').click();
+      await waitForAttr(page, 'data-entity-count', 2);
+      await page.keyboard.press('Escape');
+      await waitForFunctionNoPanel(page);
+      await page.locator('[data-testid="tool-select"]').click();
+      await dragWorld(page, viewport, { x: 10, y: 80 }, { x: 700, y: 450 }, 10);
+      await waitForAttr(page, 'data-selected-count', 2);
+      check(true, 'rubber-band marquee multi-selects both entities');
+
+      // Fill / eraser / eyedropper / collision layer / snap toggle.
+      await page.locator('[data-testid="tile-3"]').click();
+      await page.locator('[data-testid="layer-ground"]').click();
+      await page.locator('[data-testid="tool-fill"]').click();
+      const beforeFill = await undoDepth(page);
+      await clickWorld(page, viewport, 3.5 * 32, 13.5 * 32);
+      await waitForAttr(page, 'data-undo-depth', beforeFill + 1);
+      check(
+        /fill/i.test((await page.locator('[data-testid="undo-btn"]').getAttribute('title')) ?? ''),
+        'bucket fill applies as one transaction',
+      );
+
+      await page.locator('[data-testid="tool-eraser"]').click();
+      const beforeErase = await undoDepth(page);
+      await dragWorld(page, viewport, { x: 4.5 * 32, y: 13.5 * 32 }, { x: 5.5 * 32, y: 13.5 * 32 }, 4);
+      await waitForAttr(page, 'data-undo-depth', beforeErase + 1);
+      check(
+        /erase/i.test((await page.locator('[data-testid="undo-btn"]').getAttribute('title')) ?? ''),
+        'eraser applies as one transaction',
+      );
+
+      await page.locator('[data-testid="tile-1"]').click();
+      await page.locator('[data-testid="tool-eyedropper"]').click();
+      await clickWorld(page, viewport, 6.5 * 32, 13.5 * 32);
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="tile-3"]')?.getAttribute('aria-pressed') === 'true',
+      );
+      check(true, 'eyedropper picks painted tile (gem)');
+
+      await page.locator('[data-testid="layer-collision"]').click();
+      await page.locator('[data-testid="tile-2"]').click();
+      await page.locator('[data-testid="tool-brush"]').click();
+      const beforeCollision = await undoDepth(page);
+      await dragWorld(page, viewport, { x: 0.5 * 32, y: 0.5 * 32 }, { x: 1.5 * 32, y: 0.5 * 32 }, 4);
+      await waitForAttr(page, 'data-undo-depth', beforeCollision + 1);
+      await waitForPaint(page);
+      const collisionShot = PNG.sync.read(await page.screenshot());
+      const sampleX = Math.round(worldToClient(viewport, 16, 16).x);
+      const sampleY = Math.round(worldToClient(viewport, 16, 16).y);
+      const idx = (sampleY * collisionShot.width + sampleX) * 4;
+      check(
+        collisionShot.data[idx] > collisionShot.data[idx + 2] + 10,
+        'collision layer paints a visible translucent red overlay',
+      );
+      await page.locator('[data-testid="undo-btn"]').click();
+      await waitForAttr(page, 'data-undo-depth', beforeCollision);
+      check(true, 'undo reverts collision paint');
+
+      await page.locator('[data-testid="snap-toggle"]').click();
+      check(
+        (await page.locator('[data-testid="snap-toggle"]').getAttribute('aria-pressed')) === 'false',
+        'snap-to-grid toggle turns off',
+      );
+      await page.keyboard.press('g');
+      check(
+        (await page.locator('[data-testid="snap-toggle"]').getAttribute('aria-pressed')) === 'true',
+        'G shortcut toggles snap back on',
+      );
+    }
 
     await context.close();
   }

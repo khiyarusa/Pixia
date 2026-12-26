@@ -78,6 +78,14 @@ impl History {
         !self.redo.is_empty()
     }
 
+    pub fn next_undo(&self) -> Option<&Transaction> {
+        self.undo.last()
+    }
+
+    pub fn next_redo(&self) -> Option<&Transaction> {
+        self.redo.last()
+    }
+
     pub fn push(&mut self, transaction: Transaction) {
         self.redo.clear();
         self.push_undo(transaction);

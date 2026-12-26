@@ -7,14 +7,29 @@
     type ChoiceId,
     type Lang,
     type RailSection,
+    type ToolId,
   } from './i18n';
-  import { newProject } from './bridge';
+  import {
+    coreApply,
+    coreNewProject,
+    corePlaceEntity,
+    coreRedo,
+    coreUndo,
+  } from './core';
+  import { assetUrl, loadAssetImages } from './assets';
+  import { DEFAULT_SPRITE_SCALE, TILE_GRID, TILE_PALETTE } from './sceneConst';
   import { formatZoom } from './viewport';
   import type { RendererKind } from './renderer';
-  import grassUrl from '../../assets-cc0/kenney-match3/sprites/tiles/tile-grass.png';
-  import gemUrl from '../../assets-cc0/kenney-match3/sprites/tiles/tile-gem.png';
-  import kenneyUrl from '../../assets-cc0/kenney-match3/sprites/tiles/tile-kenney.png';
-  import sparkleUrl from '../../assets-cc0/kenney-match3/sprites/particles/sparkle.png';
+  import type {
+    AssetDto,
+    ChangeEventDto,
+    CommandDto,
+    EntityDto,
+    ProjectDto,
+    SessionSnapshotDto,
+    SpriteDto,
+    TransformDto,
+  } from './bridge';
 
   interface Props {
     lang: Lang;
@@ -30,6 +45,7 @@
     zoomIn: () => void;
     zoomOut: () => void;
     resetView: () => void;
+    clientToWorldPoint: (clientX: number, clientY: number) => { x: number; y: number };
   }
 
   const RAIL_SECTIONS = [
@@ -43,11 +59,14 @@
     icon: 'scene' | 'assets' | 'behaviour' | 'sound' | 'ai';
   }>;
 
-  const SAMPLE_SPRITES = [
-    { src: grassUrl, name: 'tile-grass' },
-    { src: gemUrl, name: 'tile-gem' },
-    { src: kenneyUrl, name: 'tile-kenney' },
-    { src: sparkleUrl, name: 'sparkle' },
+  type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
+  const TOOLS: ReadonlyArray<{ id: ToolId; icon: ToolIcon; testId: string }> = [
+    { id: 'select', icon: 'cursor', testId: 'tool-select' },
+    { id: 'brush', icon: 'brush', testId: 'tool-brush' },
+    { id: 'fill', icon: 'bucket', testId: 'tool-fill' },
+    { id: 'rect', icon: 'rect', testId: 'tool-rect' },
+    { id: 'eraser', icon: 'eraser', testId: 'tool-eraser' },
+    { id: 'eyedropper', icon: 'eyedropper', testId: 'tool-eyedropper' },
   ];
 
   let canvasApi = $state<EditorCanvasApi | null>(null);
@@ -59,10 +78,92 @@
   let loadedName = $state('');
   let toast = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let pulseTimer: ReturnType<typeof setTimeout> | undefined;
+
+  let project = $state<ProjectDto | null>(null);
+  let events = $state<ChangeEventDto[]>([]);
+  let images = $state<ReadonlyMap<string, HTMLImageElement>>(new Map());
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+  let undoDepth = $state(0);
+  let redoDepth = $state(0);
+  let lastCommandMs = $state(0);
+  let undoLabelFa = $state<string | null>(null);
+  let undoLabelEn = $state<string | null>(null);
+  let redoLabelFa = $state<string | null>(null);
+  let redoLabelEn = $state<string | null>(null);
+  let projectReady = $state(false);
+
+  let tool = $state<ToolId>('select');
+  let activeLayerId = $state<number | null>(null);
+  let activeTile = $state(1);
+  let snapEnabled = $state(true);
+  let selection = $state<number[]>([]);
+  let placePulse = $state<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    nonce: number;
+  } | null>(null);
+  let pulseNonce = 0;
+
+  interface AssetDrag {
+    asset: AssetDto;
+    startX: number;
+    startY: number;
+    x: number;
+    y: number;
+    over: boolean;
+  }
+  let assetDrag = $state<AssetDrag | null>(null);
+  let suppressAssetClick = false;
+  let loadedAssetKey = '';
 
   const displayName = $derived(
-    loadedName || (choice === 'template' ? t.templateName : t.emptyName),
+    loadedName ||
+      project?.name ||
+      (choice === 'template' ? t.templateName : t.emptyName),
   );
+  const activeScene = $derived(project?.scenes[0] ?? null);
+  const layers = $derived(
+    activeScene
+      ? activeScene.layers.filter((layer) =>
+          ['ground', 'decoration', 'collision', 'foreground'].includes(layer.kind),
+        )
+      : [],
+  );
+  const spriteAssets = $derived(
+    project
+      ? project.assets.filter(
+          (asset) => asset.kind === 'sprite' || asset.kind === 'tileset',
+        )
+      : [],
+  );
+  const selectedEntity = $derived<EntityDto | null>(
+    selection.length === 1 && activeScene
+      ? (activeScene.entities.find((entity) => entity.id === selection[0]) ?? null)
+      : null,
+  );
+  const selectedTransform = $derived<TransformDto | null>(
+    selectedEntity
+      ? (selectedEntity.components.find(
+          (component): component is TransformDto => component.type === 'transform',
+        ) ?? null)
+      : null,
+  );
+  const selectedSprite = $derived<SpriteDto | null>(
+    selectedEntity
+      ? (selectedEntity.components.find(
+          (component): component is SpriteDto => component.type === 'sprite',
+        ) ?? null)
+      : null,
+  );
+  const selectedAssetUrl = $derived.by(() => {
+    if (!selectedSprite || !project || selectedSprite.asset === null) return undefined;
+    const asset = project.assets.find((item) => item.id === selectedSprite.asset);
+    return asset ? assetUrl(asset.path) : undefined;
+  });
 
   $effect(() => {
     if (activePanel && lastPanel !== activePanel) {
@@ -75,19 +176,100 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       toast = '';
-    }, 3200);
+    }, 2600);
   }
 
   function togglePanel(section: RailSection): void {
     activePanel = activePanel === section ? null : section;
   }
 
-  function triggerUndo(): void {
-    showToast(t.undoEmpty);
+  function cmdPair(key: 'cmdMove' | 'cmdDelete' | 'cmdPaint' | 'cmdErase' | 'cmdFill' | 'cmdPlace' | 'cmdResize' | 'cmdRotate'): [string, string] {
+    return [COPY.fa.editor[key], COPY.en.editor[key]];
   }
 
-  function triggerRedo(): void {
-    showToast(t.redoEmpty);
+  function syncSnapshot(snap: SessionSnapshotDto): void {
+    project = snap.project;
+    events = snap.events;
+    canUndo = snap.canUndo;
+    canRedo = snap.canRedo;
+    undoDepth = snap.undoDepth;
+    redoDepth = snap.redoDepth;
+    undoLabelFa = snap.undoLabelFa;
+    undoLabelEn = snap.undoLabelEn;
+    redoLabelFa = snap.redoLabelFa;
+    redoLabelEn = snap.redoLabelEn;
+    loadedName = snap.project.name;
+    projectReady = true;
+
+    const scene = snap.project.scenes[0];
+    const entityIds = new Set(scene?.entities.map((entity) => entity.id) ?? []);
+    selection = selection.filter((id) => entityIds.has(id));
+    if (
+      activeLayerId === null ||
+      !scene?.layers.some((layer) => layer.id === activeLayerId)
+    ) {
+      activeLayerId = scene?.layers[0]?.id ?? null;
+    }
+    const key = snap.project.assets
+      .map((asset) => `${asset.id}:${asset.path}`)
+      .join('|');
+    if (key !== loadedAssetKey) {
+      loadedAssetKey = key;
+      const paths = snap.project.assets.map((asset) => asset.path);
+      void loadAssetImages(paths).then((map) => {
+        images = map;
+      });
+    }
+  }
+
+  function handleFailure(): void {
+    showToast(t.commandFailed);
+  }
+
+  async function applyCommands(
+    commands: CommandDto[],
+    labelFa: string,
+    labelEn: string,
+  ): Promise<void> {
+    if (commands.length === 0) return;
+    try {
+      const started = typeof performance !== 'undefined' ? performance.now() : 0;
+      const snap = await coreApply(commands, {
+        actor: 'user',
+        labelFa,
+        labelEn,
+      });
+      lastCommandMs = Math.max(0, (typeof performance !== 'undefined' ? performance.now() : 0) - started);
+      syncSnapshot(snap);
+    } catch {
+      handleFailure();
+    }
+  }
+
+  async function triggerUndo(): Promise<void> {
+    if (!canUndo) {
+      showToast(t.nothingToUndo);
+      return;
+    }
+    try {
+      syncSnapshot(await coreUndo());
+      showToast(t.undoDone);
+    } catch {
+      handleFailure();
+    }
+  }
+
+  async function triggerRedo(): Promise<void> {
+    if (!canRedo) {
+      showToast(t.nothingToRedo);
+      return;
+    }
+    try {
+      syncSnapshot(await coreRedo());
+      showToast(t.redoDone);
+    } catch {
+      handleFailure();
+    }
   }
 
   function triggerPlay(): void {
@@ -102,25 +284,262 @@
     showToast(t.saveStub);
   }
 
+  function deleteSelected(): void {
+    if (!activeScene || selection.length === 0) return;
+    const commands: CommandDto[] = selection.map((entity) => ({
+      type: 'deleteEntity',
+      scene: activeScene.id,
+      entity,
+    }));
+    const pair = cmdPair('cmdDelete');
+    void applyCommands(commands, pair[0], pair[1]);
+  }
+
+  function nudgeSelection(dx: number, dy: number): void {
+    if (!activeScene || selection.length === 0) return;
+    const commands: CommandDto[] = [];
+    for (const entity of activeScene.entities) {
+      if (!selection.includes(entity.id)) continue;
+      const transform = entity.components.find(
+        (component): component is TransformDto => component.type === 'transform',
+      );
+      if (!transform) continue;
+      commands.push({
+        type: 'moveEntity',
+        entity: entity.id,
+        x: transform.x + dx,
+        y: transform.y + dy,
+      });
+    }
+    const pair = cmdPair('cmdMove');
+    void applyCommands(commands, pair[0], pair[1]);
+  }
+
+  function editTransformField(
+    field: 'x' | 'y' | 'rotation' | 'scaleX' | 'scaleY',
+    value: number,
+    input: HTMLInputElement,
+  ): void {
+    if (!selectedTransform || !Number.isFinite(value)) {
+      input.value = String(
+        field === 'x'
+          ? (selectedTransform?.x ?? 0)
+          : field === 'y'
+            ? (selectedTransform?.y ?? 0)
+            : field === 'rotation'
+              ? (selectedTransform?.rotation ?? 0)
+              : field === 'scaleX'
+                ? (selectedTransform?.scaleX ?? 1)
+                : (selectedTransform?.scaleY ?? 1),
+      );
+      return;
+    }
+    const current =
+      field === 'x'
+        ? selectedTransform.x
+        : field === 'y'
+          ? selectedTransform.y
+          : field === 'rotation'
+            ? selectedTransform.rotation
+            : field === 'scaleX'
+              ? selectedTransform.scaleX
+              : selectedTransform.scaleY;
+    if (Math.abs(current - value) < 1e-6) return;
+    const labelFa =
+      field === 'x'
+        ? t.fieldX
+        : field === 'y'
+          ? t.fieldY
+          : field === 'rotation'
+            ? t.fieldRotation
+            : field === 'scaleX'
+              ? t.fieldScaleX
+              : t.fieldScaleY;
+    void applyCommands(
+      [
+        {
+          type: 'setComponentField',
+          entity: selectedEntity!.id,
+          kind: 'transform',
+          field,
+          value: { type: 'number', value },
+        },
+      ],
+      `تغییر ${labelFa}`,
+      `Edit ${labelFa}`,
+    );
+  }
+
+  function editSpriteOpacity(value: number, input: HTMLInputElement): void {
+    if (!selectedEntity || !selectedSprite || !Number.isFinite(value)) {
+      input.value = String(selectedSprite?.opacity ?? 1);
+      return;
+    }
+    const clamped = Math.min(1, Math.max(0, value));
+    if (Math.abs(clamped - selectedSprite.opacity) < 1e-6) return;
+    void applyCommands(
+      [
+        {
+          type: 'setComponentField',
+          entity: selectedEntity.id,
+          kind: 'sprite',
+          field: 'opacity',
+          value: { type: 'number', value: clamped },
+        },
+      ],
+      `تغییر ${t.fieldOpacity}`,
+      `Edit ${t.fieldOpacity}`,
+    );
+  }
+
+  function sceneDims(): { width: number; height: number } {
+    return activeScene
+      ? { width: activeScene.size.width, height: activeScene.size.height }
+      : { width: 960, height: 540 };
+  }
+
+  function spriteSize(asset: AssetDto, scale: number): { width: number; height: number } {
+    const url = assetUrl(asset.path);
+    const image = url ? images.get(url) : undefined;
+    const naturalW = image?.naturalWidth ?? 128;
+    const naturalH = image?.naturalHeight ?? 128;
+    return { width: naturalW * scale, height: naturalH * scale };
+  }
+
+  async function placeAssetAt(asset: AssetDto, worldX: number, worldY: number): Promise<void> {
+    if (!activeScene) return;
+    const dims = sceneDims();
+    const scale = DEFAULT_SPRITE_SCALE;
+    const size = spriteSize(asset, scale);
+    let x = worldX - size.width / 2;
+    let y = worldY - size.height / 2;
+    x = Math.min(Math.max(0, x), Math.max(0, dims.width - size.width));
+    y = Math.min(Math.max(0, y), Math.max(0, dims.height - size.height));
+    if (snapEnabled) {
+      x = Math.round(x / TILE_GRID) * TILE_GRID;
+      y = Math.round(y / TILE_GRID) * TILE_GRID;
+    } else {
+      x = Math.round(x);
+      y = Math.round(y);
+    }
+    const previousIds = new Set(activeScene.entities.map((entity) => entity.id));
+    const sceneId = activeScene.id;
+    try {
+      const snap = await corePlaceEntity(sceneId, asset.name, asset.id, x, y, scale);
+      syncSnapshot(snap);
+      const created = snap.project.scenes
+        .find((scene) => scene.id === sceneId)
+        ?.entities.find((entity) => !previousIds.has(entity.id));
+      if (created) selection = [created.id];
+      pulseNonce += 1;
+      placePulse = { x, y, width: size.width, height: size.height, nonce: pulseNonce };
+      if (pulseTimer) clearTimeout(pulseTimer);
+      pulseTimer = setTimeout(() => {
+        placePulse = null;
+      }, 320);
+    } catch {
+      handleFailure();
+    }
+  }
+
+  function placeAssetAtCenter(asset: AssetDto): void {
+    const dims = sceneDims();
+    void placeAssetAt(asset, dims.width / 2, dims.height / 2);
+  }
+
+  function startAssetDrag(event: PointerEvent, asset: AssetDto): void {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    suppressAssetClick = false;
+    const insideCanvas =
+      typeof document !== 'undefined' &&
+      document.elementFromPoint(event.clientX, event.clientY)?.closest('.canvas-shell');
+    assetDrag = {
+      asset,
+      startX: event.clientX,
+      startY: event.clientY,
+      x: event.clientX,
+      y: event.clientY,
+      over: Boolean(insideCanvas),
+    };
+  }
+
+  function updateAssetDrag(event: PointerEvent): void {
+    if (!assetDrag) return;
+    const over =
+      typeof document !== 'undefined' &&
+      Boolean(
+        document
+          .elementFromPoint(event.clientX, event.clientY)
+          ?.closest('.canvas-shell'),
+      );
+    const moved = Math.hypot(
+      event.clientX - assetDrag.startX,
+      event.clientY - assetDrag.startY,
+    ) > 4;
+    if (moved) suppressAssetClick = true;
+    assetDrag = { ...assetDrag, x: event.clientX, y: event.clientY, over };
+  }
+
+  function finishAssetDrag(event: PointerEvent): void {
+    if (!assetDrag) return;
+    const current = assetDrag;
+    assetDrag = null;
+    const target =
+      typeof document !== 'undefined'
+        ? document.elementFromPoint(event.clientX, event.clientY)
+        : null;
+    const onCanvas = Boolean(target?.closest('.canvas-shell'));
+    if (!onCanvas) return;
+    const world = canvasApi?.clientToWorldPoint(event.clientX, event.clientY);
+    if (!world) return;
+    suppressAssetClick = true;
+    void placeAssetAt(current.asset, world.x, world.y);
+  }
+
+  function assetClick(asset: AssetDto): void {
+    if (suppressAssetClick) {
+      suppressAssetClick = false;
+      return;
+    }
+    placeAssetAtCenter(asset);
+  }
+
   function handleKeydown(event: KeyboardEvent): void {
+    const target = event.target;
+    const inField =
+      target instanceof HTMLElement &&
+      (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+        target.isContentEditable);
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
     if (event.key === 'Escape') {
+      if (assetDrag) {
+        assetDrag = null;
+        event.preventDefault();
+        return;
+      }
       if (activePanel) {
         activePanel = null;
+        event.preventDefault();
+        return;
+      }
+      if (!inField && tool !== 'select') {
+        tool = 'select';
         event.preventDefault();
       }
       return;
     }
+    if (inField) return;
     if (mod && key === 'z') {
       event.preventDefault();
-      if (event.shiftKey) triggerRedo();
-      else triggerUndo();
+      if (event.shiftKey) void triggerRedo();
+      else void triggerUndo();
       return;
     }
     if (mod && key === 'y') {
       event.preventDefault();
-      triggerRedo();
+      void triggerRedo();
       return;
     }
     if (mod && key === 's') {
@@ -131,30 +550,111 @@
     if (event.key === 'F5') {
       event.preventDefault();
       triggerPlay();
+      return;
+    }
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      if (selection.length === 0) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 1;
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+      nudgeSelection(dx, dy);
+      return;
+    }
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (selection.length > 0) {
+        event.preventDefault();
+        deleteSelected();
+      }
+      return;
+    }
+    if (key === 'g' && !mod) {
+      snapEnabled = !snapEnabled;
+      event.preventDefault();
+      return;
+    }
+    if (key === 'b') {
+      tool = 'brush';
+      event.preventDefault();
+      return;
+    }
+    if (key === 'e') {
+      tool = 'eraser';
+      event.preventDefault();
+      return;
+    }
+    if (key === 'i') {
+      tool = 'eyedropper';
+      event.preventDefault();
+      return;
+    }
+    if (['1', '2', '3', '4', '5'].includes(event.key)) {
+      const section = RAIL_SECTIONS[Number(event.key) - 1];
+      if (section) {
+        togglePanel(section.id);
+        event.preventDefault();
+      }
     }
   }
 
   onMount(() => {
     const chosenName =
       choice === 'template' ? COPY[lang].editor.templateName : COPY[lang].editor.emptyName;
-    void newProject(chosenName)
-      .then((project) => {
-        if (project.name) loadedName = project.name;
+    void coreNewProject(chosenName)
+      .then((snap) => {
+        syncSnapshot(snap);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        showToast(t.commandFailed);
+      });
     window.addEventListener('keydown', handleKeydown);
+    window.addEventListener('pointermove', updateAssetDrag);
+    window.addEventListener('pointerup', finishAssetDrag);
+    window.addEventListener('pointercancel', finishAssetDrag);
     return () => {
       window.removeEventListener('keydown', handleKeydown);
+      window.removeEventListener('pointermove', updateAssetDrag);
+      window.removeEventListener('pointerup', finishAssetDrag);
+      window.removeEventListener('pointercancel', finishAssetDrag);
       if (toastTimer) clearTimeout(toastTimer);
+      if (pulseTimer) clearTimeout(pulseTimer);
     };
   });
 </script>
 
-<div class="editor-root" data-lang={lang}>
+<div
+  class="editor-root"
+  data-lang={lang}
+  data-project-ready={projectReady ? 'true' : 'false'}
+  data-assets-loaded={images.size}
+  data-undo-depth={undoDepth}
+  data-redo-depth={redoDepth}
+  data-entity-count={activeScene?.entities.length ?? 0}
+  data-selected-count={selection.length}
+  data-last-command-ms={lastCommandMs.toFixed(3)}
+  data-tool={tool}
+  aria-busy={!projectReady}
+>
   <EditorCanvas
     bind:this={canvasApi}
     {lang}
+    {project}
+    {images}
+    {events}
     {gridVisible}
+    {tool}
+    {activeLayerId}
+    {activeTile}
+    {snapEnabled}
+    {selection}
+    {placePulse}
+    onChangeSelection={(ids) => {
+      selection = ids;
+    }}
+    onApply={applyCommands}
+    onTilePick={(tile) => {
+      activeTile = tile;
+    }}
     onZoomChange={(value) => {
       zoom = value;
     }}
@@ -188,20 +688,22 @@
         <button
           type="button"
           class="icon-btn"
-          onclick={triggerUndo}
+          onclick={() => void triggerUndo()}
           aria-label={t.undo}
-          title={t.undo}
+          title={(lang === 'fa' ? undoLabelFa : undoLabelEn) ?? t.undo}
           data-testid="undo-btn"
+          disabled={!canUndo}
         >
           <span class="mirror"><Icon name="undo" size={18} /></span>
         </button>
         <button
           type="button"
           class="icon-btn"
-          onclick={triggerRedo}
+          onclick={() => void triggerRedo()}
           aria-label={t.redo}
-          title={t.redo}
+          title={(lang === 'fa' ? redoLabelFa : redoLabelEn) ?? t.redo}
           data-testid="redo-btn"
+          disabled={!canRedo}
         >
           <span class="mirror"><Icon name="redo" size={18} /></span>
         </button>
@@ -288,9 +790,124 @@
       <p class="panel-copy">{t.panels[lastPanel]}</p>
 
       {#if lastPanel === 'scene'}
+        {#if selectedEntity && selectedTransform}
+          <section class="selection-card" data-testid="selection-card">
+            <div class="selection-head">
+              {#if selectedAssetUrl}
+                <img class="selection-thumb" src={selectedAssetUrl} alt="" width="36" height="36" />
+              {/if}
+              <span class="selection-name">{selectedEntity.name}</span>
+              <button
+                type="button"
+                class="icon-btn small danger"
+                onclick={deleteSelected}
+                aria-label={t.cmdDelete}
+                title={t.cmdDelete}
+                data-testid="delete-selected"
+              >
+                <Icon name="trash" size={16} />
+              </button>
+            </div>
+            <div class="field-grid">
+              <label class="field">
+                <span>{t.fieldX}</span>
+                <input
+                  type="number"
+                  step="1"
+                  value={selectedTransform.x}
+                  data-testid="field-x"
+                  onchange={(event) =>
+                    editTransformField('x', Number(event.currentTarget.value), event.currentTarget)}
+                />
+              </label>
+              <label class="field">
+                <span>{t.fieldY}</span>
+                <input
+                  type="number"
+                  step="1"
+                  value={selectedTransform.y}
+                  data-testid="field-y"
+                  onchange={(event) =>
+                    editTransformField('y', Number(event.currentTarget.value), event.currentTarget)}
+                />
+              </label>
+              <label class="field">
+                <span>{t.fieldRotation}</span>
+                <input
+                  type="number"
+                  step="1"
+                  value={Math.round(selectedTransform.rotation * 10) / 10}
+                  data-testid="field-rotation"
+                  onchange={(event) =>
+                    editTransformField(
+                      'rotation',
+                      Number(event.currentTarget.value),
+                      event.currentTarget,
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>{t.fieldScaleX}</span>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.01"
+                  value={selectedTransform.scaleX}
+                  data-testid="field-scale-x"
+                  onchange={(event) =>
+                    editTransformField(
+                      'scaleX',
+                      Number(event.currentTarget.value),
+                      event.currentTarget,
+                    )}
+                />
+              </label>
+              <label class="field">
+                <span>{t.fieldScaleY}</span>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.01"
+                  value={selectedTransform.scaleY}
+                  data-testid="field-scale-y"
+                  onchange={(event) =>
+                    editTransformField(
+                      'scaleY',
+                      Number(event.currentTarget.value),
+                      event.currentTarget,
+                    )}
+                />
+              </label>
+              {#if selectedSprite}
+                <label class="field field-wide">
+                  <span>{t.fieldOpacity}</span>
+                  <input
+                    type="number"
+                    step="0.05"
+                    min="0"
+                    max="1"
+                    value={selectedSprite.opacity}
+                    data-testid="field-opacity"
+                    onchange={(event) =>
+                      editSpriteOpacity(Number(event.currentTarget.value), event.currentTarget)}
+                  />
+                </label>
+              {/if}
+            </div>
+          </section>
+        {:else if selection.length > 1}
+          <div class="stat-card">
+            <span class="stat-label">{t.selectionTitle}</span>
+            <span class="stat-value">{selection.length}</span>
+          </div>
+        {:else}
+          <p class="panel-note" data-testid="empty-selection">{t.emptySelection}</p>
+        {/if}
         <div class="stat-card">
           <span class="stat-label">{t.sceneSizeLabel}</span>
-          <span class="stat-value">{t.sceneSizeValue}</span>
+          <span class="stat-value" dir="ltr">
+            {activeScene ? `${activeScene.size.width} × ${activeScene.size.height} px` : t.sceneSizeValue}
+          </span>
         </div>
         <div class="stat-card">
           <span class="stat-label">{t.rendererLabel}</span>
@@ -299,11 +916,24 @@
           </span>
         </div>
       {:else if lastPanel === 'assets'}
-        <div class="sprite-strip">
-          {#each SAMPLE_SPRITES as sprite (sprite.name)}
-            <figure class="sprite-chip">
-              <img src={sprite.src} alt="" width="40" height="40" />
-            </figure>
+        <div class="asset-tray">
+          {#each spriteAssets as asset (asset.id)}
+            <button
+              type="button"
+              class="asset-chip"
+              data-testid="asset-{asset.id}"
+              data-asset={asset.name}
+              onpointerdown={(event) => startAssetDrag(event, asset)}
+              onclick={() => assetClick(asset)}
+              aria-label="{asset.name} — {t.dragHint}"
+              title="{t.dragHint}: {asset.name}"
+            >
+              {#if assetUrl(asset.path)}
+                <img src={assetUrl(asset.path)} alt="" draggable="false" />
+              {/if}
+              <span class="asset-name">{asset.name}</span>
+              <span class="asset-licence">{asset.licence}</span>
+            </button>
           {/each}
         </div>
         <p class="panel-note">{t.assetsPreviewNote}</p>
@@ -312,15 +942,91 @@
           <Icon name="behaviour" size={18} />
           <span>{t.behaviourPreview}</span>
         </div>
+        <span class="coming-badge">{t.comingSoon}</span>
+      {:else if lastPanel === 'sound'}
+        <span class="coming-badge">{t.comingSoon}</span>
       {:else if lastPanel === 'ai'}
         <div class="ai-preview">
           <span class="ai-orb"><Icon name="ai" size={22} /></span>
         </div>
+        <span class="coming-badge">{t.comingSoon}</span>
       {/if}
-
-      <span class="coming-badge">{t.comingSoon}</span>
     </div>
   </aside>
+
+  <section class="tool-dock" aria-label={t.toolsTitle} data-testid="tool-dock">
+    <div class="dock-row">
+      <span class="dock-label">{t.toolsTitle}</span>
+      {#each TOOLS as item (item.id)}
+        <button
+          type="button"
+          class="tool-btn {tool === item.id ? 'active' : ''}"
+          data-testid={item.testId}
+          data-tool={item.id}
+          onclick={() => {
+            tool = item.id;
+          }}
+          aria-label={t.tools[item.id]}
+          title={t.tools[item.id]}
+          aria-pressed={tool === item.id}
+        >
+          <Icon name={item.icon} size={17} />
+        </button>
+      {/each}
+    </div>
+    <div class="dock-row">
+      <span class="dock-label">{t.tilesTitle}</span>
+      {#each TILE_PALETTE as swatch (swatch.tile)}
+        <button
+          type="button"
+          class="tile-swatch {activeTile === swatch.tile ? 'active' : ''}"
+          data-testid="tile-{swatch.tile}"
+          onclick={() => {
+            activeTile = swatch.tile;
+          }}
+          aria-label={t[swatch.labelKey]}
+          title={t[swatch.labelKey]}
+          aria-pressed={activeTile === swatch.tile}
+        >
+          {#if assetUrl(swatch.path)}
+            <img src={assetUrl(swatch.path)} alt="" draggable="false" />
+          {/if}
+        </button>
+      {/each}
+      <span class="dock-divider" aria-hidden="true"></span>
+      <span class="dock-label">{t.layersTitle}</span>
+      {#each layers.filter((layer) => ['ground', 'decoration', 'collision'].includes(layer.kind)) as layer (layer.id)}
+        <button
+          type="button"
+          class="layer-chip kind-{layer.kind} {activeLayerId === layer.id ? 'active' : ''}"
+          data-testid="layer-{layer.kind}"
+          data-layer={layer.id}
+          onclick={() => {
+            activeLayerId = layer.id;
+          }}
+          aria-label={t.layers[layer.kind]}
+          title={t.layers[layer.kind]}
+          aria-pressed={activeLayerId === layer.id}
+        >
+          <span class="layer-dot" aria-hidden="true"></span>
+          {t.layers[layer.kind]}
+        </button>
+      {/each}
+    </div>
+  </section>
+
+  {#if assetDrag}
+    <div
+      class="drag-ghost {assetDrag.over ? 'over' : ''}"
+      style="left: {assetDrag.x + 14}px; top: {assetDrag.y + 14}px;"
+      aria-hidden="true"
+    >
+      {#if assetUrl(assetDrag.asset.path)}
+        <img src={assetUrl(assetDrag.asset.path)} alt="" />
+      {/if}
+      <span>{t.dragToPlace}</span>
+    </div>
+  {/if}
 
   <footer class="statusbar">
     <div class="strip-group">
@@ -368,6 +1074,20 @@
       >
         <Icon name="grid" size={15} />
         <span>{t.grid}</span>
+      </button>
+      <button
+        type="button"
+        class="strip-toggle {snapEnabled ? 'on' : ''}"
+        onclick={() => {
+          snapEnabled = !snapEnabled;
+        }}
+        aria-pressed={snapEnabled}
+        aria-label={t.snap}
+        title={t.snap}
+        data-testid="snap-toggle"
+      >
+        <Icon name="magnet" size={15} />
+        <span>{t.snap}</span>
       </button>
     </div>
 
@@ -508,14 +1228,24 @@
       color var(--dur-hover) ease-out;
   }
 
-  .icon-btn:hover {
+  .icon-btn:hover:not(:disabled) {
     background: var(--surface-2);
     color: var(--text);
+  }
+
+  .icon-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
   }
 
   .icon-btn.small {
     width: 32px;
     height: 32px;
+  }
+
+  .icon-btn.danger:hover {
+    background: rgb(255 93 93 / 0.14);
+    color: var(--bad);
   }
 
   .mirror {
@@ -739,34 +1469,145 @@
     font-weight: 600;
   }
 
-  .sprite-strip {
+  .selection-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--radius-card);
+    background: var(--surface-2);
+    border: 1px solid rgb(77 163 255 / 0.42);
+  }
+
+  .selection-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+
+  .selection-thumb {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+    border-radius: 7px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    padding: 3px;
+    image-rendering: pixelated;
+  }
+
+  .selection-name {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .field-grid {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: 1fr 1fr;
     gap: 8px;
   }
 
-  .sprite-chip {
-    margin: 0;
-    aspect-ratio: 1;
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .field-wide {
+    grid-column: 1 / -1;
+  }
+
+  .field input {
+    height: 32px;
+    width: 100%;
+    box-sizing: border-box;
+    padding-inline: 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .field input:focus-visible {
+    outline: 2px solid var(--info);
+    outline-offset: 1px;
+  }
+
+  .asset-tray {
     display: grid;
-    place-items: center;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .asset-chip {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    padding: 8px 6px 7px;
     border-radius: var(--radius-control);
     background: var(--surface-2);
     border: 1px solid var(--border);
-    overflow: hidden;
+    color: var(--text);
+    font: inherit;
+    cursor: grab;
+    touch-action: none;
+    transition:
+      transform var(--dur-hover) ease-out,
+      border-color var(--dur-hover) ease-out;
   }
 
-  .sprite-chip img {
-    width: 100%;
-    height: 100%;
+  .asset-chip:hover {
+    transform: translateY(-2px);
+    border-color: rgb(77 163 255 / 0.55);
+  }
+
+  .asset-chip:active {
+    cursor: grabbing;
+  }
+
+  .asset-chip img {
+    width: 48px;
+    height: 48px;
     object-fit: contain;
-    padding: 6px;
+    image-rendering: pixelated;
+    pointer-events: none;
+  }
+
+  .asset-name {
+    font-size: 12px;
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  .asset-licence {
+    position: absolute;
+    top: 5px;
+    inset-inline-end: 5px;
+    padding: 1px 5px;
+    border-radius: var(--pill);
+    font-size: 10px;
+    color: var(--good);
+    background: rgb(62 207 110 / 0.12);
+    border: 1px solid rgb(62 207 110 / 0.3);
   }
 
   .panel-note {
     margin: -6px 0 0;
     color: var(--muted);
     font-size: 12px;
+    line-height: 1.6;
   }
 
   .sentence-preview {
@@ -812,6 +1653,175 @@
     color: var(--info);
     background: rgb(77 163 255 / 0.12);
     border: 1px solid rgb(77 163 255 / 0.32);
+  }
+
+  .tool-dock {
+    position: fixed;
+    bottom: 40px;
+    inset-inline-start: 10px;
+    z-index: 12;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 9px;
+    border-radius: var(--radius-card);
+    background: rgb(29 32 41 / 0.9);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-panel);
+    backdrop-filter: blur(10px);
+  }
+
+  .dock-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .dock-label {
+    font-size: 11px;
+    color: var(--muted);
+    margin-inline-end: 2px;
+    white-space: nowrap;
+  }
+
+  .dock-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--border);
+    margin-inline: 3px;
+  }
+
+  .tool-btn {
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition:
+      background var(--dur-hover) ease-out,
+      color var(--dur-hover) ease-out,
+      border-color var(--dur-hover) ease-out;
+  }
+
+  .tool-btn:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .tool-btn.active {
+    background: rgb(255 176 32 / 0.16);
+    border-color: rgb(255 176 32 / 0.55);
+    color: var(--accent);
+  }
+
+  .tile-swatch {
+    width: 30px;
+    height: 30px;
+    padding: 2px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-2);
+    cursor: pointer;
+    transition:
+      border-color var(--dur-hover) ease-out,
+      transform var(--dur-hover) ease-out;
+  }
+
+  .tile-swatch:hover {
+    transform: translateY(-1px);
+  }
+
+  .tile-swatch.active {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px rgb(255 176 32 / 0.28);
+  }
+
+  .tile-swatch img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    image-rendering: pixelated;
+    display: block;
+    pointer-events: none;
+  }
+
+  .layer-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding-inline: 8px;
+    border: 1px solid var(--border);
+    border-radius: var(--pill);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition:
+      background var(--dur-hover) ease-out,
+      color var(--dur-hover) ease-out,
+      border-color var(--dur-hover) ease-out;
+  }
+
+  .layer-chip:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  .layer-chip.active {
+    color: var(--text);
+    background: var(--surface-2);
+    border-color: rgb(77 163 255 / 0.6);
+  }
+
+  .layer-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--good);
+  }
+
+  .layer-chip.kind-decoration .layer-dot {
+    background: var(--info);
+  }
+
+  .layer-chip.kind-collision .layer-dot {
+    background: var(--bad);
+  }
+
+  .drag-ghost {
+    position: fixed;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px 6px 6px;
+    border-radius: 10px;
+    background: rgb(38 42 54 / 0.96);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-panel);
+    color: var(--muted);
+    font-size: 12px;
+    pointer-events: none;
+    opacity: 0.92;
+  }
+
+  .drag-ghost.over {
+    border-color: var(--accent);
+    color: var(--text);
+  }
+
+  .drag-ghost img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    image-rendering: pixelated;
   }
 
   .statusbar {

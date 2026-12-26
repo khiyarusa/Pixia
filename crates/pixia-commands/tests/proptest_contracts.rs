@@ -339,6 +339,65 @@ proptest! {
     }
 
     #[test]
+    fn random_tile_paint_erase_sequences_keep_chunk_invariants(
+        steps in proptest::collection::vec(
+            (0u32..60, 0u32..34, 0u16..4, 0u32..40),
+            1..30
+        )
+    ) {
+        use pixia_commands::starter_project;
+        use pixia_ir::TileCell;
+        let project = starter_project("Tiles Property");
+        let initial = serialize_project(&project).unwrap();
+        let scene = project.scenes[0].id;
+        let layer = project.scenes[0].layers[0].id;
+        let mut bus = CommandBus::new(project).unwrap();
+        let mut applied = 0usize;
+
+        for (x, y, tile, run) in steps {
+            // Keep coordinates in bounds (30x17 tiles) with varied runs.
+            let base_x = x % 28;
+            let base_y = y % 15;
+            let cells: Vec<TileCell> = (0..(run % 8) + 1)
+                .map(|offset| TileCell {
+                    x: (base_x + offset) % 30,
+                    y: base_y,
+                    tile,
+                })
+                .collect();
+            let command = Command::PaintTiles { scene, layer, cells };
+            let result = bus.execute_one(Actor::User, command);
+            if result.is_ok() {
+                applied += 1;
+                prop_assert!(bus.project().validate().is_ok());
+                let tile_layer = &bus.project().scenes[0].layers[0];
+                let chunks_sorted = tile_layer
+                    .chunks
+                    .windows(2)
+                    .all(|w| (w[0].y, w[0].x) < (w[1].y, w[1].x));
+                prop_assert!(chunks_sorted);
+                for chunk in &tile_layer.chunks {
+                    prop_assert!(!chunk.cells.is_empty());
+                    let cells_sorted = chunk
+                        .cells
+                        .windows(2)
+                        .all(|w| (w[0].y, w[0].x) < (w[1].y, w[1].x));
+                    prop_assert!(cells_sorted);
+                    let cells_valid = chunk
+                        .cells
+                        .iter()
+                        .all(|c| c.tile != 0 && c.x < 32 && c.y < 32);
+                    prop_assert!(cells_valid);
+                }
+            }
+        }
+        for _ in 0..applied {
+            prop_assert!(bus.undo().unwrap().is_some());
+        }
+        prop_assert_eq!(serialize_project(bus.project()).unwrap(), initial);
+    }
+
+    #[test]
     fn validation_and_parsing_never_panic_on_random_input(
         bad_ref in 0u64..5000,
         raw_json in "\\PC{0,120}"
