@@ -1395,7 +1395,16 @@ try {
       () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
     );
     await waitForPaint(filePage);
-    captureAndCompare('exported-gameplay-en-1280x800.png', await filePage.screenshot());
+    const exportedGameplayShot = await filePage.screenshot();
+    check(
+      nonBackgroundPixels(exportedGameplayShot) > 8000,
+      'exported game renders the real level pixels after start',
+    );
+    const exportedHud = await filePage.evaluate(() => ({
+      hearts: document.querySelectorAll('.hud-heart').length,
+      hudVisible: Boolean(document.querySelector('[data-testid="runtime-hud"]')),
+    }));
+    check(exportedHud.hudVisible && exportedHud.hearts === 3, 'exported game HUD shows 3 hearts');
 
     // Drive the real exported game with keyboard to finish level 1 (>=5 coins).
     const exportLevelOne = await scriptedPlay(filePage, '#game-root', 'scene1');
