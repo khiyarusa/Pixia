@@ -3,6 +3,47 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 05 — Platformer physics and collision (Rust) (2026-12-26)
+
+- Code commit `d55da23`; CI run `51888150312` green (docs, rust
+  fmt/clippy `-D warnings`/workspace tests/wasm32 + WASM freshness, frontend
+  typecheck + 22 Vitest + build + budget + Playwright 152 checks/goldens).
+- `pixia-physics` platformer sim: fixed 60 Hz axis-separated swept AABB
+  movement (X then Y), resolution order sorted by Id, 32px tile collision from
+  tile properties (1 solid, 2 hazard, 3 trigger, 4 one-way; ground/collision
+  layers baked by the engine), one-way platforms pass-from-below/land-from-top,
+  entity-entity AABB collision with layer/mask matrix + template masks, trigger
+  vs solid bodies, spatial hash broadphase (cell 128px) with preallocated
+  buckets, pooled state/event/candidate/trigger buffers — tick allocation test
+  keeps capacities stable across 120 ticks. Events delivered per tick:
+  `Grounded`, `LeftGround`, `Wall`, `Ceiling`, `Collision`, `TriggerEnter`,
+  `TriggerExit`, `Hazard` (ready for stage 06 behaviours).
+- Feel parameters in IR (`PlatformerMotor` + serde defaults for
+  back-compat): gravity 1800, fall multiplier 1.6, apex hang 0.5, apex
+  threshold 60, ground/air accel 4000/2600, friction 2600 alongside run/jump/
+  coyote 100ms/buffer 120ms/max fall 900; `Body.trigger`. Inspector scene panel
+  adds Platformer motor / Collision body buttons (AddComponent commands, one
+  transaction each), fa/en labelled sliders for 8 feel values with ms readouts
+  and undo labels, body width/height/trigger controls. Starter fixture hash
+  refreshed (`2422696405`, hero 197.27777/465.9) for new physics; native and
+  browser WASM fixture match.
+- Feel suite green: jump height 83.17px pinned ±1px (jumpPower 560), variable
+  height tap < hold, coyote succeeds at ~90ms (5 ticks) and fails at ~130ms
+  (8 ticks), buffered jump fires on landing and stale press expires, one-way
+  jump-through + landing, run acceleration/friction stop, trigger/ground/
+  collision events, entity collision + layer masks, no-tunnel property tests
+  at up to 4000 px/s horizontally and vertically, random input determinism.
+- Criterion `physics_tick` bench (docs/08 pin 0.8.2 MIT/Apache-2.0):
+  100 dynamics + 10k tiles = 79.2 µs (budget 500 µs), 500 dynamics + 10k
+  tiles = 1.22 ms (budget 2 ms PC).
+- Playwright: adds motor+body via inspector (each one transaction), tweaks
+  coyote/fall/apex sliders (undo labels fa/en), grounded Space jump verified
+  through WASM motor, all prior runtime/scene checks still green; new goldens
+  `physics-en/fa-1280x800.png`, `physics-en/fa-1920x1080.png`; scene/runtime
+  goldens refreshed for inspector buttons and solid floor. Canvas ≥90%, RTL
+  mirrored fa inspected, zero console errors. Budgets: JS 58.1 KB gzip (120),
+  CSS 5.6 KB gzip (40), dist 2.13 MB (6), runtime WASM 139.9 KB gzip (600).
+
 ## Stage 04 — Runtime core: loop, render, input (2026-12-26)
 
 - Code commit `f764f32`; CI run `51882678997` green (docs, rust
@@ -205,7 +246,7 @@ here (+ screenshots for visual stages). Newest first.
 | 02 Editor shell: canvas-first UI, fa/en RTL | done | commit 9163a1a, CI 51860418142 green; 44/56/32 chrome, 280px inspector overlay, canvas share 100%, WebGL2+Canvas2D, 10 pixelmatch goldens clean, 20 Vitest, JS 33.3 KB gzip |
 | 03 Scene editor: place sprites, paint tilemap | done | commit 9d64a8e (stage 03 b9ce0c1), CI 51873938068 green; drag sprite, chunked 3-layer tile painter, handles, multi-select, WASM bridge; scene fa/en 1280+1920 goldens clean |
 | 04 Runtime core: loop, render, input | done | commit f764f32, CI 51882678997 green; compiler+atlas bake, PCG 60Hz WASM sim, native/WASM tick hash fixture, WebGL2 1 draw call + Canvas2D fallback, Play/Stop/F5, F9 overlay, runtime goldens fa/en 1280+1920 |
-| 05 Platformer physics and collision (Rust) | not started | — |
+| 05 Platformer physics and collision (Rust) | done | commit d55da23, CI 51888150312 green; swept AABB + tile props + one-way + layers/triggers + spatial hash, feel sliders + inspector components, feel suite + no-tunnel proptests, criterion 79µs/1.22ms, physics goldens fa/en 1280+1920 |
 | 06 Behaviour cards and sentence builder | not started | — |
 | 07 Sample platformer game, complete and beautiful | not started | — |
 | 08 HTML5 export, real and verified | not started | — |
