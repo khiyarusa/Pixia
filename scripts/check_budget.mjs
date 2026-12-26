@@ -7,7 +7,7 @@ import { gzipSync } from 'node:zlib';
 
 const dist = join(process.cwd(), 'dist');
 const LIMITS = {
-  jsGzip: 120 * 1024, // runtime shell budget: JS <= 120 KB gzip
+  jsChunkGzip: 120 * 1024, // docs/10: per-chunk JS gate (runtime shell <= 120 KB gzip)
   cssGzip: 40 * 1024,
   total: 6 * 1024 * 1024, // template game total download <= 6 MB
 };
@@ -36,6 +36,8 @@ let jsGzip = 0;
 let cssRaw = 0;
 let cssGzip = 0;
 let total = 0;
+let maxJsChunk = { rel: '', gz: 0 };
+const jsChunks = [];
 const rows = [];
 
 for (const file of files) {
@@ -51,6 +53,8 @@ for (const file of files) {
   if (kind === 'js') {
     jsRaw += raw.length;
     jsGzip += gz;
+    jsChunks.push({ rel, gz });
+    if (gz > maxJsChunk.gz) maxJsChunk = { rel, gz };
   } else if (kind === 'css') {
     cssRaw += raw.length;
     cssGzip += gz;
@@ -70,7 +74,7 @@ for (const row of rows) {
 }
 console.log('-'.repeat(64));
 console.log(
-  `JS  raw ${(jsRaw / 1024).toFixed(1)} KB / gzip ${(jsGzip / 1024).toFixed(1)} KB (budget ${(LIMITS.jsGzip / 1024).toFixed(0)} KB gzip)`,
+  `JS  raw ${(jsRaw / 1024).toFixed(1)} KB / gzip ${(jsGzip / 1024).toFixed(1)} KB across ${jsChunks.length} lazy chunks; largest ${maxJsChunk.rel} ${(maxJsChunk.gz / 1024).toFixed(1)} KB gzip (per-chunk budget ${(LIMITS.jsChunkGzip / 1024).toFixed(0)} KB gzip)`,
 );
 console.log(
   `CSS raw ${(cssRaw / 1024).toFixed(1)} KB / gzip ${(cssGzip / 1024).toFixed(1)} KB (budget ${(LIMITS.cssGzip / 1024).toFixed(0)} KB gzip)`,
@@ -80,9 +84,11 @@ console.log(
 );
 
 let failed = false;
-if (jsGzip > LIMITS.jsGzip) {
-  console.error(`BUDGET FAIL: JS gzip ${jsGzip} > ${LIMITS.jsGzip}`);
-  failed = true;
+for (const chunk of jsChunks) {
+  if (chunk.gz > LIMITS.jsChunkGzip) {
+    console.error(`BUDGET FAIL: JS chunk ${chunk.rel} gzip ${chunk.gz} > ${LIMITS.jsChunkGzip}`);
+    failed = true;
+  }
 }
 if (cssGzip > LIMITS.cssGzip) {
   console.error(`BUDGET FAIL: CSS gzip ${cssGzip} > ${LIMITS.cssGzip}`);

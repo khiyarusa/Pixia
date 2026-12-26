@@ -88,3 +88,77 @@ fn patrolling_slime_moves_turns_at_platform_edges_and_hero_has_three_hearts() {
         "slime should stay on its platform, ended at {final_x}"
     );
 }
+
+#[test]
+fn golden_hero_state_sequence_idle_run_jump_fall_idle_is_deterministic() {
+    let project = template_project();
+    let run_script = || {
+        let (_compiled, mut engine) =
+            RuntimeEngine::compile_and_start(&project, &[], Some(0x5049_5849)).unwrap();
+        let mut sequence = Vec::new();
+        engine.set_input(0);
+        let mut settled = false;
+        for _ in 0..120 {
+            engine.step();
+            if engine.animation_state_name(0) == Some("idle") {
+                settled = true;
+                break;
+            }
+        }
+        assert!(settled, "hero settles to idle after landing");
+        sequence.push(engine.animation_state_name(0).unwrap_or("").to_string());
+        assert_eq!(sequence.last().unwrap(), "idle");
+        engine.set_input(ACTION_RIGHT);
+        for _ in 0..20 {
+            engine.step();
+        }
+        sequence.push(engine.animation_state_name(0).unwrap_or("").to_string());
+        assert_eq!(sequence.last().unwrap(), "run");
+        engine.set_input(ACTION_RIGHT | ACTION_JUMP);
+        engine.step();
+        engine.step();
+        sequence.push(engine.animation_state_name(0).unwrap_or("").to_string());
+        assert_eq!(sequence.last().unwrap(), "jump");
+        engine.set_input(0);
+        let mut saw_fall = false;
+        for _ in 0..180 {
+            engine.step();
+            let state = engine.animation_state_name(0).unwrap_or("");
+            if state == "fall" && !saw_fall {
+                saw_fall = true;
+                sequence.push(state.to_string());
+            }
+            if saw_fall && state == "idle" {
+                sequence.push(state.to_string());
+                break;
+            }
+        }
+        assert_eq!(
+            sequence,
+            vec!["idle", "run", "jump", "fall", "idle"],
+            "hero must follow idle -> run -> jump -> fall -> idle"
+        );
+        // Frame events (footstep on run frame 0) dispatch once per frame entry.
+        let log = engine.animation_event_log().to_vec();
+        assert!(log.iter().any(|event| event == "footstep"));
+        (sequence, log, engine.animation_sheet_frame(0))
+    };
+    let first = run_script();
+    let second = run_script();
+    assert_eq!(
+        first, second,
+        "state machine + frame events are deterministic"
+    );
+    // The slime machines also animate deterministically (frame toggles over time).
+    let (_compiled, mut engine) = RuntimeEngine::compile_and_start(&project, &[], Some(7)).unwrap();
+    assert!(engine.animation_count() >= 3);
+    let mut frames = std::collections::BTreeSet::new();
+    for _ in 0..40 {
+        engine.step();
+        frames.insert(engine.animation_sheet_frame(1));
+    }
+    assert!(
+        frames.len() >= 2,
+        "slime animation cycles through both frames"
+    );
+}

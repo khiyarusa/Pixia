@@ -63,6 +63,14 @@
       visible: boolean;
       nonce: number;
     } | null;
+    animationPreview?: {
+      url: string;
+      frames: number;
+      frame: number;
+      prevFrame: number | null;
+      onion: boolean;
+      anchorEntityId: number | null;
+    } | null;
   }
 
   let {
@@ -83,6 +91,7 @@
     onZoomChange,
     onRendererReady,
     agentCursor = null,
+    animationPreview = null,
   }: Props = $props();
 
   const labels = $derived(COPY[lang].editor);
@@ -172,6 +181,7 @@
 
   let wrapperEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
+  let previewCanvasEl = $state<HTMLCanvasElement | null>(null);
   let renderer: SceneRenderer | null = null;
 
   let rendererKind = $state<RendererKind>('canvas2d');
@@ -280,6 +290,108 @@
     hasRendered = true;
     fullRedrawPending = false;
     pendingDirty = null;
+    drawAnimationPreview();
+  }
+
+  function clearPreviewAttributes(): void {
+    if (!wrapperEl) return;
+    wrapperEl.removeAttribute('data-anim-preview');
+    wrapperEl.removeAttribute('data-anim-preview-frame');
+    wrapperEl.removeAttribute('data-anim-preview-prev');
+    wrapperEl.removeAttribute('data-anim-preview-onion');
+    wrapperEl.removeAttribute('data-anim-preview-scale');
+    wrapperEl.removeAttribute('data-anim-preview-world-width');
+  }
+
+  function drawAnimationPreview(): void {
+    const canvas = previewCanvasEl;
+    if (!canvas) return;
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.max(1, Math.round(cssWidth * dpr));
+    const height = Math.max(1, Math.round(cssHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssWidth, cssHeight);
+    const preview = animationPreview;
+    if (!preview) {
+      clearPreviewAttributes();
+      return;
+    }
+    const image = images.get(preview.url);
+    if (!image || image.naturalWidth === 0 || image.naturalHeight === 0) {
+      clearPreviewAttributes();
+      return;
+    }
+    const frameCount = Math.max(1, Math.floor(preview.frames));
+    const frameW = image.naturalWidth / frameCount;
+    const frameH = image.naturalHeight;
+    const dims = sceneDims();
+    let worldX = dims.width / 2 - frameW / 2;
+    let worldY = dims.height / 2 - frameH / 2;
+    let worldW = frameW;
+    let worldH = frameH;
+    if (preview.anchorEntityId !== null) {
+      const visual = entityVisuals.find((item) => item.id === preview.anchorEntityId);
+      if (visual) {
+        worldX = visual.x;
+        worldY = visual.y;
+        worldW = visual.width;
+        worldH = visual.height;
+      }
+    }
+    const a = worldToScreen(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      worldX,
+      worldY,
+    );
+    const b = worldToScreen(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      worldX + worldW,
+      worldY + worldH,
+    );
+    const dx = a.x;
+    const dy = a.y;
+    const dw = Math.max(1, b.x - a.x);
+    const dh = Math.max(1, b.y - a.y);
+    ctx.imageSmoothingEnabled = false;
+    const drawFrame = (frame: number, alpha: number): void => {
+      const clamped = Math.max(0, Math.min(frameCount - 1, Math.floor(frame)));
+      ctx.globalAlpha = alpha;
+      ctx.drawImage(image, clamped * frameW, 0, frameW, frameH, dx, dy, dw, dh);
+    };
+    const hasOnion =
+      preview.onion &&
+      preview.prevFrame !== null &&
+      preview.prevFrame !== preview.frame;
+    if (hasOnion && preview.prevFrame !== null) {
+      drawFrame(preview.prevFrame, 0.34);
+    }
+    drawFrame(preview.frame, 1);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(98, 177, 255, 0.9)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 3]);
+    ctx.strokeRect(dx + 0.5, dy + 0.5, Math.max(1, dw - 1), Math.max(1, dh - 1));
+    ctx.setLineDash([]);
+    wrapperEl?.setAttribute('data-anim-preview', 'true');
+    wrapperEl?.setAttribute('data-anim-preview-frame', String(preview.frame));
+    wrapperEl?.setAttribute('data-anim-preview-prev', String(preview.prevFrame ?? -1));
+    wrapperEl?.setAttribute('data-anim-preview-onion', String(hasOnion));
+    wrapperEl?.setAttribute('data-anim-preview-scale', String(zoom));
+    wrapperEl?.setAttribute('data-anim-preview-world-width', String(worldW));
   }
 
   function notifyZoom(): void {
@@ -1362,6 +1474,7 @@
     void images;
     void rendererKind;
     void activeTile;
+    void animationPreview;
     requestRender(null);
   });
 
@@ -1392,6 +1505,7 @@
   onpointerleave={handlePointerLeave}
 >
   <canvas class="scene-canvas" bind:this={canvasEl}></canvas>
+  <canvas class="anim-preview-canvas" bind:this={previewCanvasEl} aria-hidden="true"></canvas>
   {#if pulseBox}
     {#key pulseBox.nonce}
       <div
@@ -1450,6 +1564,16 @@
     display: block;
     width: 100%;
     height: 100%;
+    image-rendering: pixelated;
+  }
+  .anim-preview-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    touch-action: none;
     image-rendering: pixelated;
   }
 

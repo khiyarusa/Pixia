@@ -30,6 +30,13 @@ interface RuntimeExports {
   pixia_runtime_goal_reached: () => number;
   pixia_runtime_sound_serial: () => number;
   pixia_runtime_player_health: () => number;
+  pixia_runtime_animation_count: () => number;
+  pixia_runtime_animation_owner: (index: number) => number;
+  pixia_runtime_animation_frame: (index: number) => number;
+  pixia_runtime_animation_state: (index: number) => number;
+  pixia_runtime_anim_event_serial: () => number;
+  pixia_runtime_last_anim_event_ptr: () => number;
+  pixia_runtime_last_anim_event_len: () => number;
 }
 
 interface TickFixture {
@@ -122,7 +129,7 @@ describe('browser WASM runtime core', () => {
       flipY: false,
     });
     const project = {
-      schemaVersion: 1,
+      schemaVersion: 2,
       pixiaVersion: '0.1.0',
       name: 'Card WASM',
       nextId: 7,
@@ -224,5 +231,119 @@ describe('browser WASM runtime core', () => {
     expect(wasm.pixia_runtime_variable_count()).toBe(1);
     expect(wasm.pixia_runtime_variable_value(0)).toBe(1);
     expect(wasm.pixia_runtime_goal_reached()).toBe(1);
+  });
+
+  it('evaluates state machine frames and frame events deterministically in WASM', async () => {
+    const bytes = readFileSync(join(process.cwd(), 'src/lib/wasm/pixia_runtime.wasm'));
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    const wasm = instance.exports as unknown as RuntimeExports;
+    const project = {
+      schemaVersion: 2,
+      pixiaVersion: '0.1.0',
+      name: 'Anim WASM',
+      nextId: 12,
+      scenes: [
+        {
+          id: 1,
+          name: 'Level',
+          size: { width: 960, height: 540 },
+          background: null,
+          entities: [
+            {
+              id: 2,
+              name: 'Hero',
+              components: [
+                {
+                  type: 'transform',
+                  x: 100,
+                  y: 100,
+                  rotation: 0,
+                  scaleX: 1,
+                  scaleY: 1,
+                  flipX: false,
+                  flipY: false,
+                },
+                {
+                  type: 'sprite',
+                  asset: 7,
+                  frame: 0,
+                  tint: '#ffffff',
+                  opacity: 1,
+                  sortingLayer: 0,
+                  orderInLayer: 0,
+                },
+                {
+                  type: 'tag',
+                  tags: ['player'],
+                },
+              ],
+            },
+          ],
+          layers: [],
+        },
+      ],
+      assets: [
+        {
+          id: 7,
+          name: 'Hero Sheet',
+          kind: 'sprite',
+          path: 'assets/hero.png',
+          source: 'test',
+          licence: 'CC0-1.0',
+          frames: 2,
+        },
+      ],
+      variables: [],
+      behaviours: [],
+      animations: [
+        {
+          id: 8,
+          name: 'Run',
+          asset: 7,
+          frames: [0, 1],
+          fps: 30,
+          loopMode: 'loop',
+          events: [{ frame: 0, kind: 'footstep' }],
+        },
+      ],
+      stateMachines: [
+        {
+          id: 9,
+          name: 'Hero',
+          owner: null,
+          initial: 'run',
+          states: [{ name: 'run', animation: 8, transitions: [] }],
+        },
+      ],
+    };
+    const request = new TextEncoder().encode(
+      JSON.stringify({ project, sizes: [{ id: 7, width: 32, height: 16 }] }),
+    );
+    const inPtr = wasm.pixia_alloc(request.length);
+    new Uint8Array(wasm.memory.buffer, inPtr, request.length).set(request);
+    const outPtr = wasm.pixia_runtime_compile(inPtr, request.length);
+    const view = new DataView(wasm.memory.buffer);
+    const length = view.getUint32(outPtr, true);
+    const response = JSON.parse(
+      new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, outPtr + 4, length)),
+    ) as { ok: boolean; error?: { message: string } };
+    wasm.pixia_free(outPtr, 4 + length);
+    expect(response.ok, response.error?.message ?? 'compile failed').toBe(true);
+    expect(wasm.pixia_runtime_animation_count()).toBe(1);
+    expect(wasm.pixia_runtime_animation_owner(0)).toBe(2);
+    expect(wasm.pixia_runtime_animation_state(0)).toBe(0);
+    const frames: number[] = [];
+    for (let tick = 0; tick < 8; tick += 1) {
+      wasm.pixia_runtime_step();
+      frames.push(wasm.pixia_runtime_animation_frame(0));
+    }
+    expect(frames).toEqual([0, 0, 1, 1, 0, 0, 1, 1]);
+    expect(wasm.pixia_runtime_anim_event_serial()).toBe(2);
+    const ptr = wasm.pixia_runtime_last_anim_event_ptr();
+    const eventLen = wasm.pixia_runtime_last_anim_event_len();
+    const lastEvent = new TextDecoder().decode(
+      new Uint8Array(wasm.memory.buffer, ptr, eventLen),
+    );
+    expect(lastEvent).toBe('footstep');
   });
 });

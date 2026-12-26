@@ -7,8 +7,8 @@
 //! - The editor preview and HTML5 export consume the same compiled bundle.
 
 use pixia_ir::{
-    BehaviourAction, BehaviourTrigger, Component, Entity, Id, Project, Scene, TileCell,
-    TileLayerKind, ValidationError, VariableValue,
+    Animation, BehaviourAction, BehaviourTrigger, Component, Entity, Id, Project, Scene,
+    StateMachine, TileCell, TileLayerKind, ValidationError, VariableValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -143,6 +143,10 @@ pub struct BakedData {
     pub variables: Vec<BakedVariable>,
     #[serde(default)]
     pub behaviours: Vec<BakedBehaviour>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<Animation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_machines: Vec<StateMachine>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -336,6 +340,16 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
                         .collect(),
                 })
                 .collect()
+        },
+        animations: {
+            let mut sorted: Vec<_> = project.animations.to_vec();
+            sorted.sort_by_key(|animation| animation.id.raw());
+            sorted
+        },
+        state_machines: {
+            let mut sorted: Vec<_> = project.state_machines.to_vec();
+            sorted.sort_by_key(|machine| machine.id.raw());
+            sorted
         },
     }
 }

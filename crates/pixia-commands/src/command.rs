@@ -1,6 +1,6 @@
 use pixia_ir::{
-    Behaviour, BehaviourCard, Component, ComponentKind, Entity, FieldError, FieldValue, Id,
-    Project, Scene, TileCell, TileLayer, Transform, ValidationError,
+    Animation, Behaviour, BehaviourCard, Component, ComponentKind, Entity, FieldError, FieldValue,
+    Id, Project, Scene, StateMachine, TileCell, TileLayer, Transform, ValidationError,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -65,6 +65,14 @@ pub enum CommandError {
     BehaviourNotFound(Id),
     #[error("behaviour {0} already exists")]
     BehaviourAlreadyExists(Id),
+    #[error("animation {0} was not found")]
+    AnimationNotFound(Id),
+    #[error("animation {0} already exists")]
+    AnimationAlreadyExists(Id),
+    #[error("state machine {0} was not found")]
+    StateMachineNotFound(Id),
+    #[error("state machine {0} already exists")]
+    StateMachineAlreadyExists(Id),
 }
 
 impl From<FieldError> for CommandError {
@@ -95,6 +103,10 @@ pub struct ChangeEvent {
     pub behaviour_id: Option<Id>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<TileCell>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub animation_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state_machine_id: Option<Id>,
 }
 
 impl ChangeEvent {
@@ -108,6 +120,8 @@ impl ChangeEvent {
             layer_id: None,
             behaviour_id: None,
             tiles: Vec::new(),
+            animation_id: None,
+            state_machine_id: None,
         }
     }
 
@@ -145,6 +159,16 @@ impl ChangeEvent {
         self.behaviour_id = Some(behaviour);
         self
     }
+
+    fn on_animation(mut self, animation: Id) -> Self {
+        self.animation_id = Some(animation);
+        self
+    }
+
+    fn on_state_machine(mut self, machine: Id) -> Self {
+        self.state_machine_id = Some(machine);
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,6 +194,12 @@ pub enum ChangeKind {
     LayerRemoved,
     SceneResized,
     SceneBackgroundSet,
+    AnimationAdded,
+    AnimationRemoved,
+    AnimationUpdated,
+    StateMachineAdded,
+    StateMachineRemoved,
+    StateMachineUpdated,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -275,6 +305,28 @@ pub enum Command {
     SetSceneBackground {
         scene: Id,
         background: Option<String>,
+    },
+    AddAnimation {
+        animation: Animation,
+    },
+    RemoveAnimation {
+        animation: Animation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    SetAnimation {
+        animation: Animation,
+    },
+    AddStateMachine {
+        machine: StateMachine,
+    },
+    RemoveStateMachine {
+        machine: StateMachine,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    SetStateMachine {
+        machine: StateMachine,
     },
 }
 
@@ -732,6 +784,92 @@ impl Command {
                 let si = scene_idx(project, *scene)?;
                 project.scenes[si].background = background.clone();
             }
+            Self::AddAnimation { animation } => {
+                if animation.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        animation.id,
+                    )));
+                }
+                if project
+                    .animations
+                    .iter()
+                    .any(|item| item.id == animation.id)
+                {
+                    return Err(CommandError::AnimationAlreadyExists(animation.id));
+                }
+                project.animations.push(animation.clone());
+                project.animations.sort_by_key(|item| item.id.raw());
+                if animation.id.raw() >= project.next_id {
+                    project.next_id = animation.id.raw() + 1;
+                }
+            }
+            Self::RemoveAnimation {
+                animation,
+                restore_next_id,
+            } => {
+                let before = project.animations.len();
+                project.animations.retain(|item| item.id != animation.id);
+                if project.animations.len() == before {
+                    return Err(CommandError::AnimationNotFound(animation.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::SetAnimation { animation } => {
+                let target = project
+                    .animations
+                    .iter_mut()
+                    .find(|item| item.id == animation.id)
+                    .ok_or(CommandError::AnimationNotFound(animation.id))?;
+                if *target == *animation {
+                    return Err(CommandError::NoChange);
+                }
+                *target = animation.clone();
+            }
+            Self::AddStateMachine { machine } => {
+                if machine.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        machine.id,
+                    )));
+                }
+                if project
+                    .state_machines
+                    .iter()
+                    .any(|item| item.id == machine.id)
+                {
+                    return Err(CommandError::StateMachineAlreadyExists(machine.id));
+                }
+                project.state_machines.push(machine.clone());
+                project.state_machines.sort_by_key(|item| item.id.raw());
+                if machine.id.raw() >= project.next_id {
+                    project.next_id = machine.id.raw() + 1;
+                }
+            }
+            Self::RemoveStateMachine {
+                machine,
+                restore_next_id,
+            } => {
+                let before = project.state_machines.len();
+                project.state_machines.retain(|item| item.id != machine.id);
+                if project.state_machines.len() == before {
+                    return Err(CommandError::StateMachineNotFound(machine.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::SetStateMachine { machine } => {
+                let target = project
+                    .state_machines
+                    .iter_mut()
+                    .find(|item| item.id == machine.id)
+                    .ok_or(CommandError::StateMachineNotFound(machine.id))?;
+                if *target == *machine {
+                    return Err(CommandError::NoChange);
+                }
+                *target = machine.clone();
+            }
         }
         Ok(())
     }
@@ -761,6 +899,18 @@ impl IrCommand for Command {
             Self::RemoveLayer { layer, .. } => format!("برداشتن لایهٔ «{}»", layer.name),
             Self::ResizeScene { .. } => "تغییر اندازهٔ صحنه".to_string(),
             Self::SetSceneBackground { .. } => "تغییر پس‌زمینهٔ صحنه".to_string(),
+            Self::AddAnimation { animation } => format!("ساختن انیمیشن «{}»", animation.name),
+            Self::RemoveAnimation { animation, .. } => {
+                format!("برداشتن انیمیشن «{}»", animation.name)
+            }
+            Self::SetAnimation { animation } => format!("ویرایش انیمیشن «{}»", animation.name),
+            Self::AddStateMachine { machine } => format!("ساختن ماشین حالت «{}»", machine.name),
+            Self::RemoveStateMachine { machine, .. } => {
+                format!("برداشتن ماشین حالت «{}»", machine.name)
+            }
+            Self::SetStateMachine { machine } => {
+                format!("ویرایش ماشین حالت «{}»", machine.name)
+            }
         }
     }
 
@@ -791,6 +941,20 @@ impl IrCommand for Command {
             Self::RemoveLayer { layer, .. } => format!("Remove layer \"{}\"", layer.name),
             Self::ResizeScene { .. } => "Resize scene".to_string(),
             Self::SetSceneBackground { .. } => "Set scene background".to_string(),
+            Self::AddAnimation { animation } => format!("Create animation \"{}\"", animation.name),
+            Self::RemoveAnimation { animation, .. } => {
+                format!("Remove animation \"{}\"", animation.name)
+            }
+            Self::SetAnimation { animation } => format!("Edit animation \"{}\"", animation.name),
+            Self::AddStateMachine { machine } => {
+                format!("Create state machine \"{}\"", machine.name)
+            }
+            Self::RemoveStateMachine { machine, .. } => {
+                format!("Remove state machine \"{}\"", machine.name)
+            }
+            Self::SetStateMachine { machine } => {
+                format!("Edit state machine \"{}\"", machine.name)
+            }
         }
     }
 
@@ -993,6 +1157,38 @@ impl IrCommand for Command {
                     background: before.scenes[si].background.clone(),
                 })
             }
+            Self::AddAnimation { animation } => Ok(Self::RemoveAnimation {
+                animation: animation.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveAnimation { animation, .. } => Ok(Self::AddAnimation {
+                animation: animation.clone(),
+            }),
+            Self::SetAnimation { animation } => {
+                let old = before
+                    .animations
+                    .iter()
+                    .find(|item| item.id == animation.id)
+                    .ok_or(CommandError::AnimationNotFound(animation.id))?
+                    .clone();
+                Ok(Self::SetAnimation { animation: old })
+            }
+            Self::AddStateMachine { machine } => Ok(Self::RemoveStateMachine {
+                machine: machine.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveStateMachine { machine, .. } => Ok(Self::AddStateMachine {
+                machine: machine.clone(),
+            }),
+            Self::SetStateMachine { machine } => {
+                let old = before
+                    .state_machines
+                    .iter()
+                    .find(|item| item.id == machine.id)
+                    .ok_or(CommandError::StateMachineNotFound(machine.id))?
+                    .clone();
+                Ok(Self::SetStateMachine { machine: old })
+            }
         }
     }
 
@@ -1124,6 +1320,24 @@ impl IrCommand for Command {
             }
             Self::SetSceneBackground { scene, .. } => {
                 vec![ChangeEvent::new(ChangeKind::SceneBackgroundSet).in_scene(*scene)]
+            }
+            Self::AddAnimation { animation } => {
+                vec![ChangeEvent::new(ChangeKind::AnimationAdded).on_animation(animation.id)]
+            }
+            Self::RemoveAnimation { animation, .. } => {
+                vec![ChangeEvent::new(ChangeKind::AnimationRemoved).on_animation(animation.id)]
+            }
+            Self::SetAnimation { animation } => {
+                vec![ChangeEvent::new(ChangeKind::AnimationUpdated).on_animation(animation.id)]
+            }
+            Self::AddStateMachine { machine } => {
+                vec![ChangeEvent::new(ChangeKind::StateMachineAdded).on_state_machine(machine.id)]
+            }
+            Self::RemoveStateMachine { machine, .. } => {
+                vec![ChangeEvent::new(ChangeKind::StateMachineRemoved).on_state_machine(machine.id)]
+            }
+            Self::SetStateMachine { machine } => {
+                vec![ChangeEvent::new(ChangeKind::StateMachineUpdated).on_state_machine(machine.id)]
             }
         }
     }

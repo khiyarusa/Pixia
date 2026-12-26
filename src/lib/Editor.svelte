@@ -1,13 +1,11 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Component } from 'svelte';
   import Icon from './Icon.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
   import RuntimePreview from './RuntimePreview.svelte';
   import BehaviourPanel from './BehaviourPanel.svelte';
-  import ExportDialog from './ExportDialog.svelte';
-  import AgentPanel from './AgentPanel.svelte';
-  import AssetImportDialog from './AssetImportDialog.svelte';
-  import PixelEditor from './PixelEditor.svelte';
+
+  type LazyComp = Component<Record<string, unknown>>;
   import {
     COPY,
     type ChoiceId,
@@ -39,6 +37,7 @@
     EntityDto,
     PlatformerMotorDto,
     ProjectDto,
+    ConditionCatalogueEntryDto,
     SessionSnapshotDto,
     SpriteDto,
     TransformDto,
@@ -75,12 +74,13 @@
   const RAIL_SECTIONS = [
     { id: 'scene', icon: 'scene' },
     { id: 'assets', icon: 'assets' },
+    { id: 'animation', icon: 'animation' },
     { id: 'behaviour', icon: 'behaviour' },
     { id: 'sound', icon: 'sound' },
     { id: 'ai', icon: 'ai' },
   ] as const satisfies ReadonlyArray<{
     id: RailSection;
-    icon: 'scene' | 'assets' | 'behaviour' | 'sound' | 'ai';
+    icon: 'scene' | 'assets' | 'animation' | 'behaviour' | 'sound' | 'ai';
   }>;
 
   type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
@@ -159,6 +159,11 @@
   let exportOpen = $state(false);
   let importOpen = $state(false);
   let pixelOpen = $state(false);
+  let ExportDialogComp = $state<LazyComp | null>(null);
+  let AgentPanelComp = $state<LazyComp | null>(null);
+  let AssetImportDialogComp = $state<LazyComp | null>(null);
+  let AnimationPanelComp = $state<LazyComp | null>(null);
+  let PixelEditorComp = $state<LazyComp | null>(null);
   let importSeedFiles = $state<File[]>([]);
   let assetSearch = $state('');
   let assetCategory = $state<'all' | 'characters' | 'items' | 'scenery' | 'imported'>('all');
@@ -176,6 +181,16 @@
       initialProjectId ??
       `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
   );
+  let validationWarnings = $state<string[]>([]);
+  let conditionCatalogue = $state<ConditionCatalogueEntryDto[]>([]);
+  let animationPreview = $state<{
+    url: string;
+    frames: number;
+    frame: number;
+    prevFrame: number | null;
+    onion: boolean;
+    anchorEntityId: number | null;
+  } | null>(null);
   let autosaveCount = $state(0);
   let autosavePending = $state(false);
   let autosaveAt = $state(0);
@@ -363,6 +378,19 @@
     }
   });
 
+  $effect(() => {
+    if (lastPanel === 'animation' && !AnimationPanelComp) {
+      void import('./AnimationPanel.svelte').then((module) => {
+        AnimationPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'ai' && !AgentPanelComp) {
+      void import('./AgentPanel.svelte').then((module) => {
+        AgentPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+  });
+
   function showToast(message: string): void {
     toast = message;
     if (toastTimer) clearTimeout(toastTimer);
@@ -391,6 +419,8 @@
     redoLabelFa = snap.redoLabelFa;
     redoLabelEn = snap.redoLabelEn;
     loadedName = snap.project.name;
+    validationWarnings = snap.warnings ?? [];
+    conditionCatalogue = snap.conditions ?? [];
     projectReady = true;
 
     const scene = snap.project.scenes[0];
@@ -482,9 +512,29 @@
     }
   }
 
-  function openAssetImport(files: File[] = []): void {
+  async function openAssetImport(files: File[] = []): Promise<void> {
+    if (!AssetImportDialogComp) {
+      const module = await import('./AssetImportDialog.svelte');
+      AssetImportDialogComp = module.default as unknown as LazyComp;
+    }
     importSeedFiles = files;
     importOpen = true;
+  }
+
+  async function openPixelEditor(): Promise<void> {
+    if (!PixelEditorComp) {
+      const module = await import('./PixelEditor.svelte');
+      PixelEditorComp = module.default as unknown as LazyComp;
+    }
+    pixelOpen = true;
+  }
+
+  async function openExportDialog(): Promise<void> {
+    if (!ExportDialogComp) {
+      const module = await import('./ExportDialog.svelte');
+      ExportDialogComp = module.default as unknown as LazyComp;
+    }
+    exportOpen = true;
   }
 
   async function applyImportedAssets(entries: ImportEntry[]): Promise<number> {
@@ -555,7 +605,7 @@
     if (assetDrag) assetDrag = null;
     if (playing) playing = false;
     activePanel = null;
-    exportOpen = true;
+    void openExportDialog();
   }
 
   let saving = false;
@@ -589,11 +639,24 @@
 
   function deleteSelected(): void {
     if (!activeScene || selection.length === 0) return;
-    const commands: CommandDto[] = selection.map((entity) => ({
-      type: 'deleteEntity',
-      scene: activeScene.id,
-      entity,
-    }));
+    const selectedIds = new Set(selection);
+    const commands: CommandDto[] = [];
+    for (const machine of project?.stateMachines ?? []) {
+      if (machine.owner !== null && selectedIds.has(machine.owner)) {
+        commands.push({
+          type: 'removeStateMachine',
+          machine: JSON.parse(JSON.stringify(machine)) as typeof machine,
+          restoreNextId: project?.nextId,
+        });
+      }
+    }
+    for (const entity of selection) {
+      commands.push({
+        type: 'deleteEntity',
+        scene: activeScene.id,
+        entity,
+      });
+    }
     const pair = cmdPair('cmdDelete');
     void applyCommands(commands, pair[0], pair[1]);
   }
@@ -1094,6 +1157,7 @@
     {selection}
     {placePulse}
     {agentCursor}
+    {animationPreview}
     onChangeSelection={(ids) => {
       selection = ids;
     }}
@@ -1468,7 +1532,7 @@
             type="button"
             class="asset-folder-btn"
             data-testid="pixel-open"
-            onclick={() => (pixelOpen = true)}
+            onclick={() => void openPixelEditor()}
           >
             <Icon name="brush" size={15} />
             <span>{t.pixelUi.open}</span>
@@ -1546,6 +1610,31 @@
           <p class="panel-note" data-testid="asset-empty">{t.assetsUi.emptySearch}</p>
         {/if}
         <p class="panel-note">{t.assetsPreviewNote}</p>
+      {:else if lastPanel === 'animation'}
+        {#if project}
+          {#if AnimationPanelComp}
+            <AnimationPanelComp
+              {lang}
+              {project}
+              selectedEntityId={selectedEntity?.id ?? null}
+              warnings={validationWarnings}
+              previewEnabled={activePanel === 'animation' && !playing}
+              conditions={conditionCatalogue}
+              onPreview={(preview: {
+                url: string;
+                frames: number;
+                frame: number;
+                prevFrame: number | null;
+                onion: boolean;
+              } | null) => {
+                animationPreview = preview
+                  ? { ...preview, anchorEntityId: selectedEntity?.id ?? null }
+                  : null;
+              }}
+              onApply={applyCommands}
+            ></AnimationPanelComp>
+          {/if}
+        {/if}
       {:else if lastPanel === 'behaviour'}
         {#if project}
           <BehaviourPanel
@@ -1560,16 +1649,18 @@
         <span class="coming-badge">{t.comingSoon}</span>
       {:else if lastPanel === 'ai'}
         {#if project}
-          <AgentPanel
-            {lang}
-            {project}
-            onApply={applyAgentCommands}
-            onFocus={(x, y) => canvasApi?.focusWorldPoint(x, y)}
-            onCursor={(cursor) => {
-              agentCursor = cursor;
-            }}
-            onScreenshot={() => canvasApi?.captureScreenshot() ?? ''}
-          />
+          {#if AgentPanelComp}
+            <AgentPanelComp
+              {lang}
+              {project}
+              onApply={applyAgentCommands}
+              onFocus={(x: number, y: number) => canvasApi?.focusWorldPoint(x, y)}
+              onCursor={(cursor: unknown) => {
+                agentCursor = cursor as typeof agentCursor;
+              }}
+              onScreenshot={() => canvasApi?.captureScreenshot() ?? ''}
+            ></AgentPanelComp>
+          {/if}
         {/if}
       {/if}
     </div>
@@ -1727,18 +1818,18 @@
     </div>
   </footer>
 
-  {#if pixelOpen && project}
-    <PixelEditor
+  {#if pixelOpen && project && PixelEditorComp}
+    <PixelEditorComp
       {lang}
       onClose={() => (pixelOpen = false)}
-      onSaved={async (entry) => {
+      onSaved={async (entry: ImportEntry) => {
         await applyImportedAssets([entry]);
       }}
-    />
+    ></PixelEditorComp>
   {/if}
 
-  {#if importOpen && project}
-    <AssetImportDialog
+  {#if importOpen && project && AssetImportDialogComp}
+    <AssetImportDialogComp
       {lang}
       {project}
       seedFiles={importSeedFiles}
@@ -1747,16 +1838,16 @@
         importSeedFiles = [];
       }}
       onImport={applyImportedAssets}
-    />
+    ></AssetImportDialogComp>
   {/if}
 
-  {#if exportOpen && project}
-    <ExportDialog
+  {#if exportOpen && project && ExportDialogComp}
+    <ExportDialogComp
       {lang}
       {project}
       onClose={() => (exportOpen = false)}
       onImportProject={importProject}
-    />
+    ></ExportDialogComp>
   {/if}
 
   <div class="toast {toast !== '' ? 'show' : ''}" role="status" aria-live="polite">

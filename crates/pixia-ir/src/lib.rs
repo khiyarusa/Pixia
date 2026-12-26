@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Version of the typed Tauri bridge message schema (docs/01, stage 01).
 pub const BRIDGE_SCHEMA_VERSION: u32 = 1;
@@ -70,6 +70,10 @@ pub enum ValidationError {
         card: usize,
         reason: String,
     },
+    #[error("animation {animation} is invalid: {reason}")]
+    InvalidAnimation { animation: Id, reason: String },
+    #[error("state machine {machine} is invalid: {reason}")]
+    InvalidStateMachine { machine: Id, reason: String },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -85,6 +89,10 @@ pub struct Project {
     pub variables: Vec<Variable>,
     #[serde(default)]
     pub behaviours: Vec<Behaviour>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub animations: Vec<Animation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_machines: Vec<StateMachine>,
 }
 
 impl Default for Project {
@@ -105,6 +113,8 @@ impl Project {
             assets: Vec::new(),
             variables: Vec::new(),
             behaviours: Vec::new(),
+            animations: Vec::new(),
+            state_machines: Vec::new(),
         }
     }
 
@@ -166,6 +176,12 @@ impl Project {
         }
         for behaviour in &self.behaviours {
             register(behaviour.id, &mut seen_ids, &mut max_id)?;
+        }
+        for animation in &self.animations {
+            register(animation.id, &mut seen_ids, &mut max_id)?;
+        }
+        for machine in &self.state_machines {
+            register(machine.id, &mut seen_ids, &mut max_id)?;
         }
         for asset in &self.assets {
             register(asset.id, &mut seen_ids, &mut max_id)?;
@@ -274,6 +290,161 @@ impl Project {
             }
             for (index, card) in behaviour.cards.iter().enumerate() {
                 validate_behaviour_card(behaviour.id, index, card, &scene_ids, &variable_ids)?;
+            }
+        }
+
+        let mut animation_ids = BTreeSet::new();
+        let mut animation_names = BTreeSet::new();
+        for animation in &self.animations {
+            animation_ids.insert(animation.id);
+            if animation.name.trim().is_empty() {
+                return Err(ValidationError::EmptyName {
+                    kind: "animation",
+                    id: animation.id,
+                });
+            }
+            if !animation_names.insert(animation.name.clone()) {
+                return Err(ValidationError::InvalidAnimation {
+                    animation: animation.id,
+                    reason: format!("duplicate animation name '{}'", animation.name),
+                });
+            }
+            let Some(asset) = self.assets.iter().find(|a| a.id == animation.asset) else {
+                return Err(ValidationError::InvalidAnimation {
+                    animation: animation.id,
+                    reason: format!("asset {} does not exist", animation.asset),
+                });
+            };
+            if !matches!(asset.kind, AssetKind::Sprite | AssetKind::Tileset) {
+                return Err(ValidationError::InvalidAnimation {
+                    animation: animation.id,
+                    reason: "animation asset must be a sprite or tileset".to_string(),
+                });
+            }
+            if animation.frames.is_empty() {
+                return Err(ValidationError::InvalidAnimation {
+                    animation: animation.id,
+                    reason: "frame list must not be empty".to_string(),
+                });
+            }
+            for frame in &animation.frames {
+                if *frame >= asset.frames.max(1) {
+                    return Err(ValidationError::InvalidAnimation {
+                        animation: animation.id,
+                        reason: format!(
+                            "frame {frame} is outside asset '{}' ({} frames)",
+                            asset.name, asset.frames
+                        ),
+                    });
+                }
+            }
+            if !animation.fps.is_finite() || animation.fps <= 0.0 || animation.fps > 120.0 {
+                return Err(ValidationError::InvalidAnimation {
+                    animation: animation.id,
+                    reason: "fps must be between 0 and 120".to_string(),
+                });
+            }
+            for event in &animation.events {
+                if (event.frame as usize) >= animation.frames.len() {
+                    return Err(ValidationError::InvalidAnimation {
+                        animation: animation.id,
+                        reason: format!("frame event at {} is outside the frame list", event.frame),
+                    });
+                }
+                if event.kind.trim().is_empty() {
+                    return Err(ValidationError::InvalidAnimation {
+                        animation: animation.id,
+                        reason: "frame event kind must not be empty".to_string(),
+                    });
+                }
+            }
+        }
+        let mut machine_names = BTreeSet::new();
+        for machine in &self.state_machines {
+            if machine.name.trim().is_empty() {
+                return Err(ValidationError::EmptyName {
+                    kind: "state machine",
+                    id: machine.id,
+                });
+            }
+            if !machine_names.insert(machine.name.clone()) {
+                return Err(ValidationError::InvalidStateMachine {
+                    machine: machine.id,
+                    reason: format!("duplicate state machine name '{}'", machine.name),
+                });
+            }
+            if let Some(owner) = machine.owner {
+                if !entity_ids.contains(&owner) {
+                    return Err(ValidationError::InvalidStateMachine {
+                        machine: machine.id,
+                        reason: format!("owner entity {owner} does not exist"),
+                    });
+                }
+            }
+            if machine.states.is_empty() {
+                return Err(ValidationError::InvalidStateMachine {
+                    machine: machine.id,
+                    reason: "state machine needs at least one state".to_string(),
+                });
+            }
+            let mut state_names = BTreeSet::new();
+            for state in &machine.states {
+                if state.name.trim().is_empty() {
+                    return Err(ValidationError::InvalidStateMachine {
+                        machine: machine.id,
+                        reason: "state name must not be empty".to_string(),
+                    });
+                }
+                if !state_names.insert(state.name.clone()) {
+                    return Err(ValidationError::InvalidStateMachine {
+                        machine: machine.id,
+                        reason: format!("duplicate state '{}'", state.name),
+                    });
+                }
+                if !animation_ids.contains(&state.animation) {
+                    return Err(ValidationError::InvalidStateMachine {
+                        machine: machine.id,
+                        reason: format!(
+                            "state '{}' references missing animation {}",
+                            state.name, state.animation
+                        ),
+                    });
+                }
+            }
+            if !state_names.contains(&machine.initial) {
+                return Err(ValidationError::InvalidStateMachine {
+                    machine: machine.id,
+                    reason: format!("initial state '{}' does not exist", machine.initial),
+                });
+            }
+            for state in &machine.states {
+                for transition in &state.transitions {
+                    if !state_names.contains(&transition.to) {
+                        return Err(ValidationError::InvalidStateMachine {
+                            machine: machine.id,
+                            reason: format!(
+                                "state '{}' transitions to unknown state '{}'",
+                                state.name, transition.to
+                            ),
+                        });
+                    }
+                    if let AnimationCondition::KeyDown { action } = &transition.condition {
+                        if action.trim().is_empty() {
+                            return Err(ValidationError::InvalidStateMachine {
+                                machine: machine.id,
+                                reason: "key condition needs an action".to_string(),
+                            });
+                        }
+                    }
+                    if let AnimationCondition::OnEvent { tag } = &transition.condition {
+                        if tag.trim().is_empty() {
+                            return Err(ValidationError::InvalidStateMachine {
+                                machine: machine.id,
+                                reason: "event condition needs a tag".to_string(),
+                            });
+                        }
+                    }
+                }
             }
         }
 
@@ -657,6 +828,37 @@ pub fn serialize_project(project: &Project) -> Result<String, ProjectFileError> 
     Ok(out)
 }
 
+/// Non-blocking animation warnings (docs/13): states that cannot be reached
+/// from the initial state are reported, never silently ignored.
+pub fn animation_warnings(project: &Project) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for machine in &project.state_machines {
+        let mut reachable: BTreeSet<String> = BTreeSet::new();
+        let mut queue: Vec<String> = vec![machine.initial.clone()];
+        while let Some(name) = queue.pop() {
+            if !reachable.insert(name.clone()) {
+                continue;
+            }
+            if let Some(state) = machine.states.iter().find(|s| s.name == name) {
+                for transition in &state.transitions {
+                    if !reachable.contains(&transition.to) {
+                        queue.push(transition.to.clone());
+                    }
+                }
+            }
+        }
+        for state in &machine.states {
+            if !reachable.contains(&state.name) {
+                warnings.push(format!(
+                    "state machine '{}': state '{}' is unreachable from '{}'",
+                    machine.name, state.name, machine.initial
+                ));
+            }
+        }
+    }
+    warnings
+}
+
 /// Parses and validates a project file.
 ///
 /// Ensures: returned project satisfies IR invariants.
@@ -861,6 +1063,50 @@ mod tests {
         for mask in 0_u16..=255 {
             assert_eq!(autotile_variant(mask as u8), mask);
         }
+    }
+
+    #[test]
+    fn condition_catalogue_covers_every_variant_and_is_shared() {
+        let catalogue = condition_catalogue();
+        let ids: Vec<&str> = catalogue.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "grounded", "airborne", "moving", "idle", "jumping", "falling", "always",
+                "keyDown", "onEvent"
+            ]
+        );
+        assert!(catalogue
+            .iter()
+            .all(|entry| !entry.label_fa.is_empty() && !entry.label_en.is_empty()));
+    }
+
+    #[test]
+    fn animation_crossfade_blend_round_trips_and_defaults_to_snap() {
+        let mut project = sample_project();
+        let asset_id = project.assets[0].id;
+        let id = project.allocate_id();
+        project.animations.push(Animation {
+            id,
+            name: "Fade".into(),
+            asset: asset_id,
+            frames: vec![0],
+            fps: 8.0,
+            loop_mode: LoopMode::Loop,
+            blend: AnimationBlend::Crossfade,
+            events: Vec::new(),
+        });
+        project.validate().unwrap();
+        let text = serialize_project(&project).unwrap();
+        assert!(text.contains("\"blend\": \"crossfade\""));
+        assert_eq!(deserialize_project(&text).unwrap(), project);
+
+        let snap = Animation {
+            blend: AnimationBlend::Snap,
+            ..project.animations[0].clone()
+        };
+        let snap_json = serde_json::to_string(&snap).unwrap();
+        assert!(!snap_json.contains("blend"), "snap is the omitted default");
     }
 
     #[test]

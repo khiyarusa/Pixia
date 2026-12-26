@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 5;
+pub const ABI_VERSION: u32 = 6;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -198,6 +198,57 @@ pub extern "C" fn pixia_runtime_last_sound_len() -> u32 {
 }
 
 #[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_animation_count() -> u32 {
+    with_engine(|| 0, |engine| engine.animation_count() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_animation_owner(index: u32) -> u32 {
+    with_engine(
+        || 0,
+        |engine| {
+            engine
+                .animation_owner(index as usize)
+                .map_or(0, |id| id.raw() as u32)
+        },
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_animation_frame(index: u32) -> u32 {
+    with_engine(|| 0, |engine| engine.animation_sheet_frame(index as usize))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_animation_state(index: u32) -> u32 {
+    with_engine(|| 0, |engine| engine.animation_state_index(index as usize))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_anim_event_serial() -> u32 {
+    with_engine(|| 0, |engine| engine.animation_event_serial())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_anim_event_ptr() -> *const u8 {
+    ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.last_animation_event().as_ptr(),
+        None => std::ptr::null(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_anim_event_len() -> u32 {
+    with_engine(|| 0, |engine| engine.last_animation_event().len() as u32)
+}
+
 /// Loads pre-compiled baked data JSON directly into the engine (exported
 /// games ship data.json and do not re-run the IR compiler). Returns
 /// `[u32 len LE][{"ok":bool,"error":...} JSON]`.

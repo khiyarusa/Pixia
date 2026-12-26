@@ -629,6 +629,17 @@ impl Planner {
             .cloned()
             .map(|behaviour| pixia_commands::Command::DetachBehaviour { behaviour })
             .collect();
+        commands.extend(
+            self.working
+                .state_machines
+                .iter()
+                .filter(|machine| machine.owner == Some(entity.id))
+                .cloned()
+                .map(|machine| pixia_commands::Command::RemoveStateMachine {
+                    machine,
+                    restore_next_id: None,
+                }),
+        );
         commands.push(pixia_commands::Command::DeleteEntity {
             scene,
             entity: entity.id,

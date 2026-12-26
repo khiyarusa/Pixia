@@ -994,6 +994,167 @@ impl Variable {
     }
 }
 
+/// Animation clip (stage 13): a frame list into a sprite-sheet asset plus
+/// deterministic playback timing and frame events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum LoopMode {
+    #[default]
+    Loop,
+    Once,
+    PingPong,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameEvent {
+    /// Position inside the animation's `frames` list (0-based).
+    pub frame: u32,
+    /// Event tag such as `footstep` or `sound:jump`.
+    pub kind: String,
+}
+
+fn default_animation_fps() -> f32 {
+    8.0
+}
+
+/// How animation frames are blended. Sprite animation in the runtime always
+/// uses integer sheet frames (snappy, no ghosting); crossfade is intended for
+/// UI widgets/menus which can fade between frames.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum AnimationBlend {
+    #[default]
+    Snap,
+    Crossfade,
+}
+
+fn is_snap_blend(blend: &AnimationBlend) -> bool {
+    *blend == AnimationBlend::Snap
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Animation {
+    pub id: Id,
+    pub name: String,
+    /// Sprite/tileset asset whose sheet holds every frame.
+    pub asset: Id,
+    pub frames: Vec<u32>,
+    #[serde(default = "default_animation_fps")]
+    pub fps: f32,
+    #[serde(default)]
+    pub loop_mode: LoopMode,
+    #[serde(default, skip_serializing_if = "is_snap_blend")]
+    pub blend: AnimationBlend,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<FrameEvent>,
+}
+
+/// Condition catalogue shared with behaviour cards (docs/14).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AnimationCondition {
+    Grounded,
+    Airborne,
+    Moving,
+    Idle,
+    Jumping,
+    Falling,
+    Always,
+    KeyDown { action: String },
+    OnEvent { tag: String },
+}
+
+/// One entry of the shared condition catalogue (docs/14). State-machine
+/// transitions and behaviour sentence cards use the same ids/labels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConditionCatalogueEntry {
+    pub id: String,
+    pub label_fa: String,
+    pub label_en: String,
+}
+
+/// Single source of truth for conditions shared by animation state machines
+/// and behaviour cards (docs/14).
+pub fn condition_catalogue() -> Vec<ConditionCatalogueEntry> {
+    vec![
+        ConditionCatalogueEntry {
+            id: "grounded".into(),
+            label_fa: "روی زمین".into(),
+            label_en: "Grounded".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "airborne".into(),
+            label_fa: "توی هوا".into(),
+            label_en: "Airborne".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "moving".into(),
+            label_fa: "در حال دویدن".into(),
+            label_en: "Moving".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "idle".into(),
+            label_fa: "ایستاده".into(),
+            label_en: "Idle".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "jumping".into(),
+            label_fa: "در حال پرش".into(),
+            label_en: "Jumping".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "falling".into(),
+            label_fa: "در حال افتادن".into(),
+            label_en: "Falling".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "always".into(),
+            label_fa: "همیشه".into(),
+            label_en: "Always".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "keyDown".into(),
+            label_fa: "کلید فشار داده شد".into(),
+            label_en: "Key pressed".into(),
+        },
+        ConditionCatalogueEntry {
+            id: "onEvent".into(),
+            label_fa: "رخداد قاب".into(),
+            label_en: "Frame event".into(),
+        },
+    ]
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimTransition {
+    pub to: String,
+    pub condition: AnimationCondition,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnimState {
+    pub name: String,
+    pub animation: Id,
+    #[serde(default)]
+    pub transitions: Vec<AnimTransition>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateMachine {
+    pub id: Id,
+    pub name: String,
+    #[serde(default)]
+    pub owner: Option<Id>,
+    pub initial: String,
+    pub states: Vec<AnimState>,
+}
+
 /// Card-based behaviour graph (docs/14): reads as «وقتی … آن‌وقت …».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

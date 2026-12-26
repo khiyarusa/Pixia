@@ -101,6 +101,10 @@ impl From<CommandError> for BridgeErrorInfo {
             CommandError::NoChange => "noChange",
             CommandError::BehaviourNotFound(_) => "behaviourNotFound",
             CommandError::BehaviourAlreadyExists(_) => "behaviourAlreadyExists",
+            CommandError::AnimationNotFound(_) => "animationNotFound",
+            CommandError::AnimationAlreadyExists(_) => "animationAlreadyExists",
+            CommandError::StateMachineNotFound(_) => "stateMachineNotFound",
+            CommandError::StateMachineAlreadyExists(_) => "stateMachineAlreadyExists",
         };
         Self {
             code: code.to_string(),

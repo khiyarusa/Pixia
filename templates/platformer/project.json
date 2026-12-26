@@ -1,8 +1,8 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "pixiaVersion": "0.1.0",
   "name": "Tiny Platformer",
-  "nextId": 57,
+  "nextId": 65,
   "scenes": [
     {
       "id": 1,
@@ -2902,6 +2902,186 @@
             "clip": "win",
             "volume": 0.9
           }
+        }
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "id": 57,
+      "name": "Hero Idle",
+      "asset": 11,
+      "frames": [
+        0
+      ],
+      "fps": 2.0,
+      "loopMode": "loop"
+    },
+    {
+      "id": 58,
+      "name": "Hero Run",
+      "asset": 11,
+      "frames": [
+        1,
+        2
+      ],
+      "fps": 10.0,
+      "loopMode": "loop",
+      "events": [
+        {
+          "frame": 0,
+          "kind": "footstep"
+        }
+      ]
+    },
+    {
+      "id": 59,
+      "name": "Hero Jump",
+      "asset": 11,
+      "frames": [
+        3
+      ],
+      "fps": 1.0,
+      "loopMode": "once"
+    },
+    {
+      "id": 60,
+      "name": "Hero Fall",
+      "asset": 11,
+      "frames": [
+        4
+      ],
+      "fps": 1.0,
+      "loopMode": "once"
+    },
+    {
+      "id": 61,
+      "name": "Slime Idle",
+      "asset": 12,
+      "frames": [
+        0,
+        1
+      ],
+      "fps": 4.0,
+      "loopMode": "loop"
+    }
+  ],
+  "stateMachines": [
+    {
+      "id": 62,
+      "name": "Hero",
+      "owner": null,
+      "initial": "idle",
+      "states": [
+        {
+          "name": "idle",
+          "animation": 57,
+          "transitions": [
+            {
+              "to": "jump",
+              "condition": {
+                "type": "jumping"
+              }
+            },
+            {
+              "to": "fall",
+              "condition": {
+                "type": "falling"
+              }
+            },
+            {
+              "to": "run",
+              "condition": {
+                "type": "moving"
+              }
+            }
+          ]
+        },
+        {
+          "name": "run",
+          "animation": 58,
+          "transitions": [
+            {
+              "to": "jump",
+              "condition": {
+                "type": "jumping"
+              }
+            },
+            {
+              "to": "fall",
+              "condition": {
+                "type": "falling"
+              }
+            },
+            {
+              "to": "idle",
+              "condition": {
+                "type": "idle"
+              }
+            }
+          ]
+        },
+        {
+          "name": "jump",
+          "animation": 59,
+          "transitions": [
+            {
+              "to": "fall",
+              "condition": {
+                "type": "falling"
+              }
+            },
+            {
+              "to": "idle",
+              "condition": {
+                "type": "idle"
+              }
+            }
+          ]
+        },
+        {
+          "name": "fall",
+          "animation": 60,
+          "transitions": [
+            {
+              "to": "run",
+              "condition": {
+                "type": "moving"
+              }
+            },
+            {
+              "to": "idle",
+              "condition": {
+                "type": "idle"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 63,
+      "name": "Slime 1",
+      "owner": 36,
+      "initial": "idle",
+      "states": [
+        {
+          "name": "idle",
+          "animation": 61,
+          "transitions": []
+        }
+      ]
+    },
+    {
+      "id": 64,
+      "name": "Slime 2",
+      "owner": 47,
+      "initial": "idle",
+      "states": [
+        {
+          "name": "idle",
+          "animation": 61,
+          "transitions": []
         }
       ]
     }

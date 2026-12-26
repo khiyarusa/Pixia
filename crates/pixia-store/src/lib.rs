@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 pub const MAX_ZIP_ENTRIES: usize = 256;
 pub const MAX_ZIP_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_ZIP_FILE_BYTES: usize = 16 * 1024 * 1024;
@@ -105,6 +105,8 @@ fn migrate_value(
             "assets",
             "variables",
             "behaviours",
+            "animations",
+            "stateMachines",
         ];
         let unknown: Vec<String> = object
             .keys()
@@ -141,13 +143,20 @@ fn migrate_value(
             );
             warnings.push("project name was missing; defaulted to Untitled".to_string());
         }
-        object.insert(
-            "schemaVersion".to_string(),
-            serde_json::Value::from(CURRENT_SCHEMA_VERSION),
-        );
-        warnings.push(format!(
-            "migrated project from schema {from} to {CURRENT_SCHEMA_VERSION}"
-        ));
+        object.insert("schemaVersion".to_string(), serde_json::Value::from(1));
+        warnings.push(format!("migrated project from schema {from} to 1"));
+    }
+    if from < 2 {
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| StoreError::Json("project root must be an object".to_string()))?;
+        for table in ["animations", "stateMachines"] {
+            if !object.contains_key(table) {
+                object.insert(table.to_string(), serde_json::Value::Array(Vec::new()));
+            }
+        }
+        object.insert("schemaVersion".to_string(), serde_json::Value::from(2));
+        warnings.push(format!("migrated project from schema {} to 2", from.max(1)));
     }
     Ok((value, from, warnings))
 }
@@ -832,6 +841,29 @@ mod tests {
     use super::*;
 
     const V0_FIXTURE: &str = include_str!("../tests/fixtures/project.v0.json");
+    const V1_FIXTURE: &str = include_str!("../tests/fixtures/project.v1.json");
+
+    #[test]
+    fn migration_golden_v1_to_v2_keeps_content_and_adds_animation_tables() {
+        let outcome = load_project_json(V1_FIXTURE).unwrap();
+        assert_eq!(outcome.from_schema, 1);
+        assert!(outcome.migrated);
+        assert!(outcome
+            .warnings
+            .iter()
+            .any(|line| line.contains("migrated project from schema 1 to 2")));
+        let project = outcome.project;
+        assert_eq!(project.schema_version, 2);
+        assert_eq!(project.name, "Saved V1");
+        assert_eq!(project.scenes.len(), 1);
+        assert_eq!(project.assets.len(), 1);
+        assert!(project.animations.is_empty());
+        assert!(project.state_machines.is_empty());
+        let saved = serialize_project_file(&project).unwrap();
+        let again = load_project_json(&saved).unwrap();
+        assert!(!again.migrated);
+        assert_eq!(serialize_project_file(&again.project).unwrap(), saved);
+    }
 
     #[test]
     fn migration_golden_v0_to_v1_validates_and_keeps_content() {
@@ -848,6 +880,9 @@ mod tests {
         assert_eq!(project.scenes[0].entities.len(), 1);
         assert_eq!(project.assets.len(), 1);
         assert_eq!(project.next_id, 5, "nextId computed above highest id 4");
+        assert_eq!(project.schema_version, 2);
+        assert!(project.animations.is_empty());
+        assert!(project.state_machines.is_empty());
         assert_eq!(project.scenes[0].layers[0].get_tile(1, 1), 1);
         // Saving the migrated project is deterministic + reloadable.
         let saved = serialize_project_file(&project).unwrap();
@@ -861,7 +896,7 @@ mod tests {
         let future = r#"{"schemaVersion":99,"name":"Future","nextId":1,"scenes":[],"assets":[],"variables":[],"behaviours":[]}"#;
         assert!(matches!(
             load_project_json(future),
-            Err(StoreError::UnsupportedSchema(99, 1))
+            Err(StoreError::UnsupportedSchema(99, 2))
         ));
         assert!(matches!(
             load_project_json("{not json"),

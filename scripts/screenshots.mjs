@@ -1724,7 +1724,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 1'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 2'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -2391,6 +2391,209 @@ try {
     captureAndCompare('pixel-editor-en-1280x800.png', await page.screenshot());
     await page.locator('[data-testid="pixel-close"]').click();
     await page.waitForSelector('[data-testid="pixel-editor"]', { state: 'detached' });
+    await context.close();
+  }
+
+  // ---- Stage 13: animation timeline + state machine editor ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`anim: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`anim: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="animation"]').click();
+    await page.waitForSelector('[data-testid="animation-panel"]');
+    check((await page.locator('[data-testid^="anim-chip-"]').count()) === 5, 'template has 5 animation clips');
+    const canvasShare = await page.evaluate(() => {
+      const shell = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return shell ? (shell.width * shell.height) / (window.innerWidth * window.innerHeight) : 0;
+    });
+    check(canvasShare >= 0.9, `canvas stays >=90% with animation panel (${(canvasShare * 100).toFixed(1)}%)`);
+
+    await page.locator('[data-testid^="anim-chip-"]', { hasText: 'Hero Run' }).click();
+    await page.waitForSelector('[data-testid="anim-editor"]');
+    check(
+      (await page.locator('[data-testid^="anim-frame-toggle-"]').count()) === 5,
+      'animation editor shows all 5 sheet frames',
+    );
+    check(
+      (await page.locator('.sheet-frame.included').count()) === 2,
+      'Hero Run includes frames 1 and 2 with order badges',
+    );
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-anim-preview') === 'true',
+    );
+    const canvasPreview = await page.evaluate(() => {
+      const shell = document.querySelector('.canvas-shell');
+      return {
+        frame: Number(shell?.getAttribute('data-anim-preview-frame') ?? '-1'),
+        onion: shell?.getAttribute('data-anim-preview-onion'),
+        scale: Number(shell?.getAttribute('data-anim-preview-scale') ?? '0'),
+        worldWidth: Number(shell?.getAttribute('data-anim-preview-world-width') ?? '0'),
+      };
+    });
+    check(
+      canvasPreview.frame === 1 && canvasPreview.worldWidth > 0 && canvasPreview.scale > 0,
+      `animation preview draws on the main canvas at game scale (${canvasPreview.worldWidth}px × ${canvasPreview.scale})`,
+    );
+    check(canvasPreview.onion === 'true', 'onion skin ghost is drawn behind the canvas preview');
+    await page.locator('[data-testid="anim-onion"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-anim-preview-onion') === 'false',
+    );
+    check(true, 'onion skin toggle updates the canvas preview live');
+    await page.locator('[data-testid="anim-onion"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-anim-preview-onion') === 'true',
+    );
+    await page.locator('[data-testid="anim-play"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="anim-preview-frame"]')?.getAttribute('data-frame') === '1',
+    );
+    await page.waitForFunction(
+      () => document.querySelector('.canvas-shell')?.getAttribute('data-anim-preview-frame') === '2',
+    );
+    check(true, 'animation preview plays live on the panel and main canvas');
+    await page.locator('[data-testid="anim-play"]').click();
+
+    await page.locator('[data-testid="anim-fps"]').evaluate((el) => {
+      el.value = '12';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="anim-preview-time"]')?.textContent?.trim() === '0.17s',
+    );
+    check(true, 'FPS change commits through the Command Bus');
+
+    // Timeline frame toggle + undo per edit.
+    await page.locator('[data-testid="anim-frame-toggle-4"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('.sheet-frame.included').length === 3,
+    );
+    check(true, 'clicking a sheet frame adds it to the animation timeline');
+    const depthAfterAdd = Number(await page.locator('.editor-root').getAttribute('data-undo-depth'));
+    check(depthAfterAdd >= 2, 'timeline edit creates an undo transaction');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('.sheet-frame.included').length === 2,
+    );
+    check(true, 'undo restores the animation frame list');
+
+    // UI crossfade blend applies only to UI preview; sprite frames stay snap.
+    await page.locator('[data-testid="anim-blend"]').selectOption('crossfade');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.preview-frame')?.getAttribute('data-blend') === 'crossfade' &&
+        document.querySelector('.preview-frame')?.classList.contains('fade-in'),
+    );
+    check(true, 'UI crossfade blend fades preview frames');
+    await page.locator('[data-testid="anim-blend"]').selectOption('snap');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('.preview-frame')?.getAttribute('data-blend') === 'snap' &&
+        !document.querySelector('.preview-frame')?.classList.contains('fade-in'),
+    );
+    check(true, 'sprite preview stays snappy with snap blend');
+
+    // Frame events.
+    await page.locator('[data-testid="anim-add-event"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="anim-event-row"]').length === 2,
+    );
+    const eventInputs = page.locator('[data-testid="anim-event-kind"]');
+    await eventInputs.nth(1).fill('sound:step');
+    await eventInputs.nth(1).evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.waitForFunction(() => {
+      const inputs = [...document.querySelectorAll('[data-testid="anim-event-kind"]')];
+      return inputs.length === 2 && inputs[1]?.value === 'sound:step';
+    });
+    check(true, 'frame event kind is editable and persisted');
+    await page.locator('[data-testid="anim-event-remove"]').nth(1).click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="anim-event-row"]').length === 1,
+    );
+
+    // New animation clip via Command Bus.
+    await page.locator('[data-testid="anim-new"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid="anim-editor"]').length === 1 && document.querySelectorAll('[data-testid^="anim-chip-"]').length >= 6);
+    check((await page.locator('[data-testid^="anim-chip-"]').count()) === 6, 'new animation clip is created');
+
+    // State machine editor: add state -> unreachable warning from Rust, then remove.
+    const machineChips = page.locator('[data-testid^="machine-chip-"]');
+    await machineChips.first().click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="state-card-"]').length === 4,
+    );
+    check(true, 'Hero state machine shows idle/run/jump/fall states');
+    await page.locator('[data-testid="machine-add-state"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="state-card-"]').length === 5,
+    );
+    await page.waitForSelector('[data-testid="anim-warnings"]');
+    const warningText = await page.locator('[data-testid="anim-warnings"]').innerText();
+    check(
+      /state 5/.test(warningText) && /قابل دسترسی نیست/.test(warningText),
+      'unreachable state is warned in plain Persian words',
+    );
+    await page.locator('[data-testid="state-remove-4"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="state-card-"]').length === 4,
+    );
+    await page.waitForFunction(() => !document.querySelector('[data-testid="anim-warnings"]'));
+    check(true, 'removing the unreachable state clears the warning');
+
+    // Transitions are sentence chips; condition catalogue present.
+    const firstState = page.locator('[data-testid^="state-card-"]').first();
+    await firstState.locator('[data-testid="transition-row"]').first().waitFor();
+    check(
+      (await firstState.locator('[data-testid="transition-cond-type"]').count()) >= 1,
+      'transition condition sentences are editable',
+    );
+    const condOptions = await firstState
+      .locator('[data-testid="transition-cond-type"]')
+      .first()
+      .locator('option')
+      .allTextContents();
+    check(
+      condOptions.includes('روی زمین') && condOptions.includes('رخداد قاب'),
+      'condition catalogue comes from the shared Rust catalogue',
+    );
+    await page.locator('[data-testid="machine-new"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="machine-chip-"]').length === 4,
+    );
+    check(true, 'new state machine is created');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid^="machine-chip-"]').length === 3,
+    );
+    check(true, 'undo removes the new state machine');
+
+    // Screenshot fa/en with Hero Run selected.
+    await page.locator('[data-testid^="anim-chip-"]', { hasText: 'Hero Run' }).click();
+    await page.waitForSelector('[data-testid="anim-editor"]');
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('animation-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('.section-head h3').first().textContent())?.trim() === 'Animation clips',
+      'animation panel copy switches to English',
+    );
+    captureAndCompare('animation-en-1280x800.png', await page.screenshot());
     await context.close();
   }
 

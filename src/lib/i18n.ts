@@ -1,7 +1,7 @@
 export type Lang = 'fa' | 'en';
 export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
-export type RailSection = 'scene' | 'assets' | 'behaviour' | 'sound' | 'ai';
+export type RailSection = 'scene' | 'assets' | 'animation' | 'behaviour' | 'sound' | 'ai';
 export type ToolId = 'select' | 'brush' | 'fill' | 'rect' | 'eraser' | 'eyedropper';
 export type BehaviourTriggerId =
   | 'onStart'
@@ -152,6 +152,51 @@ export interface EditorCopy {
     defaultName: string;
     shortcutHint: string;
     savedToast: string;
+  };
+  animationUi: {
+    title: string;
+    note: string;
+    animations: string;
+    newAnimation: string;
+    name: string;
+    asset: string;
+    frames: string;
+    fps: string;
+    loopMode: string;
+    loop: string;
+    once: string;
+    pingPong: string;
+    blend: string;
+    snap: string;
+    crossfade: string;
+    onion: string;
+    preview: string;
+    play: string;
+    pause: string;
+    events: string;
+    addEvent: string;
+    eventFrame: string;
+    eventKind: string;
+    toggleFrameHint: string;
+    delete: string;
+    stateMachines: string;
+    newMachine: string;
+    ownerPlayer: string;
+    initial: string;
+    states: string;
+    addState: string;
+    stateName: string;
+    stateAnimation: string;
+    transitions: string;
+    addTransition: string;
+    when: string;
+    toState: string;
+    condition: string;
+    keyAction: string;
+    eventTag: string;
+    remove: string;
+    warnings: string;
+    needAnimation: string;
   };
   behaviourPreview: string;
   editorHint: string;
@@ -416,6 +461,7 @@ export const COPY: Record<Lang, Copy> = {
       rail: {
         scene: 'صحنه',
         assets: 'دارایی',
+        animation: 'انیمیشن',
         behaviour: 'رفتار',
         sound: 'صدا',
         ai: 'دستیار',
@@ -423,6 +469,7 @@ export const COPY: Record<Lang, Copy> = {
       panels: {
         scene: 'اندازهٔ صحنه و تنظیمات چیزی که انتخاب کردی این‌جاست.',
         assets: 'اسپرایت‌ها رو از این‌جا بکش و بذار روی صحنه؛ یا روشون کلیک کن تا وسط صحنه بیان.',
+        animation: 'قاب‌های انیمیشن و ماشین حالت شخصیت‌ها این‌جاست.',
         behaviour: 'با کارت‌های «وقتی … آن‌وقت» بدون کد به بازی‌ت منطق بده.',
         sound: 'افکت‌های صوتی و موسیقی بازی به‌زودی این‌جا جمع می‌شن.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
@@ -511,6 +558,51 @@ export const COPY: Record<Lang, Copy> = {
         defaultName: 'اسپرایت من',
         shortcutHint: 'میان‌برها: B مداد، E پاک‌کن، G سطل، L خط، R مستطیل، I قطره‌چکان، M قرینه، Ctrl+Z واگرد',
         savedToast: 'اسپرایت ذخیره شد.',
+      },
+      animationUi: {
+        title: 'انیمیشن‌ها',
+        note: 'قاب‌ها رو انتخاب کن، سرعت رو تنظیم کن و با ماشین حالت حرکت شخصیت رو بساز.',
+        animations: 'کلیپ‌های انیمیشن',
+        newAnimation: 'انیمیشن تازه',
+        name: 'اسم',
+        asset: 'تصویر',
+        frames: 'قاب‌های تصویر',
+        fps: 'سرعت (FPS)',
+        loopMode: 'تکرار',
+        loop: 'حلقه',
+        once: 'یک‌بار',
+        pingPong: 'رفت‌وبرگشت',
+        blend: 'ترکیب قاب‌ها',
+        snap: 'یک‌ضرب',
+        crossfade: 'محو نرم',
+        onion: 'پوست‌پیاز',
+        preview: 'پیش‌نمایش',
+        play: 'پخش',
+        pause: 'ایست',
+        events: 'رخداد قاب‌ها',
+        addEvent: 'رخداد تازه',
+        eventFrame: 'قاب',
+        eventKind: 'رخداد',
+        toggleFrameHint: 'روی قاب‌های تصویر بزن تا وارد کلیپ بشن یا خارج بشن.',
+        delete: 'حذف',
+        stateMachines: 'ماشین‌های حالت',
+        newMachine: 'ماشین حالت تازه',
+        ownerPlayer: 'بازیکن',
+        initial: 'حالت شروع',
+        states: 'حالت‌ها',
+        addState: 'حالت تازه',
+        stateName: 'اسم حالت',
+        stateAnimation: 'انیمیشن',
+        transitions: 'گذارها',
+        addTransition: 'گذار تازه',
+        when: 'وقتی',
+        toState: 'برو به',
+        condition: 'شرط',
+        keyAction: 'کلید',
+        eventTag: 'رخداد',
+        remove: 'برداشتن',
+        warnings: 'هشدار',
+        needAnimation: 'اول یه انیمیشن بساز.',
       },
       behaviourPreview: 'وقتی پریدی، صدای پرش پخش کن',
       editorHint: 'با کشیدن صحنه جابه‌جا کن؛ با چرخ ماوس زوم کن.',
@@ -812,6 +904,7 @@ export const COPY: Record<Lang, Copy> = {
       rail: {
         scene: 'Scene',
         assets: 'Assets',
+        animation: 'Animation',
         behaviour: 'Behaviour',
         sound: 'Sound',
         ai: 'Assistant',
@@ -819,6 +912,7 @@ export const COPY: Record<Lang, Copy> = {
       panels: {
         scene: 'Scene size and the settings for whatever you select live here.',
         assets: 'Drag sprites from here onto the scene, or click one to drop it in the middle.',
+        animation: 'Animation frames and character state machines live here.',
         behaviour: 'Give your game logic with When/Then cards — no code.',
         sound: 'Sound effects and game music will gather here soon.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
@@ -907,6 +1001,51 @@ export const COPY: Record<Lang, Copy> = {
         defaultName: 'My sprite',
         shortcutHint: 'Shortcuts: B pencil, E eraser, G fill, L line, R rect, I eyedropper, M mirror, Ctrl+Z undo',
         savedToast: 'Sprite saved.',
+      },
+      animationUi: {
+        title: 'Animations',
+        note: 'Pick frames, set the speed and wire character motion with a state machine.',
+        animations: 'Animation clips',
+        newAnimation: 'New animation',
+        name: 'Name',
+        asset: 'Image',
+        frames: 'Sheet frames',
+        fps: 'Speed (FPS)',
+        loopMode: 'Loop',
+        loop: 'Loop',
+        once: 'Once',
+        pingPong: 'Ping-pong',
+        blend: 'Frame blend',
+        snap: 'Snap',
+        crossfade: 'Crossfade',
+        onion: 'Onion skin',
+        preview: 'Preview',
+        play: 'Play',
+        pause: 'Pause',
+        events: 'Frame events',
+        addEvent: 'Add event',
+        eventFrame: 'Frame',
+        eventKind: 'Event',
+        toggleFrameHint: 'Click sheet frames to include or exclude them in the clip.',
+        delete: 'Delete',
+        stateMachines: 'State machines',
+        newMachine: 'New state machine',
+        ownerPlayer: 'Player',
+        initial: 'Initial state',
+        states: 'States',
+        addState: 'Add state',
+        stateName: 'State name',
+        stateAnimation: 'Animation',
+        transitions: 'Transitions',
+        addTransition: 'Add transition',
+        when: 'When',
+        toState: 'Go to',
+        condition: 'Condition',
+        keyAction: 'Key',
+        eventTag: 'Event',
+        remove: 'Remove',
+        warnings: 'Warnings',
+        needAnimation: 'Create an animation first.',
       },
       behaviourPreview: 'When you jump, play the jump sound',
       editorHint: 'Drag to pan; scroll to zoom.',

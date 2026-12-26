@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 5;
+  var ABI = 6;
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
   var VERTEX_FLOATS = 8;
@@ -129,6 +129,7 @@
     this.sceneBackground = [12 / 255, 14 / 255, 20 / 255];
     this.tiles = [];
     this.entities = [];
+    this.animationFrames = {};
     this.tileMap = {};
     this.backgroundRect = null;
     this.playerStateIndex = null;
@@ -272,6 +273,7 @@
         if (isPlayer && this.playerStateIndex === null) this.playerStateIndex = stateIndex;
         visuals.push({
           stateIndex: stateIndex,
+          entityId: entity.id,
           rect: er,
           x: transform.x,
           y: transform.y,
@@ -299,6 +301,8 @@
   };
   GameRenderer.prototype.frameFor = function (visual, prev, cur, alpha, tick) {
     if (visual.frames <= 1) return 0;
+    var engineFrame = this.animationFrames ? this.animationFrames[visual.entityId] : undefined;
+    if (typeof engineFrame === 'number' && engineFrame < visual.frames) return engineFrame;
     var o = visual.stateIndex * 8;
     var vx = (prev[o + 3] || 0) + ((cur[o + 3] || 0) - (prev[o + 3] || 0)) * alpha;
     var vy = (prev[o + 4] || 0) + ((cur[o + 4] || 0) - (prev[o + 4] || 0)) * alpha;
@@ -581,6 +585,16 @@
     lastScene = -1;
     accumulator = 0;
   }
+  function syncAnimations() {
+    if (!wasm || !renderer || !wasm.pixia_runtime_animation_count) return;
+    var frames = {};
+    var count = wasm.pixia_runtime_animation_count();
+    for (var i = 0; i < count; i += 1) {
+      var owner = wasm.pixia_runtime_animation_owner(i);
+      if (owner > 0) frames[owner] = wasm.pixia_runtime_animation_frame(i);
+    }
+    renderer.animationFrames = frames;
+  }
   function audioPlay(clip) {
     try {
       var b64 = B.audio && B.audio[clip];
@@ -720,6 +734,7 @@
       readState();
       prev.set(current);
     }
+    syncAnimations();
     renderer.render(prev, current, 0, wasm.pixia_runtime_tick_count());
     updateStats();
     startLoop();
@@ -788,11 +803,13 @@
       lastCoin = coins;
     }
     if (wasm.pixia_runtime_goal_reached() !== 0) {
+      syncAnimations();
       renderer.render(prev, current, 1, tick);
       finishWin();
       return;
     }
     var alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
+    syncAnimations();
     renderer.render(prev, current, alpha, tick);
     fpsFrames += 1;
     fpsElapsed += elapsed;
@@ -839,6 +856,7 @@
       renderer.setScene(0);
       readState();
       prev.set(current);
+      syncAnimations();
       renderer.render(prev, current, 0, 0);
       var loading = document.getElementById('loading-screen');
       if (loading && loading.parentNode) loading.parentNode.removeChild(loading);

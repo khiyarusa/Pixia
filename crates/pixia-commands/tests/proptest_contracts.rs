@@ -2,9 +2,10 @@ use proptest::prelude::*;
 
 use pixia_commands::{Actor, Command, CommandBus};
 use pixia_ir::{
-    deserialize_project, serialize_project, Asset, AssetKind, Body, Collectible, Component,
-    ComponentKind, Damage, Entity, FieldValue, Health, Id, PlatformerMotor, Project, Scene, Sprite,
-    Tag, Transform, Variable, VariableValue,
+    deserialize_project, serialize_project, AnimState, AnimTransition, Animation, AnimationBlend,
+    AnimationCondition, Asset, AssetKind, Body, Collectible, Component, ComponentKind, Damage,
+    Entity, FieldValue, FrameEvent, Health, Id, LoopMode, PlatformerMotor, Project, Scene, Sprite,
+    StateMachine, Tag, Transform, Variable, VariableValue,
 };
 
 fn base_project() -> Project {
@@ -415,5 +416,166 @@ proptest! {
         // Either valid (if id happened to exist) or a typed error; never a panic.
         let _ = project.validate();
         let _ = deserialize_project(&raw_json);
+    }
+
+    #[test]
+    fn random_state_machines_validate_or_error_cleanly(
+        frames in prop::collection::vec(0u16..6, 0..4),
+        state_count in 1usize..5,
+        targets in prop::collection::vec(0usize..5, 0..8),
+        drop_state in any::<bool>(),
+        raw_fps in prop::option::of(-100.0f32..200.0),
+        crossfade in any::<bool>(),
+    ) {
+        let mut project = base_project();
+        if let Some(asset) = project.assets.first_mut() {
+            asset.frames = 4;
+        }
+        let asset_id = project.assets[0].id;
+        let anim_id = project.allocate_id();
+        let anim2_id = project.allocate_id();
+        let fps = raw_fps.unwrap_or(8.0);
+        let frame_list: Vec<u32> = frames.iter().map(|f| *f as u32).collect();
+        let events = if frame_list.is_empty() {
+            Vec::new()
+        } else {
+            vec![FrameEvent {
+                frame: 0,
+                kind: "footstep".into(),
+            }]
+        };
+        project.animations.push(Animation {
+            id: anim_id,
+            name: "A".into(),
+            asset: asset_id,
+            frames: frame_list,
+            fps,
+            loop_mode: LoopMode::Loop,
+            blend: if crossfade {
+                AnimationBlend::Crossfade
+            } else {
+                AnimationBlend::Snap
+            },
+            events,
+        });
+        project.animations.push(Animation {
+            id: anim2_id,
+            name: "B".into(),
+            asset: asset_id,
+            frames: vec![0],
+            fps: 8.0,
+            loop_mode: LoopMode::Once,
+            blend: AnimationBlend::Snap,
+            events: Vec::new(),
+        });
+        let sm_id = project.allocate_id();
+        let mut states: Vec<AnimState> = (0..state_count)
+            .map(|index| AnimState {
+                name: format!("s{index}"),
+                animation: if index % 2 == 0 { anim_id } else { anim2_id },
+                transitions: targets
+                    .iter()
+                    .enumerate()
+                    .filter(|(k, _)| k % state_count == index)
+                    .map(|(_, target)| AnimTransition {
+                        to: format!("s{}", target % state_count),
+                        condition: AnimationCondition::Always,
+                    })
+                    .collect(),
+            })
+            .collect();
+        if drop_state && states.len() > 1 {
+            states.pop();
+        }
+        project.state_machines.push(StateMachine {
+            id: sm_id,
+            name: "M".into(),
+            owner: None,
+            initial: "s0".into(),
+            states,
+        });
+        // Either valid (with optional warnings) or a typed error; never a panic.
+        if project.validate().is_ok() {
+            let text = serialize_project(&project).unwrap();
+            let again = deserialize_project(&text).unwrap();
+            assert_eq!(again, project);
+            let _ = pixia_ir::animation_warnings(&project);
+        }
+    }
+
+    #[test]
+    fn animation_and_state_machine_commands_undo_and_redo_exactly(
+        frames in prop::collection::vec(0u8..4, 1..4),
+        fps in 1.0f32..60.0,
+        crossfade in any::<bool>(),
+    ) {
+        let mut project = base_project();
+        project.assets[0].frames = 4;
+        let asset_id = project.assets[0].id;
+        let initial = serialize_project(&project).unwrap();
+        let mut bus = CommandBus::new(project).unwrap();
+
+        let anim_id = Id(bus.project().next_id);
+        let animation = Animation {
+            id: anim_id,
+            name: "Run".into(),
+            asset: asset_id,
+            frames: frames.iter().map(|frame| *frame as u32).collect(),
+            fps,
+            loop_mode: LoopMode::Loop,
+            blend: if crossfade {
+                AnimationBlend::Crossfade
+            } else {
+                AnimationBlend::Snap
+            },
+            events: vec![FrameEvent {
+                frame: 0,
+                kind: "footstep".into(),
+            }],
+        };
+        bus.execute_one(Actor::User, Command::AddAnimation {
+            animation: animation.clone(),
+        })
+        .unwrap();
+
+        let machine_id = Id(bus.project().next_id);
+        let machine = StateMachine {
+            id: machine_id,
+            name: "Hero".into(),
+            owner: None,
+            initial: "idle".into(),
+            states: vec![AnimState {
+                name: "idle".into(),
+                animation: anim_id,
+                transitions: vec![AnimTransition {
+                    to: "idle".into(),
+                    condition: AnimationCondition::Always,
+                }],
+            }],
+        };
+        bus.execute_one(Actor::User, Command::AddStateMachine {
+            machine: machine.clone(),
+        })
+        .unwrap();
+
+        let mut edited = animation.clone();
+        edited.fps = (fps + 1.0).min(60.0);
+        let mut applied = 2usize;
+        if edited != animation {
+            bus.execute_one(Actor::User, Command::SetAnimation {
+                animation: edited.clone(),
+            })
+            .unwrap();
+            applied += 1;
+        }
+        let final_state = serialize_project(bus.project()).unwrap();
+        for _ in 0..applied {
+            prop_assert!(bus.undo().unwrap().is_some());
+        }
+        prop_assert_eq!(serialize_project(bus.project()).unwrap(), initial);
+        for _ in 0..applied {
+            prop_assert!(bus.redo().unwrap().is_some());
+        }
+        prop_assert_eq!(serialize_project(bus.project()).unwrap(), final_state);
     }
 }

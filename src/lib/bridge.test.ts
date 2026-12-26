@@ -100,7 +100,7 @@ describe('Rust <-> TS typed bridge projection', () => {
       layers: constant([]),
     });
     const project: Arbitrary<ProjectDto> = record({
-      schemaVersion: constant(1),
+      schemaVersion: constant(IR_SCHEMA_VERSION),
       pixiaVersion: constant('0.1.0'),
       name: string({ minLength: 1, maxLength: 12 }),
       nextId: integer({ min: 1, max: 200000 }),

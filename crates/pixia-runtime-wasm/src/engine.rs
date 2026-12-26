@@ -8,8 +8,8 @@ use pixia_compiler::{
     compile_with_sizes, AssetSize, AtlasLayout, BakedBehaviour, BakedData, CompileError,
 };
 use pixia_ir::{
-    BehaviourAction, BehaviourTrigger, BodyKind, Component, Id, Project, TileLayerKind,
-    VariableValue,
+    Animation, AnimationCondition, BehaviourAction, BehaviourTrigger, BodyKind, Component, Id,
+    LoopMode, Project, TileLayerKind, VariableValue,
 };
 use pixia_physics::{
     BodyConfig, MotorConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation,
@@ -203,6 +203,84 @@ pub struct CompiledRuntime {
 }
 
 #[derive(Debug, Clone)]
+struct MachineRuntime {
+    owner: Option<Id>,
+    state_names: Vec<String>,
+    state_anims: Vec<usize>,
+    transitions: Vec<Vec<(usize, AnimationCondition)>>,
+    initial: usize,
+    current: usize,
+    elapsed: u32,
+    last_pos: Option<usize>,
+    sheet_frame: u32,
+}
+
+fn action_bit(action: &str) -> u32 {
+    match action {
+        "left" => pixia_physics::ACTION_LEFT,
+        "right" => pixia_physics::ACTION_RIGHT,
+        "up" => pixia_physics::ACTION_UP,
+        "down" => pixia_physics::ACTION_DOWN,
+        "jump" => pixia_physics::ACTION_JUMP,
+        "run" => pixia_physics::ACTION_RUN,
+        _ => 0,
+    }
+}
+
+fn animation_position(animation: &Animation, elapsed_ticks: u32) -> usize {
+    let len = animation.frames.len();
+    if len == 0 {
+        return 0;
+    }
+    let fps = if animation.fps.is_finite() && animation.fps > 0.0 {
+        animation.fps
+    } else {
+        8.0
+    };
+    let frame_ticks = ((60.0 / fps).round() as u32).max(1);
+    let step = (elapsed_ticks / frame_ticks) as usize;
+    match animation.loop_mode {
+        LoopMode::Loop => step % len,
+        LoopMode::Once => step.min(len - 1),
+        LoopMode::PingPong => {
+            if len == 1 {
+                0
+            } else {
+                let period = 2 * (len - 1);
+                let m = step % period;
+                if m < len {
+                    m
+                } else {
+                    period - m
+                }
+            }
+        }
+    }
+}
+
+fn eval_condition(
+    condition: &AnimationCondition,
+    entity: Option<&pixia_physics::SimEntity>,
+    input_mask: u32,
+    tick_events: &[String],
+) -> bool {
+    match condition {
+        AnimationCondition::Grounded => entity.is_some_and(|e| e.is_grounded()),
+        AnimationCondition::Airborne => entity.is_some_and(|e| !e.is_grounded()),
+        AnimationCondition::Moving => entity.is_some_and(|e| e.is_grounded() && e.vx.abs() > 15.0),
+        AnimationCondition::Idle => entity.is_some_and(|e| e.is_grounded() && e.vx.abs() <= 15.0),
+        AnimationCondition::Jumping => entity.is_some_and(|e| e.vy < -30.0),
+        AnimationCondition::Falling => entity.is_some_and(|e| e.vy > 40.0),
+        AnimationCondition::Always => true,
+        AnimationCondition::KeyDown { action } => {
+            let bit = action_bit(action);
+            bit != 0 && input_mask & bit != 0
+        }
+        AnimationCondition::OnEvent { tag } => tick_events.iter().any(|event| event == tag),
+    }
+}
+
+#[derive(Debug, Clone)]
 pub struct RuntimeEngine {
     sim: Simulation,
     data: BakedData,
@@ -227,6 +305,10 @@ pub struct RuntimeEngine {
     pending_scene: Option<usize>,
     patrol_directions: Vec<(Id, f32)>,
     damage_cooldown: u32,
+    machines: Vec<MachineRuntime>,
+    anim_event_log: Vec<String>,
+    anim_event_serial: u32,
+    last_anim_event: String,
 }
 
 impl RuntimeEngine {
@@ -283,7 +365,12 @@ impl RuntimeEngine {
             pending_scene: None,
             patrol_directions: Vec::new(),
             damage_cooldown: 0,
+            machines: Vec::new(),
+            anim_event_log: Vec::new(),
+            anim_event_serial: 0,
+            last_anim_event: String::new(),
         };
+        engine.machines = engine.build_machines();
         engine.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         engine.flush_pending_deaths();
         // OnStart scene changes are recorded but do not replace the initial
@@ -334,7 +421,190 @@ impl RuntimeEngine {
         if let Some(scene_index) = self.pending_scene.take() {
             self.switch_scene(scene_index);
         }
+        self.update_animations();
         self.sim.tick_hash()
+    }
+
+    fn build_machines(&self) -> Vec<MachineRuntime> {
+        let animations = &self.data.animations;
+        let mut out = Vec::new();
+        for machine in &self.data.state_machines {
+            let state_names: Vec<String> = machine
+                .states
+                .iter()
+                .map(|state| state.name.clone())
+                .collect();
+            let state_anims: Vec<usize> = machine
+                .states
+                .iter()
+                .map(|state| {
+                    animations
+                        .iter()
+                        .position(|animation| animation.id == state.animation)
+                        .unwrap_or(0)
+                })
+                .collect();
+            let transitions: Vec<Vec<(usize, AnimationCondition)>> = machine
+                .states
+                .iter()
+                .map(|state| {
+                    state
+                        .transitions
+                        .iter()
+                        .filter_map(|transition| {
+                            state_names
+                                .iter()
+                                .position(|name| *name == transition.to)
+                                .map(|to| (to, transition.condition.clone()))
+                        })
+                        .collect()
+                })
+                .collect();
+            let current = state_names
+                .iter()
+                .position(|name| *name == machine.initial)
+                .unwrap_or(0);
+            let sheet_frame = state_anims
+                .get(current)
+                .and_then(|index| animations.get(*index))
+                .and_then(|animation| animation.frames.first())
+                .copied()
+                .unwrap_or(0);
+            out.push(MachineRuntime {
+                owner: machine.owner.or(self.player_id),
+                state_names,
+                state_anims,
+                transitions,
+                initial: current,
+                current,
+                elapsed: 0,
+                last_pos: None,
+                sheet_frame,
+            });
+        }
+        out
+    }
+
+    fn reset_animations(&mut self) {
+        for machine in &mut self.machines {
+            machine.current = machine.initial;
+            machine.elapsed = 0;
+            machine.last_pos = None;
+            machine.sheet_frame = machine
+                .state_anims
+                .get(machine.current)
+                .and_then(|index| self.data.animations.get(*index))
+                .and_then(|animation| animation.frames.first())
+                .copied()
+                .unwrap_or(0);
+        }
+    }
+
+    fn update_animations(&mut self) {
+        let Self {
+            sim,
+            data,
+            machines,
+            anim_event_log,
+            anim_event_serial,
+            last_anim_event,
+            input_mask,
+            ..
+        } = self;
+        let mut tick_events: Vec<String> = Vec::new();
+        for machine in machines.iter_mut() {
+            let entity = machine.owner.and_then(|id| {
+                sim.entities()
+                    .iter()
+                    .find(|entity| entity.id == id)
+                    .copied()
+            });
+            let current = machine.current;
+            let mut next = current;
+            if let Some(list) = machine.transitions.get(current) {
+                for (to, condition) in list {
+                    if *to != current
+                        && eval_condition(condition, entity.as_ref(), *input_mask, &tick_events)
+                    {
+                        next = *to;
+                        break;
+                    }
+                }
+            }
+            if next != current {
+                machine.current = next;
+                machine.elapsed = 0;
+                machine.last_pos = None;
+            }
+            let animation = machine
+                .state_anims
+                .get(machine.current)
+                .and_then(|index| data.animations.get(*index));
+            if let Some(animation) = animation {
+                let pos = animation_position(animation, machine.elapsed);
+                machine.sheet_frame = animation.frames.get(pos).copied().unwrap_or(0);
+                if machine.last_pos != Some(pos) {
+                    machine.last_pos = Some(pos);
+                    for event in &animation.events {
+                        if event.frame as usize == pos {
+                            *anim_event_serial = anim_event_serial.wrapping_add(1);
+                            *last_anim_event = event.kind.clone();
+                            anim_event_log.push(event.kind.clone());
+                            tick_events.push(event.kind.clone());
+                        }
+                    }
+                }
+            }
+            machine.elapsed = machine.elapsed.saturating_add(1);
+        }
+    }
+
+    pub fn animation_count(&self) -> usize {
+        self.machines.len()
+    }
+
+    pub fn animation_owner(&self, index: usize) -> Option<Id> {
+        self.machines.get(index).and_then(|machine| machine.owner)
+    }
+
+    pub fn animation_state_index(&self, index: usize) -> u32 {
+        self.machines
+            .get(index)
+            .map(|machine| machine.current as u32)
+            .unwrap_or(0)
+    }
+
+    pub fn animation_state_name(&self, index: usize) -> Option<&str> {
+        self.machines
+            .get(index)
+            .and_then(|machine| machine.state_names.get(machine.current))
+            .map(String::as_str)
+    }
+
+    pub fn animation_sheet_frame(&self, index: usize) -> u32 {
+        self.machines
+            .get(index)
+            .map(|machine| machine.sheet_frame)
+            .unwrap_or(0)
+    }
+
+    pub fn animation_frame_for_entity(&self, entity: Id) -> Option<u32> {
+        self.machines
+            .iter()
+            .find(|machine| machine.owner == Some(entity))
+            .map(|machine| machine.sheet_frame)
+    }
+
+    pub fn animation_event_log(&self) -> &[String] {
+        &self.anim_event_log
+    }
+
+    pub fn animation_event_serial(&self) -> u32 {
+        self.anim_event_serial
+    }
+
+    pub fn last_animation_event(&self) -> &str {
+        &self.last_anim_event
     }
 
     fn switch_scene(&mut self, scene_index: usize) {
@@ -363,6 +633,7 @@ impl RuntimeEngine {
         self.prev_input_mask = 0;
         self.sim.set_input(0);
         self.damage_cooldown = 0;
+        self.reset_animations();
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
         self.pending_scene = None;
@@ -972,5 +1243,124 @@ mod tests {
         let entity = engine.sim.entities()[0];
         assert_eq!(entity.motor.unwrap().move_speed, 260.0);
         assert!(entity.vy < -400.0, "behaviour Jump should launch hero");
+    }
+
+    fn timing_animation(loop_mode: LoopMode, blend: pixia_ir::AnimationBlend) -> Animation {
+        Animation {
+            id: Id(1),
+            name: "Timing".into(),
+            asset: Id(2),
+            frames: vec![0, 1, 2, 3],
+            fps: 10.0,
+            loop_mode,
+            blend,
+            events: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn loop_modes_map_ticks_to_discrete_sheet_frames_deterministically() {
+        let looped = timing_animation(LoopMode::Loop, pixia_ir::AnimationBlend::Snap);
+        let once = timing_animation(LoopMode::Once, pixia_ir::AnimationBlend::Snap);
+        let ping = timing_animation(LoopMode::PingPong, pixia_ir::AnimationBlend::Snap);
+        // 10 FPS at 60 Hz = one sheet frame every 6 ticks, never interpolated.
+        let positions: Vec<usize> = (0..30).map(|t| animation_position(&looped, t)).collect();
+        assert_eq!(
+            positions,
+            vec![
+                0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 0, 0, 0, 0,
+                0, 0
+            ]
+        );
+        let once_positions: Vec<usize> = (0..30).map(|t| animation_position(&once, t)).collect();
+        assert_eq!(once_positions[..18], positions[..18]);
+        assert!(once_positions[18..].iter().all(|pos| *pos == 3));
+        let ping_positions: Vec<usize> = (0..36).map(|t| animation_position(&ping, t)).collect();
+        assert_eq!(
+            ping_positions,
+            [0, 1, 2, 3, 2, 1]
+                .iter()
+                .flat_map(|frame| std::iter::repeat_n(*frame, 6))
+                .collect::<Vec<_>>()
+        );
+        // Sprite animation always stays snappy: blend only affects UI preview,
+        // never fractional sheet frame selection.
+        let cross = timing_animation(LoopMode::Loop, pixia_ir::AnimationBlend::Crossfade);
+        for tick in 0..60 {
+            assert_eq!(
+                animation_position(&cross, tick),
+                animation_position(&looped, tick)
+            );
+        }
+    }
+
+    #[test]
+    fn frame_event_condition_matches_exact_tag_and_dispatch_is_ordered() {
+        let mut project = Project::new("Animation order");
+        let scene_id = project.allocate_id();
+        let hero_id = project.allocate_id();
+        let asset_id = project.allocate_id();
+        let anim_id = project.allocate_id();
+        let idle_machine = project.allocate_id();
+        project.assets.push(pixia_ir::Asset {
+            id: asset_id,
+            name: "Hero".into(),
+            kind: pixia_ir::AssetKind::Sprite,
+            path: "assets/hero.png".into(),
+            source: "original".into(),
+            licence: "CC0-1.0".into(),
+            frames: 2,
+        });
+        project.animations.push(Animation {
+            id: anim_id,
+            name: "Idle".into(),
+            asset: asset_id,
+            frames: vec![0, 1],
+            fps: 30.0,
+            loop_mode: LoopMode::Loop,
+            blend: pixia_ir::AnimationBlend::Snap,
+            events: vec![
+                pixia_ir::FrameEvent {
+                    frame: 0,
+                    kind: "footstep".into(),
+                },
+                pixia_ir::FrameEvent {
+                    frame: 1,
+                    kind: "breath".into(),
+                },
+            ],
+        });
+        project.state_machines.push(pixia_ir::StateMachine {
+            id: idle_machine,
+            name: "Hero".into(),
+            owner: None,
+            initial: "idle".into(),
+            states: vec![pixia_ir::AnimState {
+                name: "idle".into(),
+                animation: anim_id,
+                transitions: Vec::new(),
+            }],
+        });
+        let mut hero = Entity::new(hero_id, "Hero", Transform::default());
+        hero.components.push(Component::Sprite(pixia_ir::Sprite {
+            asset: Some(asset_id),
+            ..Default::default()
+        }));
+        let mut scene = Scene::new(scene_id, "Level");
+        scene.entities.push(hero);
+        project.scenes.push(scene);
+        let (_compiled, mut engine) =
+            RuntimeEngine::compile_and_start(&project, &[], Some(11)).unwrap();
+        for _ in 0..8 {
+            engine.step();
+        }
+        let log = engine.animation_event_log();
+        assert_eq!(
+            log,
+            &["footstep", "breath", "footstep", "breath"],
+            "events fire once in declaration order on frame entry, never twice"
+        );
+        assert_eq!(engine.last_animation_event(), "breath");
+        assert_eq!(engine.animation_event_serial(), 4);
     }
 }

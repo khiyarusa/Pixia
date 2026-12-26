@@ -13,7 +13,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 5;
+export const RUNTIME_ABI_VERSION = 6;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -104,6 +104,8 @@ export interface BakedData {
   tileAssets: BakedTileAsset[];
   variables: BakedVariable[];
   behaviours: BakedBehaviour[];
+  animations?: unknown[];
+  stateMachines?: unknown[];
 }
 
 interface RuntimeWasmExports {
@@ -128,6 +130,13 @@ interface RuntimeWasmExports {
   pixia_runtime_active_scene: () => number;
   pixia_runtime_last_sound_ptr: () => number;
   pixia_runtime_last_sound_len: () => number;
+  pixia_runtime_animation_count: () => number;
+  pixia_runtime_animation_owner: (index: number) => number;
+  pixia_runtime_animation_frame: (index: number) => number;
+  pixia_runtime_animation_state: (index: number) => number;
+  pixia_runtime_anim_event_serial: () => number;
+  pixia_runtime_last_anim_event_ptr: () => number;
+  pixia_runtime_last_anim_event_len: () => number;
 }
 
 interface RuntimeCompileResponse {
@@ -215,6 +224,12 @@ export interface RuntimeEngine {
   playerMaxHealth(): number;
   activeScene(): number;
   lastSound(): string;
+  animationCount(): number;
+  animationOwner(index: number): number;
+  animationFrame(index: number): number;
+  animationState(index: number): number;
+  animationEventSerial(): number;
+  lastAnimationEvent(): string;
 }
 
 /** Compiles a project through the Rust compiler and loads the WASM sim. */
@@ -268,6 +283,18 @@ export async function compileRuntime(
     lastSound: () => {
       const ptr = wasm.pixia_runtime_last_sound_ptr();
       const len = wasm.pixia_runtime_last_sound_len();
+      if (ptr === 0 || len === 0) return '';
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr, len);
+      return new TextDecoder().decode(bytes);
+    },
+    animationCount: () => wasm.pixia_runtime_animation_count(),
+    animationOwner: (index: number) => wasm.pixia_runtime_animation_owner(index),
+    animationFrame: (index: number) => wasm.pixia_runtime_animation_frame(index),
+    animationState: (index: number) => wasm.pixia_runtime_animation_state(index),
+    animationEventSerial: () => wasm.pixia_runtime_anim_event_serial(),
+    lastAnimationEvent: () => {
+      const ptr = wasm.pixia_runtime_last_anim_event_ptr();
+      const len = wasm.pixia_runtime_last_anim_event_len();
       if (ptr === 0 || len === 0) return '';
       const bytes = new Uint8Array(wasm.memory.buffer, ptr, len);
       return new TextDecoder().decode(bytes);
@@ -356,6 +383,7 @@ export interface RuntimeStats {
 
 interface EntityVisual {
   stateIndex: number;
+  entityId: number;
   rect: AtlasRect;
   x: number;
   y: number;
@@ -411,6 +439,12 @@ export class RuntimeRenderer {
   private sceneHeight = 540;
   private tiles: TileVisual[] = [];
   private entities: EntityVisual[] = [];
+  private animationFrames = new Map<number, number>();
+
+  setAnimationFrames(frames: Map<number, number>): void {
+    this.animationFrames.clear();
+    for (const [owner, frame] of frames) this.animationFrames.set(owner, frame);
+  }
   private readonly vertexData = new Float32Array(MAX_VERTICES * VERTEX_FLOATS);
   private readonly tileMap = new Map<number, AtlasRect>();
   private backgroundRect: AtlasRect | null = null;
@@ -538,6 +572,7 @@ export class RuntimeRenderer {
         }
         visuals.push({
           stateIndex,
+          entityId: entity.id,
           rect,
           x: transform.x,
           y: transform.y,
@@ -658,6 +693,8 @@ export class RuntimeRenderer {
     tick: number,
   ): number {
     if (visual.frames <= 1) return 0;
+    const engineFrame = this.animationFrames.get(visual.entityId);
+    if (engineFrame !== undefined && engineFrame < visual.frames) return engineFrame;
     const o = visual.stateIndex * 8;
     const pvx = prev[o + 3] ?? 0;
     const cvx = current[o + 3] ?? pvx;
@@ -1192,6 +1229,16 @@ export class RuntimeShell {
     window.removeEventListener('blur', this.clearKeys);
   }
 
+  private syncAnimationFrames(): void {
+    const count = this.engine.animationCount();
+    const frames = new Map<number, number>();
+    for (let i = 0; i < count; i += 1) {
+      const owner = this.engine.animationOwner(i);
+      if (owner > 0) frames.set(owner, this.engine.animationFrame(i));
+    }
+    this.renderer.setAnimationFrames(frames);
+  }
+
   private collectStats(fps: number, frameMs: number, tickMs: number): RuntimeStats {
     const count = this.engine.variableCount();
     const variables: number[] = [];
@@ -1229,6 +1276,7 @@ export class RuntimeShell {
     this.readState(this.current);
     this.prev.set(this.current);
     this.lastCoinValue = this.engine.variableCount() > 0 ? this.engine.variableValue(0) : 0;
+    this.syncAnimationFrames();
     this.renderer.render(this.prev, this.current, 0, 0);
     this.onStats(this.collectStats(0, 0, 0));
   }
@@ -1273,6 +1321,7 @@ export class RuntimeShell {
         this.lastCoinValue = coins;
       }
       const alpha = Math.min(1, Math.max(0, this.accumulator / FIXED_DT));
+      this.syncAnimationFrames();
       this.renderer.render(this.prev, this.current, alpha, this.engine.tickCount());
 
       this.fpsFrames += 1;

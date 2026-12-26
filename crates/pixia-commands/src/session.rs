@@ -28,6 +28,10 @@ pub struct SessionSnapshot {
     pub redo_label_fa: Option<String>,
     pub redo_label_en: Option<String>,
     pub events: Vec<ChangeEvent>,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+    #[serde(default)]
+    pub conditions: Vec<pixia_ir::ConditionCatalogueEntry>,
 }
 
 /// Owns one live Command Bus session (project + bounded history).
@@ -68,6 +72,8 @@ impl CommandSession {
                 .next_redo()
                 .map(|transaction| transaction.label_en.clone()),
             events: Vec::new(),
+            warnings: pixia_ir::animation_warnings(self.bus.project()),
+            conditions: pixia_ir::condition_catalogue(),
         }
     }
 

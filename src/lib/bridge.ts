@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 1;
+export const IR_SCHEMA_VERSION = 2;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -202,6 +202,61 @@ export interface BehaviourDto {
   cards: BehaviourCardDto[];
 }
 
+export type LoopModeDto = 'loop' | 'once' | 'pingPong';
+export type AnimationBlendDto = 'snap' | 'crossfade';
+
+export interface ConditionCatalogueEntryDto {
+  id: string;
+  labelFa: string;
+  labelEn: string;
+}
+
+export interface FrameEventDto {
+  frame: number;
+  kind: string;
+}
+
+export interface AnimationDto {
+  id: IdDto;
+  name: string;
+  asset: IdDto;
+  frames: number[];
+  fps: number;
+  loopMode: LoopModeDto;
+  blend?: AnimationBlendDto;
+  events?: FrameEventDto[];
+}
+
+export type AnimationConditionDto =
+  | { type: 'grounded' }
+  | { type: 'airborne' }
+  | { type: 'moving' }
+  | { type: 'idle' }
+  | { type: 'jumping' }
+  | { type: 'falling' }
+  | { type: 'always' }
+  | { type: 'keyDown'; action: string }
+  | { type: 'onEvent'; tag: string };
+
+export interface AnimTransitionDto {
+  to: string;
+  condition: AnimationConditionDto;
+}
+
+export interface AnimStateDto {
+  name: string;
+  animation: IdDto;
+  transitions: AnimTransitionDto[];
+}
+
+export interface StateMachineDto {
+  id: IdDto;
+  name: string;
+  owner: IdDto | null;
+  initial: string;
+  states: AnimStateDto[];
+}
+
 export interface ProjectDto {
   schemaVersion: number;
   pixiaVersion: string;
@@ -211,6 +266,8 @@ export interface ProjectDto {
   assets: AssetDto[];
   variables: VariableDto[];
   behaviours: BehaviourDto[];
+  animations?: AnimationDto[];
+  stateMachines?: StateMachineDto[];
 }
 
 export type FieldValueDto =
@@ -259,7 +316,13 @@ export type CommandDto =
   | { type: 'addLayer'; scene: IdDto; layer: TileLayerDto }
   | { type: 'removeLayer'; scene: IdDto; layer: TileLayerDto; restoreNextId?: number }
   | { type: 'resizeScene'; scene: IdDto; width: number; height: number }
-  | { type: 'setSceneBackground'; scene: IdDto; background: string | null };
+  | { type: 'setSceneBackground'; scene: IdDto; background: string | null }
+  | { type: 'addAnimation'; animation: AnimationDto }
+  | { type: 'removeAnimation'; animation: AnimationDto; restoreNextId?: number }
+  | { type: 'setAnimation'; animation: AnimationDto }
+  | { type: 'addStateMachine'; machine: StateMachineDto }
+  | { type: 'removeStateMachine'; machine: StateMachineDto; restoreNextId?: number }
+  | { type: 'setStateMachine'; machine: StateMachineDto };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -281,7 +344,13 @@ export type ChangeKindDto =
   | 'layerAdded'
   | 'layerRemoved'
   | 'sceneResized'
-  | 'sceneBackgroundSet';
+  | 'sceneBackgroundSet'
+  | 'animationAdded'
+  | 'animationRemoved'
+  | 'animationUpdated'
+  | 'stateMachineAdded'
+  | 'stateMachineRemoved'
+  | 'stateMachineUpdated';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -292,6 +361,8 @@ export interface ChangeEventDto {
   layerId?: IdDto;
   behaviourId?: IdDto;
   tiles?: TileCellDto[];
+  animationId?: IdDto;
+  stateMachineId?: IdDto;
 }
 
 export interface TransactionDto {
@@ -335,6 +406,8 @@ export interface SessionSnapshotDto {
   redoLabelFa: string | null;
   redoLabelEn: string | null;
   events: ChangeEventDto[];
+  warnings?: string[];
+  conditions?: ConditionCatalogueEntryDto[];
 }
 
 export type CoreRequestDto =
@@ -641,6 +714,70 @@ export function isBehaviourDto(value: unknown): value is BehaviourDto {
   );
 }
 
+export function isAnimationConditionDto(value: unknown): value is AnimationConditionDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'grounded':
+    case 'airborne':
+    case 'moving':
+    case 'idle':
+    case 'jumping':
+    case 'falling':
+    case 'always':
+      return true;
+    case 'keyDown':
+      return isString(value.action);
+    case 'onEvent':
+      return isString(value.tag);
+    default:
+      return false;
+  }
+}
+
+export function isAnimationDto(value: unknown): value is AnimationDto {
+  if (!isRecord(value)) return false;
+  return (
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    isFiniteNumber(value.asset) &&
+    Array.isArray(value.frames) &&
+    value.frames.every(isFiniteNumber) &&
+    isFiniteNumber(value.fps) &&
+    ['loop', 'once', 'pingPong'].includes(String(value.loopMode)) &&
+    (value.blend === undefined || value.blend === 'snap' || value.blend === 'crossfade') &&
+    (value.events === undefined ||
+      (Array.isArray(value.events) &&
+        value.events.every(
+          (event) =>
+            isRecord(event) && isFiniteNumber(event.frame) && isString(event.kind),
+        )))
+  );
+}
+
+export function isStateMachineDto(value: unknown): value is StateMachineDto {
+  if (!isRecord(value)) return false;
+  return (
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    (value.owner === null || isFiniteNumber(value.owner)) &&
+    isString(value.initial) &&
+    Array.isArray(value.states) &&
+    value.states.every(
+      (state) =>
+        isRecord(state) &&
+        isString(state.name) &&
+        isFiniteNumber(state.animation) &&
+        Array.isArray(state.transitions) &&
+        state.transitions.every(
+          (transition) =>
+            isRecord(transition) &&
+            isString(transition.to) &&
+            isAnimationConditionDto(transition.condition),
+        ),
+    )
+  );
+}
+
 export function isProjectDto(value: unknown): value is ProjectDto {
   return (
     isRecord(value) &&
@@ -655,7 +792,12 @@ export function isProjectDto(value: unknown): value is ProjectDto {
     Array.isArray(value.variables) &&
     value.variables.every(isVariableDto) &&
     Array.isArray(value.behaviours) &&
-    value.behaviours.every(isBehaviourDto)
+    value.behaviours.every(isBehaviourDto) &&
+    (value.animations === undefined ||
+      (Array.isArray(value.animations) && value.animations.every(isAnimationDto))) &&
+    (value.stateMachines === undefined ||
+      (Array.isArray(value.stateMachines) &&
+        value.stateMachines.every(isStateMachineDto)))
   );
 }
 
@@ -735,6 +877,24 @@ export function isCommandDto(value: unknown): value is CommandDto {
         Array.isArray(value.cards) &&
         value.cards.every(isBehaviourCardDto)
       );
+    case 'addAnimation':
+      return isAnimationDto(value.animation);
+    case 'removeAnimation':
+      return (
+        isAnimationDto(value.animation) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
+    case 'setAnimation':
+      return isAnimationDto(value.animation);
+    case 'addStateMachine':
+      return isStateMachineDto(value.machine);
+    case 'removeStateMachine':
+      return (
+        isStateMachineDto(value.machine) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
+    case 'setStateMachine':
+      return isStateMachineDto(value.machine);
     default:
       return false;
   }
@@ -752,7 +912,9 @@ export function isTransactionDto(value: unknown): value is TransactionDto {
     Array.isArray(value.inverses) &&
     value.inverses.every(isCommandDto) &&
     Array.isArray(value.events) &&
-    value.events.every((event) => isRecord(event) && isString(event.kind))
+    value.events.every((event) => isRecord(event) && isString(event.kind)) &&
+    (value.warnings === undefined ||
+      (Array.isArray(value.warnings) && value.warnings.every(isString)))
   );
 }
 
@@ -785,7 +947,16 @@ export function isSessionSnapshotDto(value: unknown): value is SessionSnapshotDt
     isFiniteNumber(value.redoDepth) &&
     isBool(value.canUndo) &&
     isBool(value.canRedo) &&
-    Array.isArray(value.events)
+    Array.isArray(value.events) &&
+    (value.conditions === undefined ||
+      (Array.isArray(value.conditions) &&
+        value.conditions.every(
+          (entry) =>
+            isRecord(entry) &&
+            isString(entry.id) &&
+            isString(entry.labelFa) &&
+            isString(entry.labelEn),
+        )))
   );
 }
 

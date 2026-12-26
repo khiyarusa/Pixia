@@ -27,6 +27,8 @@
       | 'bucket'
       | 'rect'
       | 'line'
+      | 'animation'
+      | 'onion'
       | 'eraser'
       | 'eyedropper'
       | 'magnet'
@@ -131,6 +133,12 @@
     <path d="M5 19 19 5" />
     <circle cx="5" cy="19" r="1.4" fill="currentColor" stroke="none" />
     <circle cx="19" cy="5" r="1.4" fill="currentColor" stroke="none" />
+  {:else if name === 'animation'}
+    <rect x="3.5" y="6" width="17" height="12" rx="2" />
+    <path d="M8 6v12M16 6v12M3.5 9.5h4.5M16 9.5h4.5M3.5 14.5h4.5M16 14.5h4.5" />
+  {:else if name === 'onion'}
+    <path d="M12 4c3.2 0 6 2.7 6 6.2 0 3.9-2.6 7.8-6 9.8-3.4-2-6-5.9-6-9.8C6 6.7 8.8 4 12 4Z" />
+    <path d="M12 8c1.5 0 2.7 1.2 2.7 2.7 0 1.7-1.1 3.4-2.7 4.3-1.6-.9-2.7-2.6-2.7-4.3C9.3 9.2 10.5 8 12 8Z" />
   {:else if name === 'eraser'}
     <path d="M8 19h11" />
     <path d="M5.5 14.5 13 7l4 4-7.5 7.5H7L5.5 17v-2.5Z" />
