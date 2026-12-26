@@ -119,7 +119,7 @@ here (+ screenshots for visual stages). Newest first.
 
 ## Stage 09 — In-tool AI live action (slice) + HARD STOP gate (2026-12-26)
 
-- Code commit `dc5ea19`; CI run pending (updated after push). Amin's later
+- Code commit `dc5ea19`; CI run `51917036495` (PROGRESS commit `86204b8`) green. Amin's later
   instruction for this run explicitly lifted the stage-09 pause: continue
   in order to final release without stopping at stage boundaries.
 - `pixia-agent` Rust crate: typed tool catalogue (`read_project_summary`,
@@ -553,10 +553,10 @@ here (+ screenshots for visual stages). Newest first.
 | 07 Sample platformer game, complete and beautiful | done | commit 822cbe2, CI 51903635226 green; 2-level CC0 platformer via Command Bus, hero anim/camera/parallax/particles, start/HUD/win fa+en, native+Playwright playtest finish both levels ≥5 coins, menu/gameplay/win/sample-editor goldens 1280+1920 |
 | 08 HTML5 export, real and verified | done | commit 53527f5 + fix 21e0f49, CI 51911880489 green; Rust packager+WASM, zip=3.23 MB, file:// playtest 7 coins+win, static host boot, dialog/export goldens fa+en, two exports sha256 identical |
 | 09 In-tool AI live action (slice) + HARD STOP gate | done | commit dc5ea19, CI pending; Rust agent tools+planner (5 canonical eval pass), keyring+memory key, live cursor/camera/checklist, delete confirm preview, headless playtest, Stop, fa/en agent goldens |
-| 10 Project format hardening: save, autosave, recovery | not started | — |
-| 11 Asset import and spritesheet slicing | not started | — |
-| 12 Pixel-art editor inside Pixia | not started | — |
-| 13 Animation timeline and state machines | not started | — |
+| 10 Project format hardening: save, autosave, recovery | done | commit 147b01f, CI 51932140955 green; pixia-store atomic incremental save, autosave/recovery, migration golden, zip round-trip, crash+fuzz tests, save/autosave/recovery/zip Playwright, home-recent golden |
+| 11 Asset import and spritesheet slicing | done | commit ef05c65, CI 51936181748 green; Rust import pipeline grid/auto/JSON slicing, trim, dedupe, resize offer, licence records, batch 200 one undo, search/chips tray, import goldens |
+| 12 Pixel-art editor inside Pixia | done | commit 3d63011, CI 51937907888 green; Canvas2D pixel editor tools/mirror/fill/line/rect/eyedropper, frames/onion/palettes/3200% zoom, PNG round-trip via one transaction, pixel-editor fa/en goldens |
+| 13 Animation timeline and state machines | done | commit ed49d28, CI 51961380809 green; IR v2 animations/state machines, Rust condition catalogue, compiler bake, runtime ABI 6 deterministic animation state + frame events, AnimationPanel with onion preview, animation fa/en goldens |
 | 14 Tilemap depth: autotile, parallax, layers | not started | — |
 | 15 Camera system | not started | — |
 | 16 Audio engine, SFX synth, music | not started | — |

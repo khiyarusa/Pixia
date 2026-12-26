@@ -2428,9 +2428,14 @@ try {
       (await page.locator('.sheet-frame.included').count()) === 2,
       'Hero Run includes frames 1 and 2 with order badges',
     );
-    await page.waitForFunction(
-      () => document.querySelector('.canvas-shell')?.getAttribute('data-anim-preview') === 'true',
-    );
+    await page.waitForFunction(() => {
+      const shell = document.querySelector('.canvas-shell');
+      return (
+        shell?.getAttribute('data-anim-preview') === 'true' &&
+        shell?.getAttribute('data-anim-preview-frame') === '1' &&
+        shell?.getAttribute('data-anim-preview-onion') === 'true'
+      );
+    });
     const canvasPreview = await page.evaluate(() => {
       const shell = document.querySelector('.canvas-shell');
       return {
