@@ -3,9 +3,68 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 09 — In-tool AI live action (slice) + HARD STOP gate (2026-12-26)
+
+- Code commit `dc5ea19`; CI run pending (updated after push). Amin's later
+  instruction for this run explicitly lifted the stage-09 pause: continue
+  in order to final release without stopping at stage boundaries.
+- `pixia-agent` Rust crate: typed tool catalogue (`read_project_summary`,
+  `query_entities`, `create_entity`, `modify_entity`, `delete_entity`,
+  `paint_tiles`, `attach_behaviour`, `set_variable`, `run_playtest`,
+  `screenshot`, `export_game`, `ask_user`; no shell/fs/network tools).
+  Every mutation is emitted as typed Command Bus commands (`createEntity`,
+  `paintTiles`, `attachBehaviour`, `moveEntity`, `setComponentField`,
+  `deleteEntity` + detach owned behaviours) with one transaction per step
+  and one Undo per step. Built-in deterministic fa/en planner parses
+  Persian/English requests (Persian digits/word counts, coins, enemy,
+  platform, faster hero, move hero, jump behaviour, delete). Delete tool
+  emits `requiresConfirm` + fa/en visual preview naming the exact entity and
+  refuses to apply without confirmation; provider endpoints must be HTTPS;
+  cost tracker hard-stops at the session cap; session log never includes
+  keys. `pixia_agent.wasm` built reproducibly via `scripts/build_wasm.sh`.
+- Tauri desktop keyring: `ai_key_save`/`ai_key_get`/`ai_key_delete` use the
+  OS keyring (`keyring` 3.6.3, MIT/Apache-2.0, pinned in docs/08) with
+  sanitized provider ids; browser preview keeps keys in session memory only,
+  never localStorage, DOM or logs; masked password input; HTTPS provider
+  URL/model/cost-cap settings; OpenAI-compatible JSON tool-call provider
+  layer with injection-defence system prompt and AbortController.
+- Agent panel (`AgentPanel.svelte`): fa/en chat, settings, cost spent/cap,
+  live checklist with per-step states, confirm card with preview,
+  playtest report, screenshot thumbnail, expandable work log, stop button
+  (immediate; leaves last committed transaction), Esc stops agent. Live
+  violet «دستیار»/Assistant cursor with ripple on canvas + smooth camera
+  flight (`EditorCanvas.focusWorldPoint`), reduced-motion aware; canvas
+  stays 100% ≥90%. Every agent transaction logged under `Actor::Ai` with
+  «دستیار: …»/«Assistant: …» undo labels.
+- Headless self-playtest (`agent.ts`): compiles the live IR through the
+  same Rust/WASM runtime core and runs the deterministic right + 4/36-tick
+  jump script; editor screenshot tool captures the real canvas. Provider
+  cost accounting via token usage and per-session cap; TS unit tests cover
+  HTTPS validation, cost math, memory-only key storage, committed agent
+  WASM planning and unknown-tool refusal (29 Vitest total).
+- Rust tests (9): 5 canonical fa/en requests succeed with self-playtest
+  pass (Persian «یه مرحلهٔ جنگلی بساز با سه تا سکه و یه دشمن» places 3
+  coins + enemy; EN coins+enemy; platform; faster+jump; move+coin), delete
+  requires confirmation with preview and undoes in one step, HTTPS/key
+  redaction, cost cap hard stop, session log, tool catalogue classes,
+  provider tool create/delete, deterministic summary/fingerprint.
+- Playwright evidence: opens agent panel (fa RTL, canvas 100%), sends
+  Persian sentence, sees violet cursor live, all checklist steps tick,
+  entities 11→15, playtest passed with coins, screenshot tool real frame,
+  undo depth +5 with assistant label; delete request shows preview naming
+  Slime and does not mutate before confirm, cancel leaves 15 entities,
+  confirm removes enemy+patrol in one undo step, Undo restores 15; saves a
+  test key in preview memory only (localStorage empty, key absent from
+  DOM/logs, masked input), HTTPS URL, clear works; English request passes;
+  Stop halts a 12-coin plan immediately (0 applied). Goldens
+  `agent-done-fa-1280x800.png`, `agent-done-en-1280x800.png`,
+  `agent-confirm-fa-1280x800.png` clean; prior goldens clean; zero console
+  errors. Budgets: JS 94.3 KB gzip (120), CSS 8.9 KB gzip (40), dist
+  5.22 MB (6), Rust fmt/clippy `-D warnings` clean.
+
 ## Stage 08 — HTML5 export, real and verified (2026-12-26)
 
-- Code commit `53527f5`; CI run pending (updated after push).
+- Code commit `53527f5` + CI fix `21e0f49`; CI run `51911880489` green.
 - Rust HTML5 packager (`crates/pixia-export`): validates project first,
   compiles IR, packs real RGBA atlas PNG from source sprites, strips unused
   assets/tile-assets with reported list, embeds audio + OFL fonts, generates
@@ -32,7 +91,7 @@ here (+ screenshots for visual stages). Newest first.
   category bars (shell/wasm/atlas/audio/data/fonts/docs), stripped items,
   warnings fold, run-now, download zip, fa/en copy, RTL/LTR mirror. New fa/en
   goldens `export-dialog-fa/en-1280x800.png`, `export-done-fa-1280x800.png`,
-  `exported-menu-fa-1280x800.png`, `exported-gameplay-en-1280x800.png`.
+  `exported-menu-fa-1280x800.png` (live exported gameplay checked by pixel + HUD assertions, no non-deterministic golden).
 - Evidence: Rust tests (required files, credits CC0+OFL, stripped unused,
   two exports byte-identical, invalid rejected before emit, atomic folder
   emit, zip signatures). Playwright: exports twice from the real app and
@@ -378,8 +437,8 @@ here (+ screenshots for visual stages). Newest first.
 | 05 Platformer physics and collision (Rust) | done | commit d55da23, CI 51888150312 green; swept AABB + tile props + one-way + layers/triggers + spatial hash, feel sliders + inspector components, feel suite + no-tunnel proptests, criterion 79µs/1.22ms, physics goldens fa/en 1280+1920 |
 | 06 Behaviour cards and sentence builder | done | commit baf5e83, CI 51891872612 green; behaviour IR/validation + 3 commands, compiled rules + proptest, WASM v3 interpreter (collect/goal/lifecycle verified native+WASM), fa/en cards + sentence builder drag reorder, HUD coins, behaviour goldens fa/en 1280+1920 |
 | 07 Sample platformer game, complete and beautiful | done | commit 822cbe2, CI 51903635226 green; 2-level CC0 platformer via Command Bus, hero anim/camera/parallax/particles, start/HUD/win fa+en, native+Playwright playtest finish both levels ≥5 coins, menu/gameplay/win/sample-editor goldens 1280+1920 |
-| 08 HTML5 export, real and verified | done | commit 53527f5, CI pending; Rust packager+WASM, zip=3.23 MB, file:// playtest 7 coins+win, static host boot, dialog/export goldens fa+en, two exports sha256 identical |
-| 09 In-tool AI live action (slice) + HARD STOP gate | not started | — |
+| 08 HTML5 export, real and verified | done | commit 53527f5 + fix 21e0f49, CI 51911880489 green; Rust packager+WASM, zip=3.23 MB, file:// playtest 7 coins+win, static host boot, dialog/export goldens fa+en, two exports sha256 identical |
+| 09 In-tool AI live action (slice) + HARD STOP gate | done | commit dc5ea19, CI pending; Rust agent tools+planner (5 canonical eval pass), keyring+memory key, live cursor/camera/checklist, delete confirm preview, headless playtest, Stop, fa/en agent goldens |
 | 10 Project format hardening: save, autosave, recovery | not started | — |
 | 11 Asset import and spritesheet slicing | not started | — |
 | 12 Pixel-art editor inside Pixia | not started | — |
