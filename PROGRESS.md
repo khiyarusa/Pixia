@@ -3,6 +3,44 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 04 — Runtime core: loop, render, input (2026-12-26)
+
+- Code commit `f764f32`; CI run `51882678997` green (docs, rust
+  fmt/clippy `-D warnings`/workspace tests/wasm32 + both browser WASM artifacts
+  freshness, frontend typecheck + 22 Vitest + build + budget + Playwright 139
+  checks and goldens).
+- `pixia-compiler` v0: validates IR before compiling, bakes deterministic
+  `data.json` (scenes, layers/cells, entities/components, assets, tile
+  palette); deterministic single-atlas shelf packer with power-of-two
+  dimensions, padding and order-independent layout (non-overlap asserted).
+- `pixia-physics`: deterministic PCG32 (reference vector 0xa15c02b7…
+  passing), fixed 60 Hz `Simulation` with seeded RNG, action bitmask input,
+  preallocated state buffer (no tick allocation), FNV tick hash. Old failing
+  pcg32 test was fixed to the verified reference sequence.
+- `pixia-runtime-wasm`: raw C ABI v2 for compile/input/step/tick/hash/state
+  ptr+len without wasm-bindgen; `pixia_runtime.wasm` built reproducibly by
+  `scripts/build_wasm.sh` (432.9 KB, 127.9 KB gzip ≤ 600 budget) alongside
+  `pixia_core.wasm`. Shared fixture `tick_hash.json`: native engine and
+  browser WASM both produce hash `1014507966` and hero (210, 240.5) after the
+  same 120-tick input stream (Rust + Vitest assertions).
+- Runtime shell (`runtime.ts`, `RuntimePreview.svelte`): fa/en loading screen,
+  compile project through WASM, runtime atlas canvas built from Rust layout,
+  WebGL2 single-batch renderer (1 draw call typical) + Canvas2D fallback,
+  fixed 60 Hz accumulator (max 5 steps, spiral clamp) with render
+  interpolation, keyboard map (arrows/WASD, Space/Z jump, Shift run), live
+  fa/en error state. Editor Play button / F5 runs the real bundle (status
+  «در حال اجرا»/Playing), Stop / Esc returns to editing without mutating IR
+  or undo history; F9 overlay shows FPS, frame ms, sim ms, draw calls, tick,
+  hash and renderer.
+- Playwright evidence: runtime boots/renders real pixels, 60 fps probe (live
+  rAF FPS 44 on shared headless sandbox; frame work 0.164 ms ≤ 16.67 ms
+  budget), draw calls 1 ≤ 40, sim tick 0.000 ms, ArrowRight moves player
+  107→147 through WASM, Esc/F5 toggle cleanly, undo depth unchanged, Canvas2D
+  fallback boots and draws, zero console errors. New goldens committed:
+  `runtime-en/fa-1280x800.png`, `runtime-en/fa-1920x1080.png`.
+- Budgets: JS 56.3 KB gzip (120), CSS 5.4 KB gzip (40), dist total 2.08 MB
+  (6), runtime WASM 127.9 KB gzip (600); svelte-check 0 errors/0 warnings.
+
 ## Stage 03 — Scene editor: place sprites, paint tilemap (2026-12-26)
 
 - Code commit `b9ce0c1` + reproducibility fix `9d64a8e`; CI run `51873938068`
@@ -166,7 +204,7 @@ here (+ screenshots for visual stages). Newest first.
 | 01 IR and Command Bus core (Rust) | done | commit d38dc5b, CI 51856915119 green; 8 commands+inverses, 200-history history.json, proptest undo-all byte-identical, golden v1 fixture, typed Tauri bridge + shared golden response, 13 Vitest |
 | 02 Editor shell: canvas-first UI, fa/en RTL | done | commit 9163a1a, CI 51860418142 green; 44/56/32 chrome, 280px inspector overlay, canvas share 100%, WebGL2+Canvas2D, 10 pixelmatch goldens clean, 20 Vitest, JS 33.3 KB gzip |
 | 03 Scene editor: place sprites, paint tilemap | done | commit 9d64a8e (stage 03 b9ce0c1), CI 51873938068 green; drag sprite, chunked 3-layer tile painter, handles, multi-select, WASM bridge; scene fa/en 1280+1920 goldens clean |
-| 04 Runtime core: loop, render, input | not started | — |
+| 04 Runtime core: loop, render, input | done | commit f764f32, CI 51882678997 green; compiler+atlas bake, PCG 60Hz WASM sim, native/WASM tick hash fixture, WebGL2 1 draw call + Canvas2D fallback, Play/Stop/F5, F9 overlay, runtime goldens fa/en 1280+1920 |
 | 05 Platformer physics and collision (Rust) | not started | — |
 | 06 Behaviour cards and sentence builder | not started | — |
 | 07 Sample platformer game, complete and beautiful | not started | — |
