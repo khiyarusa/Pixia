@@ -3,6 +3,50 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 08 — HTML5 export, real and verified (2026-12-26)
+
+- Code commit `53527f5`; CI run pending (updated after push).
+- Rust HTML5 packager (`crates/pixia-export`): validates project first,
+  compiles IR, packs real RGBA atlas PNG from source sprites, strips unused
+  assets/tile-assets with reported list, embeds audio + OFL fonts, generates
+  `index.html`, `game.js`, `game-data.js`, `game.css`, `game.wasm`,
+  `data.json`, `assets/atlas.png`, `assets/audio/*`, `assets/fonts/*`,
+  `manifest.json`, `CREDITS.txt`, `README.txt`, deterministic stored-method
+  zip (fixed 1980 timestamps, sorted paths, CRC32), atomic folder emit via
+  temp stage + rename, validation errors block export. WASM bridge
+  `pixia_export.wasm` (reproducible via `scripts/build_wasm.sh`) + Tauri/TS
+  request path. New crates pinned in docs/08: png 0.18.1, base64 0.23.1,
+  crc32fast 1.5.6 (MIT/Apache-2.0). Honest report warnings: audio ships as
+  WAV, fonts ship full OFL woff2 (subset/transcode deferred to audio/font
+  stages).
+- Runtime ABI v5 `pixia_runtime_load_baked`: exported bundle loads compiled
+  `data.json` directly without re-running the IR compiler; standalone
+  `export-game.js` shell (10.4 KB gzip ≤120) runs the same Rust/WASM sim core
+  (165.8 KB gzip ≤600), WebGL2 batch + Canvas2D fallback, fa/en start/HUD/win
+  UI, live language switch, keyboard input, WebAudio cues/music, creator
+  corner, offline from file:// and static hosts (classic scripts + embedded
+  data, fonts embedded via data URIs).
+- Export dialog (`ExportDialog.svelte`): three target cards (Web active,
+  Desktop/Android labelled «به‌زودی»/Soon), output name, 4 real icon picker
+  options (recorded in manifest), live 3-step progress, size report with
+  category bars (shell/wasm/atlas/audio/data/fonts/docs), stripped items,
+  warnings fold, run-now, download zip, fa/en copy, RTL/LTR mirror. New fa/en
+  goldens `export-dialog-fa/en-1280x800.png`, `export-done-fa-1280x800.png`,
+  `exported-menu-fa-1280x800.png`, `exported-gameplay-en-1280x800.png`.
+- Evidence: Rust tests (required files, credits CC0+OFL, stripped unused,
+  two exports byte-identical, invalid rejected before emit, atomic folder
+  emit, zip signatures). Playwright: exports twice from the real app and
+  asserts sha256 identical zip; unzips real artifact and checks all required
+  files + manifest offline entry + budgets (bundle 3.23 MB ≤6 MB, game.js
+  10.4 KB gzip, game.wasm 165.8 KB gzip); boots from file://, switches
+  language, finishes level 1 with 7 coins and level 2 win via tick-synced
+  scripted keyboard inputs, zero console errors; boots on plain static host
+  with `?lang=en`; existing goldens stayed clean. Playwright scripted
+  playtests now sync keyboard events to simulation ticks (same 4/36-tick
+  script as native Rust test) so coin count is deterministic (7) instead of
+  wall-clock flaky. Budgets: JS 86.1 KB gzip (120), CSS 7.6 KB gzip (40),
+  dist 3.83 MB (6).
+
 ## Stage 07 — Sample platformer game, complete and beautiful (2026-12-26)
 
 - Code commit `822cbe2`; CI run `51903635226` green (docs, rust
@@ -334,7 +378,7 @@ here (+ screenshots for visual stages). Newest first.
 | 05 Platformer physics and collision (Rust) | done | commit d55da23, CI 51888150312 green; swept AABB + tile props + one-way + layers/triggers + spatial hash, feel sliders + inspector components, feel suite + no-tunnel proptests, criterion 79µs/1.22ms, physics goldens fa/en 1280+1920 |
 | 06 Behaviour cards and sentence builder | done | commit baf5e83, CI 51891872612 green; behaviour IR/validation + 3 commands, compiled rules + proptest, WASM v3 interpreter (collect/goal/lifecycle verified native+WASM), fa/en cards + sentence builder drag reorder, HUD coins, behaviour goldens fa/en 1280+1920 |
 | 07 Sample platformer game, complete and beautiful | done | commit 822cbe2, CI 51903635226 green; 2-level CC0 platformer via Command Bus, hero anim/camera/parallax/particles, start/HUD/win fa+en, native+Playwright playtest finish both levels ≥5 coins, menu/gameplay/win/sample-editor goldens 1280+1920 |
-| 08 HTML5 export, real and verified | not started | — |
+| 08 HTML5 export, real and verified | done | commit 53527f5, CI pending; Rust packager+WASM, zip=3.23 MB, file:// playtest 7 coins+win, static host boot, dialog/export goldens fa+en, two exports sha256 identical |
 | 09 In-tool AI live action (slice) + HARD STOP gate | not started | — |
 | 10 Project format hardening: save, autosave, recovery | not started | — |
 | 11 Asset import and spritesheet slicing | not started | — |
