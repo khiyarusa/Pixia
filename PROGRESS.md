@@ -3,6 +3,52 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 13 — Animation timeline and state machines (2026-12-26)
+
+- Code commit `ed49d28`; CI run `51961380809` green.
+- IR schema v2: `Animation` (frames, fps, loop mode `loop`/`once`/`pingPong`,
+  events, UI-only `blend` snap/crossfade), `StateMachine`/`AnimState`/
+  `AnimTransition`, `AnimationCondition`, shared Rust `condition_catalogue()`
+  exposed in session snapshots to the UI; compiler bakes sorted animations
+  and state machines into the runtime bundle; validation checks asset/frame
+  refs, fps range, event positions, unique names, owner/state refs and
+  transition targets; unreachable states reported as plain fa/en warnings.
+  Commands `AddAnimation`/`RemoveAnimation`/`SetAnimation` and
+  `AddStateMachine`/`RemoveStateMachine`/`SetStateMachine` with requires/
+  ensures/inverse/undo/change events; removing an owned entity detaches its
+  machines; pixel-editor index migration golden v0→v1→v2 (`project.v1.json`).
+- Template platformer gains 5 clips (Hero Idle/Run/Jump/Fall, Slime Idle) with
+  `footstep` frame event and Hero idle/run/jump/fall state machine + Slime
+  machines, built through the Command Bus.
+- Runtime ABI 6: deterministic tick-based state evaluation (transition order
+  = declaration order, first match wins; events fire once on frame entry in
+  declaration order), integer sheet frames for sprite animation (snappy, blend
+  ignored), exact loop/once/pingPong positions; exported game/runtime shell
+  syncs engine sheet frames to the renderer. Golden playtest asserts hero
+  `idle→run→jump→fall→idle` sequence and event determinism; property tests
+  random state machines validate or error cleanly and animation/state-machine
+  command undo/redo restores byte-identical IR; unit tests cover loop modes,
+  frame-event dispatch order, crossfade default omission and condition
+  catalogue completeness.
+- `AnimationPanel.svelte` (lazy chunk): clip chips, live preview play/pause,
+  sheet-frame toggles with order badges, FPS/loop/blend controls, frame events,
+  state cards with initial state/owner, transition sentence rows fed by the
+  Rust condition catalogue, fa/en localized warnings, undo per edit. Main
+  canvas shows a game-scale nearest-neighbour preview at the entity/centre with
+  toggleable onion-skin ghost and dashed frame; UI preview crossfades only when
+  snap/crossfade is set to crossfade, sprite sheet frames stay snappy.
+- Tests: Vitest 30 (incl. WASM animation state/frame/event determinism and
+  export run); Rust workspace all green incl. compiler/agent/store/export;
+  clippy `-D warnings`, fmt and WASM freshness clean. Playwright stage 13:
+  canvas share 100%, canvas preview/onion toggle/playback, FPS, frame add +
+  undo, crossfade preview vs snap, frame event edit, new clip, new state +
+  localized unreachable warning + remove, shared condition labels, new machine
+  + undo, zero console errors; goldens `animation-fa-1280x800.png`,
+  `animation-en-1280x800.png` refreshed with all prior goldens matching.
+  Budgets after lazy-loading dialogs/panels: largest JS chunk 84.5 KB gzip
+  (per-chunk budget 120), total JS 126.5 KB gzip across 6 chunks, CSS 15.2 KB
+  gzip (40), dist 5.59 MB (6), runtime WASM 143 KB gzip (600).
+
 ## Stage 12 — Pixel-art editor inside Pixia (2026-12-26)
 
 - Code commit `3d630113`; CI run `51937907888` green.
