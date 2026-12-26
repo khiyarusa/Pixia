@@ -5,6 +5,11 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 
+# Reproducible bytes across machines: strip checkout/cargo-home paths so the
+# committed artifact matches CI's fresh build from any directory.
+CARGO_HOME_REAL="${CARGO_HOME:-$HOME/.cargo}"
+export RUSTFLAGS="--remap-path-prefix=$PWD=/repo --remap-path-prefix=$CARGO_HOME_REAL=/cargo ${RUSTFLAGS:-}"
+
 cargo build -p pixia-commands --target wasm32-unknown-unknown --release
 SRC="target/wasm32-unknown-unknown/release/pixia_commands.wasm"
 DST="src/lib/wasm/pixia_core.wasm"
