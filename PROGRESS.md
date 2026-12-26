@@ -3,6 +3,33 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 03 — Scene editor: place sprites, paint tilemap (2026-12-26)
+
+- Code commit `b9ce0c1` + reproducibility fix `9d64a8e`; CI run `51873938068`
+  green (docs, rust fmt/clippy/tests/wasm32 + fresh browser WASM artifact
+  check, frontend typecheck + Vitest + build + budget + Playwright goldens and
+  scene-editor smoke checks).
+- Asset tray shows the 5 vendored Kenney CC0 sprites with real graphics;
+  drag-to-canvas places a sprite as one Command Bus transaction, with
+  placement squash+ring pulse, selection, handles (drag/scale/rotate),
+  inspector Transform/Sprite binding (X/Y fields edit via commands), arrow
+  nudge 1px / Shift 10px, snap-to-grid toggle, rubber-band multi-select and
+  Esc/close behaviour.
+- Chunked 32×32 tilemap storage in IR with three layer chips (ground,
+  decoration, collision) and collision layer visible; tile painter tools
+  brush/rect/fill/eraser/eyedropper with human undo labels; every stroke is
+  one transaction; undo ×3 / redo ×2 verified in Playwright. Change-event
+  dirty-region re-render; paint stroke command measured ≤ 16 ms budget.
+- Rust Command Bus WASM bridge (`pixia_core.wasm`, byte-reproducible build
+  via `scripts/build_wasm.sh --check`) drives the browser preview; new
+  commands declare requires/ensures/inverse; proptest for paint/erase random
+  sequences keeping chunk invariants.
+- New real screenshots committed: `scene-en-1280x800.png`,
+  `scene-fa-1280x800.png`, `scene-en-1920x1080.png`,
+  `scene-fa-1920x1080.png`; editor/inspector/home goldens refreshed and
+  pixelmatch-clean; fa/en RTL and no-vertical-letter checks pass, canvas
+  stays ≥90% with inspector overlay.
+
 ## Stage 02 — Editor shell: canvas-first UI, fa/en RTL (2026-12-26)
 
 - Commit `9163a1a`; CI run `51860418142` green (docs, rust
@@ -138,7 +165,7 @@ here (+ screenshots for visual stages). Newest first.
 | 00 Repo, CI and toolchain pins | done | commit 173298e, CI 51852498243 green; home screenshots fa/en 1280+1920; JS 24.9 KB gzip; Rust 1.101.0 + Tauri 2.13.1 pinned (docs/08) |
 | 01 IR and Command Bus core (Rust) | done | commit d38dc5b, CI 51856915119 green; 8 commands+inverses, 200-history history.json, proptest undo-all byte-identical, golden v1 fixture, typed Tauri bridge + shared golden response, 13 Vitest |
 | 02 Editor shell: canvas-first UI, fa/en RTL | done | commit 9163a1a, CI 51860418142 green; 44/56/32 chrome, 280px inspector overlay, canvas share 100%, WebGL2+Canvas2D, 10 pixelmatch goldens clean, 20 Vitest, JS 33.3 KB gzip |
-| 03 Scene editor: place sprites, paint tilemap | not started | — |
+| 03 Scene editor: place sprites, paint tilemap | done | commit 9d64a8e (stage 03 b9ce0c1), CI 51873938068 green; drag sprite, chunked 3-layer tile painter, handles, multi-select, WASM bridge; scene fa/en 1280+1920 goldens clean |
 | 04 Runtime core: loop, render, input | not started | — |
 | 05 Platformer physics and collision (Rust) | not started | — |
 | 06 Behaviour cards and sentence builder | not started | — |
