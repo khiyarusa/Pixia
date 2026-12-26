@@ -3,6 +3,46 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 06 — Behaviour cards and sentence builder (2026-12-26)
+
+- Code commit `baf5e83`; CI run `51891872612` green (docs, rust
+  fmt/clippy `-D warnings`/workspace tests/wasm32 + WASM freshness, frontend
+  typecheck + 23 Vitest + build + budget + Playwright checks/goldens).
+- Behaviour IR graph (`Behaviour`, `BehaviourCard`, `BehaviourTrigger`,
+  `BehaviourAction`) + validation resolving owner entities, variables,
+  scenes, key actions, tags and numeric ranges with typed
+  `InvalidBehaviour { behaviour, card, reason }` errors pointing at the exact
+  card. New Command Bus commands `AttachBehaviour`, `DetachBehaviour`,
+  `EditBehaviourGraph` with requires/apply/inverse/change events; starter
+  project gains the numeric `coins` variable; golden fixtures updated.
+- Compiler bakes variables + sorted behaviour rules into `BakedData`
+  (card graph → deterministic instruction list); proptest fuzzes random card
+  graphs and asserts compile/typed-error totality (never panic).
+- `pixia-runtime-wasm` ABI v3 deterministic interpreter over physics events:
+  OnStart/OnUpdate/OnKeyPressed/OnCollide/OnTriggerEnter/OnTriggerExit/
+  OnCollect/OnHealthZero → MoveWithKeys, Jump, AddToVariable, TakeDamage,
+  ChangeScene, ReachGoal, PlaySound, DestroySelf, with auto trigger bodies
+  for collectibles/goal tags. New WASM exports for variables, goal, sound
+  serial and player health. Rust engine tests: hero collects coin → counter
+  increments 0→1 and goal tag triggers; lifecycle OnStart damage 100→75 +
+  sound + scene change, OnUpdate speed 260, OnKeyPressed Jump launches hero.
+  Vitest instantiates the committed browser WASM and proves the same
+  collect-coin/goal cards run there (23 Vitest total).
+- Behaviour panel (`BehaviourPanel.svelte`): selected entity or global target,
+  create behaviour, «وقتی / When … آن‌وقت / Then» cards with friendly slots,
+  drag reorder (one transaction), delete, per-card param inputs/selects,
+  sentence-builder chips where impossible actions are absent (not greyed),
+  inline plain fa/en card error with card number, and fa/en history labels.
+- Runtime HUD shows live variables (coins 1 from OnStart card in WASM) and
+  goal badge; PlaySound cues a small WebAudio beep. Playwright: create
+  behaviour, impossible options absent, invalid card error names Card 1
+  without transaction, add cards via sentence builder, drag reorder,
+  live-frozen runtime HUD shows coins=1, all prior checks green; new goldens
+  `behaviour-en/fa-1280x800.png`, `behaviour-en/fa-1920x1080.png` (+ runtime
+  goldens refreshed with HUD). RTL fa inspected, zero console errors.
+  Budgets: JS 64.3 KB gzip (120), CSS 6.1 KB gzip (40), dist 2.42 MB (6),
+  runtime WASM 159.4 KB gzip (600).
+
 ## Stage 05 — Platformer physics and collision (Rust) (2026-12-26)
 
 - Code commit `d55da23`; CI run `51888150312` green (docs, rust
@@ -247,7 +287,7 @@ here (+ screenshots for visual stages). Newest first.
 | 03 Scene editor: place sprites, paint tilemap | done | commit 9d64a8e (stage 03 b9ce0c1), CI 51873938068 green; drag sprite, chunked 3-layer tile painter, handles, multi-select, WASM bridge; scene fa/en 1280+1920 goldens clean |
 | 04 Runtime core: loop, render, input | done | commit f764f32, CI 51882678997 green; compiler+atlas bake, PCG 60Hz WASM sim, native/WASM tick hash fixture, WebGL2 1 draw call + Canvas2D fallback, Play/Stop/F5, F9 overlay, runtime goldens fa/en 1280+1920 |
 | 05 Platformer physics and collision (Rust) | done | commit d55da23, CI 51888150312 green; swept AABB + tile props + one-way + layers/triggers + spatial hash, feel sliders + inspector components, feel suite + no-tunnel proptests, criterion 79µs/1.22ms, physics goldens fa/en 1280+1920 |
-| 06 Behaviour cards and sentence builder | not started | — |
+| 06 Behaviour cards and sentence builder | done | commit baf5e83, CI 51891872612 green; behaviour IR/validation + 3 commands, compiled rules + proptest, WASM v3 interpreter (collect/goal/lifecycle verified native+WASM), fa/en cards + sentence builder drag reorder, HUD coins, behaviour goldens fa/en 1280+1920 |
 | 07 Sample platformer game, complete and beautiful | not started | — |
 | 08 HTML5 export, real and verified | not started | — |
 | 09 In-tool AI live action (slice) + HARD STOP gate | not started | — |
