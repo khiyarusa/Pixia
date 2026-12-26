@@ -129,6 +129,7 @@ export interface ImportEntry {
   width: number;
   height: number;
   frameName: string;
+  frames?: number;
 }
 
 export interface ImageImportResult {

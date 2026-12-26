@@ -7,6 +7,7 @@
   import ExportDialog from './ExportDialog.svelte';
   import AgentPanel from './AgentPanel.svelte';
   import AssetImportDialog from './AssetImportDialog.svelte';
+  import PixelEditor from './PixelEditor.svelte';
   import {
     COPY,
     type ChoiceId,
@@ -157,6 +158,7 @@
   let toast = $state('');
   let exportOpen = $state(false);
   let importOpen = $state(false);
+  let pixelOpen = $state(false);
   let importSeedFiles = $state<File[]>([]);
   let assetSearch = $state('');
   let assetCategory = $state<'all' | 'characters' | 'items' | 'scenery' | 'imported'>('all');
@@ -513,7 +515,7 @@
           path,
           source: 'user',
           licence: 'user',
-          frames: 1,
+          frames: entry.frames ?? 1,
         },
       });
       nextId += 1;
@@ -1462,6 +1464,15 @@
             <Icon name="assets" size={15} />
             <span>{t.assetsUi.importOpen}</span>
           </button>
+          <button
+            type="button"
+            class="asset-folder-btn"
+            data-testid="pixel-open"
+            onclick={() => (pixelOpen = true)}
+          >
+            <Icon name="brush" size={15} />
+            <span>{t.pixelUi.open}</span>
+          </button>
           <label class="asset-folder-btn" title={t.assetsUi.importFolder}>
             <Icon name="scene" size={15} />
             <span>{t.assetsUi.importFolder}</span>
@@ -1715,6 +1726,16 @@
       </span>
     </div>
   </footer>
+
+  {#if pixelOpen && project}
+    <PixelEditor
+      {lang}
+      onClose={() => (pixelOpen = false)}
+      onSaved={async (entry) => {
+        await applyImportedAssets([entry]);
+      }}
+    />
+  {/if}
 
   {#if importOpen && project}
     <AssetImportDialog
@@ -2712,12 +2733,13 @@
 
   .asset-import-row {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
     margin-bottom: 8px;
   }
   .asset-import-btn,
   .asset-folder-btn {
-    flex: 1;
+    flex: 1 1 40%;
     min-height: 32px;
     display: inline-flex;
     align-items: center;

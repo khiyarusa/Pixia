@@ -208,3 +208,22 @@ fn gif_frames_preserve_timing_and_batch_import_200_files_is_complete() {
     assert!(results.iter().all(|result| result.is_ok()));
     assert!(results[199].as_ref().unwrap().frames[0].name == "file_199");
 }
+
+#[test]
+fn png_roundtrip_is_pixel_exact() {
+    let mut rgba = Vec::new();
+    for y in 0..7_u8 {
+        for x in 0..5_u8 {
+            rgba.extend_from_slice(&[
+                x * 40,
+                y * 30,
+                (x + y) * 20,
+                if (x + y) % 3 == 0 { 0 } else { 255 },
+            ]);
+        }
+    }
+    let png = encode_png(&rgba, 5, 7).unwrap();
+    let decoded = decode_image(&png).unwrap();
+    assert_eq!((decoded.width, decoded.height), (5, 7));
+    assert_eq!(decoded.frames[0].rgba, rgba);
+}

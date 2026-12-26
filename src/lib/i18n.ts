@@ -120,6 +120,39 @@ export interface EditorCopy {
     emptySearch: string;
     close: string;
   };
+  pixelUi: {
+    open: string;
+    title: string;
+    subtitle: string;
+    pencil: string;
+    eraser: string;
+    fill: string;
+    line: string;
+    rect: string;
+    eyedropper: string;
+    mirrorX: string;
+    mirrorY: string;
+    palette: string;
+    extractPalette: string;
+    onion: string;
+    frames: string;
+    addFrame: string;
+    duplicateFrame: string;
+    deleteFrame: string;
+    zoomIn: string;
+    zoomOut: string;
+    play: string;
+    stop: string;
+    fps: string;
+    loop: string;
+    save: string;
+    saving: string;
+    cancel: string;
+    nameLabel: string;
+    defaultName: string;
+    shortcutHint: string;
+    savedToast: string;
+  };
   behaviourPreview: string;
   editorHint: string;
   undoEmpty: string;
@@ -445,6 +478,39 @@ export const COPY: Record<Lang, Copy> = {
         styleSmooth: 'نرم',
         emptySearch: 'چیزی با این فیلتر پیدا نشد.',
         close: 'بستن',
+      },
+      pixelUi: {
+        open: 'طراحی پیکسلی',
+        title: 'کارگاه پیکسل',
+        subtitle: 'با مداد بکش؛ هر کشیدن یه قدم واگرد داره.',
+        pencil: 'مداد',
+        eraser: 'پاک‌کن',
+        fill: 'سطل رنگ',
+        line: 'خط',
+        rect: 'مستطیل',
+        eyedropper: 'قطره‌چکان',
+        mirrorX: 'قرینهٔ افقی',
+        mirrorY: 'قرینهٔ عمودی',
+        palette: 'رنگ‌ها',
+        extractPalette: 'رنگ‌ها رو از تصویر بردار',
+        onion: 'پوست‌پیاز',
+        frames: 'قاب‌ها',
+        addFrame: 'قاب تازه',
+        duplicateFrame: 'کپی قاب',
+        deleteFrame: 'حذف قاب',
+        zoomIn: 'بزرگ‌تر',
+        zoomOut: 'کوچک‌تر',
+        play: 'پخش',
+        stop: 'ایست',
+        fps: 'سرعت',
+        loop: 'تکرار',
+        save: 'ذخیرهٔ اسپرایت',
+        saving: 'در حال ذخیره…',
+        cancel: 'بستن',
+        nameLabel: 'اسم اسپرایت',
+        defaultName: 'اسپرایت من',
+        shortcutHint: 'میان‌برها: B مداد، E پاک‌کن، G سطل، L خط، R مستطیل، I قطره‌چکان، M قرینه، Ctrl+Z واگرد',
+        savedToast: 'اسپرایت ذخیره شد.',
       },
       behaviourPreview: 'وقتی پریدی، صدای پرش پخش کن',
       editorHint: 'با کشیدن صحنه جابه‌جا کن؛ با چرخ ماوس زوم کن.',
@@ -808,6 +874,39 @@ export const COPY: Record<Lang, Copy> = {
         styleSmooth: 'Smooth',
         emptySearch: 'Nothing matches this filter.',
         close: 'Close',
+      },
+      pixelUi: {
+        open: 'Pixel draw',
+        title: 'Pixel workshop',
+        subtitle: 'Draw with the pencil; every stroke is one undo step.',
+        pencil: 'Pencil',
+        eraser: 'Eraser',
+        fill: 'Fill',
+        line: 'Line',
+        rect: 'Rectangle',
+        eyedropper: 'Eyedropper',
+        mirrorX: 'Mirror X',
+        mirrorY: 'Mirror Y',
+        palette: 'Palette',
+        extractPalette: 'Extract colors from image',
+        onion: 'Onion skin',
+        frames: 'Frames',
+        addFrame: 'New frame',
+        duplicateFrame: 'Duplicate frame',
+        deleteFrame: 'Delete frame',
+        zoomIn: 'Zoom in',
+        zoomOut: 'Zoom out',
+        play: 'Play',
+        stop: 'Stop',
+        fps: 'Speed',
+        loop: 'Loop',
+        save: 'Save sprite',
+        saving: 'Saving…',
+        cancel: 'Close',
+        nameLabel: 'Sprite name',
+        defaultName: 'My sprite',
+        shortcutHint: 'Shortcuts: B pencil, E eraser, G fill, L line, R rect, I eyedropper, M mirror, Ctrl+Z undo',
+        savedToast: 'Sprite saved.',
       },
       behaviourPreview: 'When you jump, play the jump sound',
       editorHint: 'Drag to pan; scroll to zoom.',

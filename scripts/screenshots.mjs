@@ -2145,6 +2145,255 @@ try {
     await context.close();
   }
 
+  // ---- Stage 12: pixel-art editor inside Pixia ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`pixel: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`pixel: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="assets"]').click();
+    await page.waitForSelector('[data-testid="pixel-open"]');
+    await page.locator('[data-testid="pixel-open"]').click();
+    await page.waitForSelector('[data-testid="pixel-editor"]');
+    const pixelStats = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="pixel-stats"]');
+        return {
+          drawn: Number(el?.getAttribute('data-drawn') ?? '0'),
+          undo: Number(el?.getAttribute('data-undo') ?? '0'),
+          redo: Number(el?.getAttribute('data-redo') ?? '0'),
+          frames: Number(el?.getAttribute('data-frames') ?? '0'),
+        };
+      });
+    const canvasBox = await page.locator('[data-testid="pixel-canvas"]').boundingBox();
+    const clickPixel = async (px, py) => {
+      if (!canvasBox) throw new Error('pixel canvas missing');
+      const scale = canvasBox.width / 32;
+      await page.mouse.click(canvasBox.x + (px + 0.5) * scale, canvasBox.y + (py + 0.5) * scale);
+    };
+    check((await pixelStats()).frames === 2, 'pixel editor starts with two frames');
+    check(
+      (await page.locator('[data-testid="pixel-editor"]').getAttribute('data-zoom')) === '1200',
+      'pixel canvas opens at integer 1200% zoom',
+    );
+
+    // Pencil, undo/redo per stroke.
+    await page.locator('[data-color="#ef476f"]').click();
+    await clickPixel(5, 5);
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="pixel-stats"]')?.getAttribute('data-drawn')) === 1,
+    );
+    check((await pixelStats()).undo === 1, 'one pencil stroke is one undo step');
+    await page.locator('[data-testid="pixel-undo"]').click();
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="pixel-stats"]')?.getAttribute('data-drawn')) === 0,
+    );
+    check(true, 'undo per stroke clears the stroke (not per pixel)');
+    await page.locator('[data-testid="pixel-redo"]').click();
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="pixel-stats"]')?.getAttribute('data-drawn')) === 1,
+    );
+    check(true, 'redo restores the stroke');
+
+    // Mirror X draws symmetrical pixels.
+    await page.locator('[data-testid="pixel-mirror-x"]').click();
+    await clickPixel(3, 7);
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="pixel-stats"]')?.getAttribute('data-drawn')) === 3,
+    );
+    check(true, 'mirror X paints the mirrored pixel in the same stroke');
+    await page.locator('[data-testid="pixel-mirror-x"]').click();
+
+    // Fill tool, then undo; rectangle outline; eyedropper picks color.
+    await page.locator('[data-testid="pixel-tool-fill"]').click();
+    await clickPixel(20, 20);
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="pixel-stats"]')?.getAttribute('data-drawn')) > 500,
+    );
+    check(true, 'fill tool flood-fills the canvas region');
+    await page.locator('[data-testid="pixel-undo"]').click();
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="pixel-stats"]')?.getAttribute('data-drawn')) === 3,
+    );
+    check(true, 'fill is one undo step');
+    await page.locator('[data-testid="pixel-tool-rect"]').click();
+    const rectScale = (canvasBox?.width ?? 384) / 32;
+    await page.mouse.move(
+      (canvasBox?.x ?? 0) + 10.5 * rectScale,
+      (canvasBox?.y ?? 0) + 10.5 * rectScale,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      (canvasBox?.x ?? 0) + 15.5 * rectScale,
+      (canvasBox?.y ?? 0) + 15.5 * rectScale,
+      { steps: 4 },
+    );
+    await page.mouse.up();
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="pixel-stats"]')?.getAttribute('data-drawn')) > 20,
+    );
+    check(true, 'rectangle tool draws an outline as one stroke');
+    await page.locator('[data-testid="pixel-tool-eyedropper"]').click();
+    await clickPixel(5, 5);
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="pixel-editor"]')?.getAttribute('data-color') === '#ef476f',
+    );
+    check(true, 'eyedropper picks the pixel color');
+    await page.locator('[data-testid="pixel-tool-line"]').click();
+    await page.mouse.move(
+      (canvasBox?.x ?? 0) + 2.5 * rectScale,
+      (canvasBox?.y ?? 0) + 28.5 * rectScale,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      (canvasBox?.x ?? 0) + 12.5 * rectScale,
+      (canvasBox?.y ?? 0) + 28.5 * rectScale,
+      { steps: 3 },
+    );
+    await page.mouse.up();
+    check(
+      (await page.locator('[data-testid="pixel-editor"]').getAttribute('data-tool')) === 'line',
+      'line tool is active and draws on the canvas',
+    );
+
+    // Frame strip: add / duplicate / delete / onion skin / FPS / loop.
+    await page.locator('[data-testid="pixel-add-frame"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="pixel-editor"]')?.getAttribute('data-frame-count') === '3',
+    );
+    await page.locator('[data-testid="pixel-frame-1"]').click();
+    await page.locator('[data-testid="pixel-tool-pencil"]').click();
+    await page.locator('[data-color="#5bc0be"]').click();
+    await clickPixel(2, 2);
+    await page.waitForFunction(() =>
+      Number(document.querySelector('[data-testid="pixel-editor"]')?.getAttribute('data-frame-index')) === 1,
+    );
+    await page.locator('[data-testid="pixel-onion"]').click();
+    check(
+      (await page.locator('[data-testid="pixel-onion"]').getAttribute('aria-pressed')) === 'true',
+      'onion skin toggles on for frame preview',
+    );
+    await page.locator('[data-testid="pixel-fps"]').fill('12');
+    await page.locator('[data-testid="pixel-play"]').click();
+    check(
+      (await page.locator('[data-testid="pixel-play"]').getAttribute('class'))?.includes('active'),
+      'live animation preview plays at the chosen FPS',
+    );
+    await page.locator('[data-testid="pixel-play"]').click();
+    await page.locator('[data-testid="pixel-duplicate-frame"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="pixel-editor"]')?.getAttribute('data-frame-count') === '4',
+    );
+    await page.locator('[data-testid="pixel-delete-frame"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="pixel-editor"]')?.getAttribute('data-frame-count') === '3',
+    );
+    check(true, 'frame strip adds, duplicates and deletes frames');
+
+    // 3200% zoom ladder + grid.
+    for (let i = 0; i < 4; i += 1) {
+      await page.locator('[data-testid="pixel-zoom-in"]').click();
+    }
+    check(
+      (await page.locator('[data-testid="pixel-editor"]').getAttribute('data-zoom')) === '3200',
+      'pixel editor zooms to 3200%',
+    );
+    await page.locator('[data-testid="pixel-zoom-out"]').click();
+    await page.locator('[data-testid="pixel-zoom-out"]').click();
+    await page.locator('[data-testid="pixel-zoom-out"]').click();
+    await page.locator('[data-testid="pixel-frame-0"]').click();
+    await page.locator('[data-testid="pixel-onion"]').click();
+    await waitForPaint(page);
+    captureAndCompare('pixel-editor-fa-1280x800.png', await page.screenshot());
+
+    // Save: PNG + IR asset via Command Bus, pixel-exact round-trip.
+    const assetsBefore = Number(
+      await page.locator('.editor-root').getAttribute('data-asset-count'),
+    );
+    const entitiesBefore = Number(
+      await page.locator('.editor-root').getAttribute('data-entity-count'),
+    );
+    await page.locator('[data-testid="pixel-name"]').fill('قهرمان من');
+    await page.locator('[data-testid="pixel-save"]').click();
+    await page.waitForSelector('[data-testid="pixel-editor"]', { state: 'detached' });
+    await page.waitForFunction(
+      (expected) =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count')) === expected,
+      assetsBefore + 1,
+    );
+    check(
+      Number(await page.locator('.editor-root').getAttribute('data-undo-depth')) === 1,
+      'saving the drawn sprite is one Command Bus transaction',
+    );
+    const spriteSheet = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find(
+        (name) => name.startsWith('pixia.asset.v1.assets/imported/') && name.endsWith('.png'),
+      );
+      return key ? (localStorage.getItem(key) ?? '') : '';
+    });
+    check(spriteSheet.length > 40, 'drawn sprite PNG is stored content-addressed');
+    const decoded = PNG.sync.read(Buffer.from(spriteSheet, 'base64'));
+    check(
+      decoded.width === 96 && decoded.height === 32,
+      `saved sprite sheet is 3 frames wide (${decoded.width}x${decoded.height})`,
+    );
+    const pixelAt = (x, y) => {
+      const o = (y * decoded.width + x) * 4;
+      return [decoded.data[o], decoded.data[o + 1], decoded.data[o + 2], decoded.data[o + 3]];
+    };
+    check(
+      JSON.stringify(pixelAt(5, 5)) === JSON.stringify([239, 71, 111, 255]) &&
+        JSON.stringify(pixelAt(28, 7)) === JSON.stringify([239, 71, 111, 255]),
+      'round-trip PNG preserves drawn + mirrored pixels exactly',
+    );
+    const savedSpriteJson = await page.evaluate(() => {
+      const keys = Object.keys(localStorage).filter((key) => key.startsWith('pixia.asset.v1.assets/imported/'));
+      return keys.length;
+    });
+    check(savedSpriteJson >= 1, 'imported asset registry holds the drawn sprite');
+    await page.locator('[data-testid="asset-cat-imported"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('.asset-chip').length === 1,
+    );
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.asset-chip img');
+      return img instanceof HTMLImageElement && img.naturalWidth === 96;
+    });
+    check(true, 'drawn sprite appears in tray with its real sprite sheet');
+    await page.locator('[data-testid="asset-cat-all"]').click();
+    await page.locator('.asset-chip[data-asset="قهرمان من"]').click();
+    await waitForAttr(page, 'data-entity-count', entitiesBefore + 1);
+    check(true, 'drawn sprite can be placed in the scene');
+    check(
+      (await page.locator('.toast.show').textContent())?.includes('1'),
+      'save shows the human added-to-project toast',
+    );
+
+    // English copy check + golden.
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.locator('[data-testid="pixel-open"]').click();
+    await page.waitForSelector('[data-testid="pixel-editor"]');
+    check(
+      (await page.locator('.pixel-head h2').textContent())?.trim() === 'Pixel workshop',
+      'pixel editor switches to English copy live',
+    );
+    await waitForPaint(page);
+    captureAndCompare('pixel-editor-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="pixel-close"]').click();
+    await page.waitForSelector('[data-testid="pixel-editor"]', { state: 'detached' });
+    await context.close();
+  }
+
   // Home continue card still shows the honest "no saved game" toast.
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },

@@ -26,6 +26,7 @@
       | 'brush'
       | 'bucket'
       | 'rect'
+      | 'line'
       | 'eraser'
       | 'eyedropper'
       | 'magnet'
@@ -126,6 +127,10 @@
     <path d="M9 7l2-2M19 14c1 1.5 1.5 2.5 1.5 3.2a1.5 1.5 0 0 1-3 0c0-.7.5-1.7 1.5-3.2Z" />
   {:else if name === 'rect'}
     <rect x="4" y="6" width="16" height="12" rx="1.5" stroke-dasharray="3 2.5" />
+  {:else if name === 'line'}
+    <path d="M5 19 19 5" />
+    <circle cx="5" cy="19" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="19" cy="5" r="1.4" fill="currentColor" stroke="none" />
   {:else if name === 'eraser'}
     <path d="M8 19h11" />
     <path d="M5.5 14.5 13 7l4 4-7.5 7.5H7L5.5 17v-2.5Z" />
