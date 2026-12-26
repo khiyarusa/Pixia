@@ -54,6 +54,7 @@ pub struct BakedAsset {
     pub licence: String,
     pub source: String,
     pub atlas: Option<AtlasRect>,
+    pub frames: u32,
 }
 
 /// Maps tile ids used in TileCell to project sprite assets (basic palette v0).
@@ -100,6 +101,7 @@ pub struct BakedScene {
     pub name: String,
     pub width: f32,
     pub height: f32,
+    pub background: Option<String>,
     pub layers: Vec<BakedLayer>,
     pub entities: Vec<BakedEntity>,
 }
@@ -178,6 +180,7 @@ fn bake_scene(scene: &Scene) -> BakedScene {
         name: scene.name.clone(),
         width: scene.size.width as f32,
         height: scene.size.height as f32,
+        background: scene.background.clone(),
         layers: scene
             .layers
             .iter()
@@ -302,6 +305,7 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
                     .iter()
                     .find(|rect| rect.asset_id == asset.id)
                     .cloned(),
+                frames: asset.frames.max(1),
             })
             .collect(),
         tile_assets,
@@ -380,6 +384,7 @@ mod tests {
             path: "assets/hero.png".into(),
             source: "test".into(),
             licence: "CC0-1.0".into(),
+            frames: 1,
         });
         let grass_id = project.allocate_id();
         project.assets.push(Asset {
@@ -389,6 +394,7 @@ mod tests {
             path: "assets-cc0/kenney-match3/sprites/tiles/tile-grass.png".into(),
             source: "test".into(),
             licence: "CC0-1.0".into(),
+            frames: 1,
         });
         let scene_id = project.allocate_id();
         let layer_id = project.allocate_id();

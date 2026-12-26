@@ -101,16 +101,34 @@ async function waitForPaint(page) {
   );
 }
 
-async function openEditorFromHome(page) {
-  await page.locator('[data-choice="template"]').click();
+async function startRuntime(page) {
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+      'true',
+  );
+  const start = page.locator('[data-testid="runtime-start"]');
+  if ((await start.count()) > 0) {
+    await start.click();
+  }
+  await page.waitForFunction(
+    () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-started') === 'true',
+  );
+}
+
+async function openEditorFromHome(page, choice = 'empty', minAssets = 5) {
+  await page.locator(`[data-choice="${choice}"]`).click();
   await page.locator('.editor-root').waitFor();
-  await page.waitForFunction(() => {
-    const root = document.querySelector('.editor-root');
-    return (
-      root?.getAttribute('data-project-ready') === 'true' &&
-      Number(root?.getAttribute('data-assets-loaded')) >= 5
-    );
-  });
+  await page.waitForFunction(
+    ([min]) => {
+      const root = document.querySelector('.editor-root');
+      return (
+        root?.getAttribute('data-project-ready') === 'true' &&
+        Number(root?.getAttribute('data-assets-loaded')) >= min
+      );
+    },
+    [minAssets],
+  );
   // Wait for canvas renderer boot (WebGL2 default, Canvas2D on forced fallback).
   await page.waitForFunction(() => {
     const shell = document.querySelector('.canvas-shell');
@@ -291,7 +309,7 @@ try {
     check(editorFa.creator === 'ساختهٔ امین', `${viewport.tag} editor creator corner present`);
     check(editorFa.vazirmatn, `${viewport.tag} Vazirmatn in editor`);
     check(editorFa.overflow <= 1, `${viewport.tag} editor no horizontal overflow (${editorFa.overflow})`);
-    check(editorFa.title === 'پلتفرمر کوچولو', `${viewport.tag} project name from template choice`);
+    check(editorFa.title === 'بازی خالی', `${viewport.tag} project name from empty choice`);
     check(editorFa.dock && editorFa.tools === 6, `${viewport.tag} tile/scene tool dock has 6 tools`);
     check(editorFa.layers === 3, `${viewport.tag} three layer chips (ground/decoration/collision)`);
     captureAndCompare(`editor-fa-${viewport.tag}.png`, await page.screenshot());
@@ -792,6 +810,7 @@ try {
         'webgl2',
       `${viewport.tag} runtime uses WebGL2 batched renderer`,
     );
+    await startRuntime(page);
     await waitForPaint(page);
     const runtimeVarsFrozen = await page
       .locator('[data-testid="runtime-shell"]')
@@ -825,11 +844,7 @@ try {
         () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
       );
       await page.locator('[data-testid="play-btn"]').click();
-      await page.waitForFunction(
-        () =>
-          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
-          'true',
-      );
+      await startRuntime(page);
       await page.waitForFunction(
         () =>
           Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-count')) >=
@@ -938,11 +953,7 @@ try {
       await page.waitForFunction(
         () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'true',
       );
-      await page.waitForFunction(
-        () =>
-          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
-          'true',
-      );
+      await startRuntime(page);
       check(true, 'F5 starts the real runtime preview');
       await page.keyboard.press('F5');
       await page.waitForFunction(
@@ -956,6 +967,247 @@ try {
       );
     }
 
+    await context.close();
+  }
+
+  // ---- Stage 07: complete sample platformer (template -> menu -> play -> win) ----
+  for (const viewport of [
+    { width: 1280, height: 800, tag: '1280x800' },
+    { width: 1920, height: 1080, tag: '1920x1080' },
+  ]) {
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`sample-${viewport.tag}: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`sample-${viewport.tag}: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+
+    const templateInfo = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      return {
+        title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+        entities: Number(root?.getAttribute('data-entity-count')),
+        layers: document.querySelectorAll('[data-testid^="layer-"]').length,
+        share: (() => {
+          const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+          return canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0;
+        })(),
+      };
+    });
+    check(
+      templateInfo.title === 'پلتفرمر کوچولو',
+      `${viewport.tag} template choice loads the sample platformer`,
+    );
+    check(
+      templateInfo.entities >= 11,
+      `${viewport.tag} sample level 1 has hero, enemy, coins, checkpoint, goal (${templateInfo.entities})`,
+    );
+    check(templateInfo.layers === 3, `${viewport.tag} sample has 3 editable tile layers`);
+    check(templateInfo.share >= 0.9, `${viewport.tag} sample editor canvas >= 90%`);
+    await waitForPaint(page);
+    captureAndCompare(`sample-editor-fa-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare(`sample-editor-en-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    // Frozen start menu + gameplay (deterministic goldens).
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await waitForPaint(page);
+    const menuFa = await page.evaluate(() => ({
+      visible: Boolean(document.querySelector('[data-testid="runtime-start-screen"]')),
+      heading: document.querySelector('[data-testid="runtime-start-screen"] h2')?.textContent?.trim(),
+      started: document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-started'),
+    }));
+    check(menuFa.visible && menuFa.started === 'false', `${viewport.tag} start menu shown before play`);
+    check(menuFa.heading === 'پلتفرمر کوچولو', `${viewport.tag} fa start menu title`);
+    const menuShot = await page.screenshot();
+    check(nonBackgroundPixels(menuShot) > 8000, `${viewport.tag} start menu renders the level behind it`);
+    captureAndCompare(`menu-fa-${viewport.tag}.png`, menuShot);
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'Tiny Platformer',
+      `${viewport.tag} en start menu title`,
+    );
+    captureAndCompare(`menu-en-${viewport.tag}.png`, await page.screenshot());
+
+    await page.locator('[data-testid="runtime-start"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-started') === 'true',
+    );
+    await waitForPaint(page);
+    const gameplayEn = await page.evaluate(() => {
+      const shell = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        hearts: document.querySelectorAll('.hud-heart').length,
+        heartsOn: document.querySelectorAll('.hud-heart.on').length,
+        scene: shell?.getAttribute('data-active-scene'),
+        maxHealth: shell?.getAttribute('data-player-max-health'),
+        hudVisible: Boolean(document.querySelector('[data-testid="runtime-hud"]')),
+        hudDir: document.querySelector('[data-testid="runtime-hud"]')?.getAttribute('dir'),
+        coins: document.querySelector('[data-testid="hud-var-0"]')?.textContent ?? '',
+      };
+    });
+    check(gameplayEn.hudVisible, `${viewport.tag} gameplay HUD visible after start`);
+    check(
+      gameplayEn.hearts === 3 && gameplayEn.heartsOn === 3,
+      `${viewport.tag} HUD shows 3 full hearts (${gameplayEn.hearts}/${gameplayEn.heartsOn})`,
+    );
+    check(gameplayEn.scene === '0', `${viewport.tag} gameplay starts on level 1`);
+    check(gameplayEn.maxHealth === '3.0', `${viewport.tag} player has 3 max hearts`);
+    check(
+      /Coins/i.test(gameplayEn.coins),
+      `${viewport.tag} en HUD labels coins (${gameplayEn.coins.trim()})`,
+    );
+    const gameplayShotEn = await page.screenshot();
+    check(
+      nonBackgroundPixels(gameplayShotEn) > 8000,
+      `${viewport.tag} gameplay renders the real level`,
+    );
+    captureAndCompare(`gameplay-en-${viewport.tag}.png`, gameplayShotEn);
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="runtime-hud"]').getAttribute('dir')) === 'rtl',
+      `${viewport.tag} fa HUD mirrors RTL`,
+    );
+    captureAndCompare(`gameplay-fa-${viewport.tag}.png`, await page.screenshot());
+
+    // Live scripted playtest: finish level 1 with >=5 coins, then win level 2.
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = false;
+    });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="play-btn"]').click();
+    await startRuntime(page);
+    await page.waitForFunction(
+      () =>
+        Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-count')) >=
+        5,
+    );
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-fps')) > 0,
+      undefined,
+      { timeout: 6000 },
+    );
+    await page.waitForTimeout(600);
+    const perf = await page.evaluate(() => {
+      const shell = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        fps: Number(shell?.getAttribute('data-fps')),
+        frameMs: Number(shell?.getAttribute('data-frame-ms')),
+        tickMs: Number(shell?.getAttribute('data-tick-ms')),
+        drawCalls: Number(shell?.getAttribute('data-draw-calls')),
+      };
+    });
+    check(perf.fps > 0, `${viewport.tag} live FPS probe measures rAF cadence (${perf.fps.toFixed(1)} on shared headless host)`);
+    const frameBudgetFps = perf.frameMs > 0 ? 1000 / perf.frameMs : 0;
+    check(
+      perf.frameMs <= 16.67 && frameBudgetFps >= 55,
+      `sample frame work supports >= 55 FPS (${perf.frameMs.toFixed(3)}ms work, ${frameBudgetFps.toFixed(0)} FPS headroom)`,
+    );
+    check(perf.drawCalls <= 40, `sample draw calls <= 40 (${perf.drawCalls})`);
+
+    await page.keyboard.down('ArrowRight');
+    let finishedLevelOne = false;
+    let deadline = Date.now() + 16000;
+    while (Date.now() < deadline) {
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(75);
+      await page.keyboard.up('Space');
+      await page.waitForTimeout(525);
+      const scene = await page
+        .locator('[data-testid="runtime-shell"]')
+        .getAttribute('data-active-scene');
+      if (scene === '1') {
+        finishedLevelOne = true;
+        break;
+      }
+    }
+    check(finishedLevelOne, `${viewport.tag} scripted inputs finish level 1`);
+    const playVars = await page
+      .locator('[data-testid="runtime-shell"]')
+      .getAttribute('data-variables');
+    const coinCount = Number((playVars ?? '0').split(',')[0] ?? '0');
+    check(coinCount >= 5, `${viewport.tag} playtest collects >= 5 coins (${coinCount})`);
+    const afterLevelOne = await page.evaluate(() => {
+      const shell = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        health: Number(shell?.getAttribute('data-player-health')),
+        scene: shell?.getAttribute('data-active-scene'),
+      };
+    });
+    check(afterLevelOne.scene === '1', `${viewport.tag} level 2 becomes active after goal`);
+    check(afterLevelOne.health > 0, `${viewport.tag} hero survives level 1 (${afterLevelOne.health} hp)`);
+
+    let won = false;
+    deadline = Date.now() + 16000;
+    while (Date.now() < deadline) {
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(75);
+      await page.keyboard.up('Space');
+      await page.waitForTimeout(525);
+      const goal = await page
+        .locator('[data-testid="runtime-shell"]')
+        .getAttribute('data-goal');
+      if (goal === 'true') {
+        won = true;
+        break;
+      }
+    }
+    await page.keyboard.up('ArrowRight');
+    check(won, `${viewport.tag} scripted inputs finish level 2 and win`);
+    await page.waitForSelector('[data-testid="runtime-win"]');
+    await waitForPaint(page);
+    const winFa = await page.evaluate(() => ({
+      title: document.querySelector('[data-testid="runtime-win"] h2')?.textContent?.trim(),
+      coins: document.querySelector('[data-testid="runtime-win-coins"]')?.textContent?.trim(),
+      replay: document.querySelector('[data-testid="runtime-replay"]')?.textContent?.trim(),
+      headingHorizontal: (() => {
+        const box = document.querySelector('[data-testid="runtime-win"] h2')?.getBoundingClientRect();
+        return box ? box.width > box.height : false;
+      })(),
+    }));
+    check(winFa.title === 'بردی!', `${viewport.tag} fa win screen title`);
+    check(winFa.headingHorizontal === true, `${viewport.tag} fa win heading horizontal`);
+    check(/سکه/.test(winFa.coins ?? ''), `${viewport.tag} win screen shows coins`);
+    check(/دوباره/.test(winFa.replay ?? ''), `${viewport.tag} win screen offers replay`);
+    captureAndCompare(`win-fa-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="runtime-win"] h2').textContent())?.trim() === 'You win!',
+      `${viewport.tag} en win screen title`,
+    );
+    captureAndCompare(`win-en-${viewport.tag}.png`, await page.screenshot());
     await context.close();
   }
 
@@ -1008,11 +1260,7 @@ try {
   await waitForAttr(fallbackPage, 'data-entity-count', 1);
   await fallbackPage.keyboard.press('Escape');
   await fallbackPage.locator('[data-testid="play-btn"]').click();
-  await fallbackPage.waitForFunction(
-    () =>
-      document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
-      'true',
-  );
+  await startRuntime(fallbackPage);
   await fallbackPage.waitForTimeout(400);
   const runtimeFallback = await fallbackPage.evaluate(() => {
     const shell = document.querySelector('[data-testid="runtime-shell"]');

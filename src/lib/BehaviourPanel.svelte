@@ -45,7 +45,7 @@
   const KEY_ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'run'] as const;
   const COMPATIBLE: Record<BehaviourTriggerId, readonly BehaviourActionId[]> = {
     onStart: ['addToVariable', 'changeScene', 'playSound', 'destroySelf'],
-    onUpdate: ['moveWithKeys', 'addToVariable', 'takeDamage', 'destroySelf'],
+    onUpdate: ['moveWithKeys', 'patrol', 'addToVariable', 'takeDamage', 'destroySelf'],
     onKeyPressed: ['jump', 'moveWithKeys', 'playSound', 'destroySelf'],
     onCollide: ['takeDamage', 'playSound', 'addToVariable', 'changeScene', 'destroySelf'],
     onTriggerEnter: [
@@ -148,6 +148,8 @@
         return { type: 'reachGoal' };
       case 'destroySelf':
         return { type: 'destroySelf' };
+      case 'patrol':
+        return { type: 'patrol', speed: Number(builderSpeed) };
     }
   }
 
@@ -183,6 +185,8 @@
           action.volume >= 0 &&
           action.volume <= 1
         );
+      case 'patrol':
+        return Number.isFinite(action.speed) && action.speed >= 0;
       default:
         return true;
     }
@@ -269,6 +273,8 @@
         return { type };
       case 'destroySelf':
         return { type };
+      case 'patrol':
+        return { type, speed: 60 };
     }
   }
 
@@ -539,6 +545,21 @@
                   <option value={scene.id}>{scene.name}</option>
                 {/each}
               </select>
+            {:else if card.action.type === 'patrol'}
+              <input
+                type="number"
+                min="0"
+                value={card.action.speed}
+                data-testid="card-{index}-speed"
+                aria-label={copy.speed}
+                title={copy.speed}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) {
+                    setCardActionPatch(index, { speed: value });
+                  }
+                }}
+              />
             {:else if card.action.type === 'playSound'}
               <input
                 type="text"
@@ -706,6 +727,17 @@
                 <option value={scene.id}>{scene.name}</option>
               {/each}
             </select>
+          </label>
+        {:else if builderAction === 'patrol'}
+          <label class="inline-field">
+            <span>{copy.speed}</span>
+            <input
+              type="number"
+              min="0"
+              data-testid="builder-speed"
+              value={builderSpeed}
+              oninput={(event) => updateBuilderNumber((v) => (builderSpeed = v), event)}
+            />
           </label>
         {:else if builderAction === 'playSound'}
           <label class="inline-field">

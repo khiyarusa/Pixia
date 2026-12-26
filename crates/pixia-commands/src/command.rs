@@ -162,6 +162,14 @@ pub enum ChangeKind {
     BehaviourAttached,
     BehaviourDetached,
     BehaviourEdited,
+    AssetAdded,
+    AssetRemoved,
+    SceneCreated,
+    SceneDeleted,
+    LayerAdded,
+    LayerRemoved,
+    SceneResized,
+    SceneBackgroundSet,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -232,6 +240,41 @@ pub enum Command {
     EditBehaviourGraph {
         behaviour: Id,
         cards: Vec<BehaviourCard>,
+    },
+    AddAsset {
+        asset: pixia_ir::Asset,
+    },
+    RemoveAsset {
+        asset: pixia_ir::Asset,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    CreateScene {
+        scene: Scene,
+    },
+    DeleteScene {
+        scene: Scene,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    AddLayer {
+        scene: Id,
+        layer: pixia_ir::TileLayer,
+    },
+    RemoveLayer {
+        scene: Id,
+        layer: pixia_ir::TileLayer,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    ResizeScene {
+        scene: Id,
+        width: u32,
+        height: u32,
+    },
+    SetSceneBackground {
+        scene: Id,
+        background: Option<String>,
     },
 }
 
@@ -590,6 +633,105 @@ impl Command {
                 }
                 target.cards = cards.clone();
             }
+            Self::AddAsset { asset } => {
+                if project.assets.iter().any(|item| item.id == asset.id) {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        asset.id,
+                    )));
+                }
+                project.assets.push(asset.clone());
+                if asset.id.raw() >= project.next_id {
+                    project.next_id = asset.id.raw() + 1;
+                }
+            }
+            Self::RemoveAsset {
+                asset,
+                restore_next_id,
+            } => {
+                let before_len = project.assets.len();
+                project.assets.retain(|item| item.id != asset.id);
+                if project.assets.len() == before_len {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        asset.id,
+                    )));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::CreateScene { scene } => {
+                if project.scenes.iter().any(|item| item.id == scene.id) {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        scene.id,
+                    )));
+                }
+                project.scenes.push(scene.clone());
+                let max_id = scene
+                    .layers
+                    .iter()
+                    .map(|layer| layer.id.raw())
+                    .chain(scene.entities.iter().map(|entity| entity.id.raw()))
+                    .chain(std::iter::once(scene.id.raw()))
+                    .max()
+                    .unwrap_or(0);
+                if max_id >= project.next_id {
+                    project.next_id = max_id + 1;
+                }
+            }
+            Self::DeleteScene {
+                scene,
+                restore_next_id,
+            } => {
+                if project.scenes.len() <= 1 {
+                    return Err(CommandError::SceneNotFound(scene.id));
+                }
+                let before_len = project.scenes.len();
+                project.scenes.retain(|item| item.id != scene.id);
+                if project.scenes.len() == before_len {
+                    return Err(CommandError::SceneNotFound(scene.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::AddLayer { scene, layer } => {
+                let si = scene_idx(project, *scene)?;
+                project.scenes[si].layers.push(layer.clone());
+                if layer.id.raw() >= project.next_id {
+                    project.next_id = layer.id.raw() + 1;
+                }
+            }
+            Self::RemoveLayer {
+                scene,
+                layer,
+                restore_next_id,
+            } => {
+                let si = scene_idx(project, *scene)?;
+                let before_len = project.scenes[si].layers.len();
+                project.scenes[si].layers.retain(|item| item.id != layer.id);
+                if project.scenes[si].layers.len() == before_len {
+                    return Err(CommandError::LayerNotFound {
+                        scene: *scene,
+                        layer: layer.id,
+                    });
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::ResizeScene {
+                scene,
+                width,
+                height,
+            } => {
+                let si = scene_idx(project, *scene)?;
+                project.scenes[si].size.width = *width;
+                project.scenes[si].size.height = *height;
+            }
+            Self::SetSceneBackground { scene, background } => {
+                let si = scene_idx(project, *scene)?;
+                project.scenes[si].background = background.clone();
+            }
         }
         Ok(())
     }
@@ -611,6 +753,14 @@ impl IrCommand for Command {
             Self::AttachBehaviour { behaviour } => format!("ساختن رفتار «{}»", behaviour.name),
             Self::DetachBehaviour { behaviour } => format!("برداشتن رفتار «{}»", behaviour.name),
             Self::EditBehaviourGraph { .. } => "ویرایش کارت‌های رفتار".to_string(),
+            Self::AddAsset { asset } => format!("افزودن دارایی «{}»", asset.name),
+            Self::RemoveAsset { asset, .. } => format!("برداشتن دارایی «{}»", asset.name),
+            Self::CreateScene { scene } => format!("ساختن صحنهٔ «{}»", scene.name),
+            Self::DeleteScene { scene, .. } => format!("حذف صحنهٔ «{}»", scene.name),
+            Self::AddLayer { layer, .. } => format!("افزودن لایهٔ «{}»", layer.name),
+            Self::RemoveLayer { layer, .. } => format!("برداشتن لایهٔ «{}»", layer.name),
+            Self::ResizeScene { .. } => "تغییر اندازهٔ صحنه".to_string(),
+            Self::SetSceneBackground { .. } => "تغییر پس‌زمینهٔ صحنه".to_string(),
         }
     }
 
@@ -633,6 +783,14 @@ impl IrCommand for Command {
                 format!("Remove behaviour \"{}\"", behaviour.name)
             }
             Self::EditBehaviourGraph { .. } => "Edit behaviour cards".to_string(),
+            Self::AddAsset { asset } => format!("Add asset \"{}\"", asset.name),
+            Self::RemoveAsset { asset, .. } => format!("Remove asset \"{}\"", asset.name),
+            Self::CreateScene { scene } => format!("Create scene \"{}\"", scene.name),
+            Self::DeleteScene { scene, .. } => format!("Delete scene \"{}\"", scene.name),
+            Self::AddLayer { layer, .. } => format!("Add layer \"{}\"", layer.name),
+            Self::RemoveLayer { layer, .. } => format!("Remove layer \"{}\"", layer.name),
+            Self::ResizeScene { .. } => "Resize scene".to_string(),
+            Self::SetSceneBackground { .. } => "Set scene background".to_string(),
         }
     }
 
@@ -797,6 +955,44 @@ impl IrCommand for Command {
                     cards: old,
                 })
             }
+            Self::AddAsset { asset } => Ok(Self::RemoveAsset {
+                asset: asset.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveAsset { asset, .. } => Ok(Self::AddAsset {
+                asset: asset.clone(),
+            }),
+            Self::CreateScene { scene } => Ok(Self::DeleteScene {
+                scene: scene.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::DeleteScene { scene, .. } => Ok(Self::CreateScene {
+                scene: scene.clone(),
+            }),
+            Self::AddLayer { scene, layer } => Ok(Self::RemoveLayer {
+                scene: *scene,
+                layer: layer.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveLayer { scene, layer, .. } => Ok(Self::AddLayer {
+                scene: *scene,
+                layer: layer.clone(),
+            }),
+            Self::ResizeScene { scene, .. } => {
+                let si = scene_idx(before, *scene)?;
+                Ok(Self::ResizeScene {
+                    scene: *scene,
+                    width: before.scenes[si].size.width,
+                    height: before.scenes[si].size.height,
+                })
+            }
+            Self::SetSceneBackground { scene, .. } => {
+                let si = scene_idx(before, *scene)?;
+                Ok(Self::SetSceneBackground {
+                    scene: *scene,
+                    background: before.scenes[si].background.clone(),
+                })
+            }
         }
     }
 
@@ -901,6 +1097,34 @@ impl IrCommand for Command {
             Self::EditBehaviourGraph { behaviour, .. } => {
                 vec![ChangeEvent::new(ChangeKind::BehaviourEdited).on_behaviour(*behaviour)]
             }
+            Self::AddAsset { asset } => {
+                vec![ChangeEvent::new(ChangeKind::AssetAdded).on_entity(asset.id)]
+            }
+            Self::RemoveAsset { asset, .. } => {
+                vec![ChangeEvent::new(ChangeKind::AssetRemoved).on_entity(asset.id)]
+            }
+            Self::CreateScene { scene } => {
+                vec![ChangeEvent::new(ChangeKind::SceneCreated).in_scene(scene.id)]
+            }
+            Self::DeleteScene { scene, .. } => {
+                vec![ChangeEvent::new(ChangeKind::SceneDeleted).in_scene(scene.id)]
+            }
+            Self::AddLayer { scene, layer } => {
+                vec![ChangeEvent::new(ChangeKind::LayerAdded)
+                    .in_scene(*scene)
+                    .in_layer(layer.id)]
+            }
+            Self::RemoveLayer { scene, layer, .. } => {
+                vec![ChangeEvent::new(ChangeKind::LayerRemoved)
+                    .in_scene(*scene)
+                    .in_layer(layer.id)]
+            }
+            Self::ResizeScene { scene, .. } => {
+                vec![ChangeEvent::new(ChangeKind::SceneResized).in_scene(*scene)]
+            }
+            Self::SetSceneBackground { scene, .. } => {
+                vec![ChangeEvent::new(ChangeKind::SceneBackgroundSet).in_scene(*scene)]
+            }
         }
     }
 }
@@ -928,6 +1152,7 @@ mod tests {
             path: "assets/hero.png".into(),
             source: "original".into(),
             licence: "CC0-1.0".into(),
+            frames: 1,
         });
         project.variables.push(Variable::global(
             var_id,

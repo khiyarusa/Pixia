@@ -1,5 +1,5 @@
 // Resolves project asset paths (records from Rust IR) to bundled CC0 image URLs.
-const modules = import.meta.glob('../../assets-cc0/kenney-match3/sprites/**/*.png', {
+const modules = import.meta.glob('../../assets-cc0/**/*.png', {
   eager: true,
   query: '?url',
   import: 'default',

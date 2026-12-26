@@ -246,6 +246,7 @@ mod tests {
             path: "assets/hero.png".into(),
             source: "original".into(),
             licence: "CC0-1.0".into(),
+            frames: 1,
         });
         project.variables.push(Variable::global(
             var_id,

@@ -946,6 +946,17 @@ pub struct Asset {
     pub path: String,
     pub source: String,
     pub licence: String,
+    /// Horizontal sprite-sheet frame count (1 = single frame, stage 07).
+    #[serde(default = "default_asset_frames", skip_serializing_if = "is_one_frame")]
+    pub frames: u32,
+}
+
+fn default_asset_frames() -> u32 {
+    1
+}
+
+fn is_one_frame(frames: &u32) -> bool {
+    *frames == 1
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1059,6 +1070,7 @@ pub enum BehaviourAction {
     ReachGoal,
     PlaySound { clip: String, volume: f32 },
     DestroySelf,
+    Patrol { speed: f32 },
 }
 
 impl BehaviourAction {
@@ -1072,6 +1084,7 @@ impl BehaviourAction {
             Self::ReachGoal => "reachGoal",
             Self::PlaySound { .. } => "playSound",
             Self::DestroySelf => "destroySelf",
+            Self::Patrol { .. } => "patrol",
         }
     }
 }

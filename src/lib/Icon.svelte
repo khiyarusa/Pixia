@@ -29,7 +29,9 @@
       | 'eraser'
       | 'eyedropper'
       | 'magnet'
-      | 'trash';
+      | 'trash'
+      | 'heart'
+      | 'coin';
     size?: number;
   }
 
@@ -135,6 +137,11 @@
   {:else if name === 'trash'}
     <path d="M5 7h14M9 7V5h6v2M7 7l1 12h8l1-12" />
     <path d="M10 11v5M14 11v5" />
+  {:else if name === 'heart'}
+    <path d="M12 20s-7-4.4-7-9.4A4.1 4.1 0 0 1 12 8a4.1 4.1 0 0 1 7 2.6c0 5-7 9.4-7 9.4Z" />
+  {:else if name === 'coin'}
+    <circle cx="12" cy="12" r="7.5" />
+    <path d="M12 8v8M9.5 10.2h4a1.6 1.6 0 0 1 0 3.2h-3a1.6 1.6 0 0 0 0 3.2h4" />
   {/if}
 </svg>
 

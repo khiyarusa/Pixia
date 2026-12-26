@@ -14,6 +14,7 @@
   import {
     coreApply,
     coreNewProject,
+    coreNewTemplate,
     corePlaceEntity,
     coreRedo,
     coreUndo,
@@ -777,7 +778,8 @@
   onMount(() => {
     const chosenName =
       choice === 'template' ? COPY[lang].editor.templateName : COPY[lang].editor.emptyName;
-    void coreNewProject(chosenName)
+    const create = choice === 'template' ? coreNewTemplate : coreNewProject;
+    void create(chosenName)
       .then((snap) => {
         syncSnapshot(snap);
       })

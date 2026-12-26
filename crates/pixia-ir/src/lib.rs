@@ -203,6 +203,13 @@ impl Project {
                     });
                 }
             }
+            if asset.frames == 0 {
+                return Err(ValidationError::InvalidComponent {
+                    entity: asset.id,
+                    path: "asset.frames".to_string(),
+                    reason: "must be at least 1".to_string(),
+                });
+            }
             if !asset_names.insert(asset.name.clone()) {
                 return Err(ValidationError::DuplicateAssetName(asset.name.clone()));
             }
@@ -283,6 +290,15 @@ impl Project {
                     path: format!("scene.{}.size", scene.name),
                     reason: "width and height must be positive".to_string(),
                 });
+            }
+            if let Some(background) = &scene.background {
+                if !valid_color(background) {
+                    return Err(ValidationError::InvalidComponent {
+                        entity: scene.id,
+                        path: format!("scene.{}.background", scene.name),
+                        reason: "must be a #rrggbb colour".to_string(),
+                    });
+                }
             }
             for layer in &scene.layers {
                 if layer.name.trim().is_empty() {
@@ -496,6 +512,13 @@ fn validate_behaviour_card(
             }
         }
         BehaviourAction::ReachGoal | BehaviourAction::DestroySelf => {}
+        BehaviourAction::Patrol { speed } => {
+            if !speed.is_finite() || *speed < 0.0 {
+                return Err(fail(
+                    "patrol speed must be finite and non-negative".to_string(),
+                ));
+            }
+        }
         BehaviourAction::PlaySound { clip, volume } => {
             if clip.trim().is_empty() {
                 return Err(fail("sound clip must not be empty".to_string()));
@@ -660,6 +683,7 @@ mod tests {
             path: "assets/hero.png".into(),
             source: "original".into(),
             licence: "CC0-1.0".into(),
+            frames: 1,
         });
         project.variables.push(Variable::global(
             var_id,

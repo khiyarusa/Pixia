@@ -13,7 +13,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 3;
+export const RUNTIME_ABI_VERSION = 4;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -44,6 +44,7 @@ export interface BakedAsset {
   licence: string;
   source: string;
   atlas: AtlasRect | null;
+  frames: number;
 }
 
 export interface BakedTileAsset {
@@ -71,6 +72,7 @@ export interface BakedScene {
   name: string;
   width: number;
   height: number;
+  background: string | null;
   layers: BakedLayer[];
   entities: BakedEntity[];
 }
@@ -122,6 +124,10 @@ interface RuntimeWasmExports {
   pixia_runtime_goal_reached: () => number;
   pixia_runtime_sound_serial: () => number;
   pixia_runtime_player_health: () => number;
+  pixia_runtime_player_max_health: () => number;
+  pixia_runtime_active_scene: () => number;
+  pixia_runtime_last_sound_ptr: () => number;
+  pixia_runtime_last_sound_len: () => number;
 }
 
 interface RuntimeCompileResponse {
@@ -206,6 +212,9 @@ export interface RuntimeEngine {
   goalReached(): boolean;
   soundSerial(): number;
   playerHealth(): number;
+  playerMaxHealth(): number;
+  activeScene(): number;
+  lastSound(): string;
 }
 
 /** Compiles a project through the Rust compiler and loads the WASM sim. */
@@ -254,6 +263,15 @@ export async function compileRuntime(
     goalReached: () => wasm.pixia_runtime_goal_reached() !== 0,
     soundSerial: () => wasm.pixia_runtime_sound_serial(),
     playerHealth: () => wasm.pixia_runtime_player_health(),
+    playerMaxHealth: () => wasm.pixia_runtime_player_max_health(),
+    activeScene: () => wasm.pixia_runtime_active_scene(),
+    lastSound: () => {
+      const ptr = wasm.pixia_runtime_last_sound_ptr();
+      const len = wasm.pixia_runtime_last_sound_len();
+      if (ptr === 0 || len === 0) return '';
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr, len);
+      return new TextDecoder().decode(bytes);
+    },
   };
 }
 
@@ -330,7 +348,10 @@ export interface RuntimeStats {
   variables: number[];
   goalReached: boolean;
   soundSerial: number;
+  lastSound: string;
   playerHealth: number;
+  playerMaxHealth: number;
+  activeScene: number;
 }
 
 interface EntityVisual {
@@ -344,6 +365,9 @@ interface EntityVisual {
   scaleY: number;
   tint: readonly [number, number, number];
   order: number;
+  frames: number;
+  isPlayer: boolean;
+  isEnemy: boolean;
 }
 
 interface TileVisual {
@@ -383,12 +407,29 @@ export class RuntimeRenderer {
   private readonly gl: WebGL2RenderingContext | null = null;
   private readonly ctx2d: CanvasRenderingContext2D | null = null;
   private readonly atlas: RuntimeAtlas;
-  private readonly sceneWidth: number;
-  private readonly sceneHeight: number;
-  private readonly tiles: TileVisual[] = [];
-  private readonly entities: EntityVisual[] = [];
+  private sceneWidth = 960;
+  private sceneHeight = 540;
+  private tiles: TileVisual[] = [];
+  private entities: EntityVisual[] = [];
   private readonly vertexData = new Float32Array(MAX_VERTICES * VERTEX_FLOATS);
   private readonly tileMap = new Map<number, AtlasRect>();
+  private backgroundRect: AtlasRect | null = null;
+  private sceneBackground: readonly [number, number, number] = [12 / 255, 14 / 255, 20 / 255];
+  private playerStateIndex: number | null = null;
+  private cameraX = 0;
+  private lastPlayerVy = 0;
+  private readonly particles = Array.from({ length: 64 }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    born: 0,
+    life: 24,
+    color: [1, 1, 1] as [number, number, number],
+    size: 4,
+  }));
+  private nextParticle = 0;
   private program: WebGLProgram | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private vbo: WebGLBuffer | null = null;
@@ -408,62 +449,7 @@ export class RuntimeRenderer {
   ) {
     this.canvas = canvas;
     this.atlas = atlas;
-    const scene = data.scenes[0];
-    this.sceneWidth = Math.max(1, scene?.width ?? 960);
-    this.sceneHeight = Math.max(1, scene?.height ?? 540);
-
-    const rectByAsset = new Map<number, AtlasRect>();
-    for (const asset of data.assets) if (asset.atlas) rectByAsset.set(asset.id, asset.atlas);
-    for (const tileAsset of data.tileAssets) {
-      const rect = rectByAsset.get(tileAsset.assetId);
-      if (rect) this.tileMap.set(tileAsset.tile, rect);
-    }
-    if (scene) {
-      for (const layer of scene.layers) {
-        if (!layer.visible) continue;
-        if (layer.kind === 'collision') continue;
-        for (const cell of layer.cells) {
-          if (cell.tile === 0) continue;
-          const rect = this.tileMap.get(cell.tile);
-          if (!rect) continue;
-          this.tiles.push({
-            x: cell.x * layer.tileSize,
-            y: cell.y * layer.tileSize,
-            size: layer.tileSize,
-            rect,
-          });
-        }
-      }
-      let stateIndex = 0;
-      const visuals: EntityVisual[] = [];
-      for (const entity of scene.entities) {
-        const transform = entity.components.find(
-          (component): component is TransformDto => component.type === 'transform',
-        );
-        if (!transform) continue;
-        const sprite = entity.components.find(
-          (component): component is SpriteDto => component.type === 'sprite',
-        );
-        const rect = sprite && sprite.asset !== null ? rectByAsset.get(sprite.asset) : undefined;
-        if (sprite && rect) {
-          visuals.push({
-            stateIndex,
-            rect,
-            x: transform.x,
-            y: transform.y,
-            opacity: Math.min(1, Math.max(0, sprite.opacity)),
-            rotation: transform.rotation,
-            scaleX: transform.scaleX,
-            scaleY: transform.scaleY,
-            tint: hexToRgb(sprite.tint),
-            order: sprite.sortingLayer * 1000 + sprite.orderInLayer,
-          });
-        }
-        stateIndex += 1;
-      }
-      visuals.sort((a, b) => a.order - b.order || a.stateIndex - b.stateIndex);
-      this.entities = visuals;
-    }
+    this.setScene(data, 0);
 
     if (!forceCanvas2d) {
       const gl = canvas.getContext('webgl2', {
@@ -485,6 +471,93 @@ export class RuntimeRenderer {
     this.kind = 'canvas2d';
   }
 
+  setScene(data: BakedData, sceneIndex: number): void {
+    const scene = data.scenes[sceneIndex] ?? data.scenes[0];
+    this.sceneWidth = Math.max(1, scene?.width ?? 960);
+    this.sceneHeight = Math.max(1, scene?.height ?? 540);
+    this.sceneBackground = scene?.background
+      ? hexToRgb(scene.background)
+      : [12 / 255, 14 / 255, 20 / 255];
+    this.tiles = [];
+    this.entities = [];
+    this.tileMap.clear();
+    this.backgroundRect = null;
+    this.playerStateIndex = null;
+    this.cameraX = 0;
+    this.lastPlayerVy = 0;
+    for (const particle of this.particles) particle.active = false;
+    const rectByAsset = new Map<number, AtlasRect>();
+    const framesByAsset = new Map<number, number>();
+    for (const asset of data.assets) {
+      if (asset.atlas) rectByAsset.set(asset.id, asset.atlas);
+      framesByAsset.set(asset.id, asset.frames || 1);
+      if (asset.path.endsWith('background.png') && asset.atlas) {
+        this.backgroundRect = asset.atlas;
+      }
+    }
+    for (const tileAsset of data.tileAssets) {
+      const rect = rectByAsset.get(tileAsset.assetId);
+      if (rect) this.tileMap.set(tileAsset.tile, rect);
+    }
+    if (!scene) return;
+    for (const layer of scene.layers) {
+      if (!layer.visible) continue;
+      if (layer.kind === 'collision') continue;
+      for (const cell of layer.cells) {
+        if (cell.tile === 0) continue;
+        const rect = this.tileMap.get(cell.tile);
+        if (!rect) continue;
+        this.tiles.push({
+          x: cell.x * layer.tileSize,
+          y: cell.y * layer.tileSize,
+          size: layer.tileSize,
+          rect,
+        });
+      }
+    }
+    let stateIndex = 0;
+    const visuals: EntityVisual[] = [];
+    for (const entity of scene.entities) {
+      const transform = entity.components.find(
+        (component): component is TransformDto => component.type === 'transform',
+      );
+      if (!transform) continue;
+      const sprite = entity.components.find(
+        (component): component is SpriteDto => component.type === 'sprite',
+      );
+      let tags: string[] = [];
+      for (const component of entity.components) {
+        if (component.type === 'tag') tags = component.tags;
+      }
+      const rect = sprite && sprite.asset !== null ? rectByAsset.get(sprite.asset) : undefined;
+      if (sprite && rect) {
+        const isPlayer = tags.includes('player');
+        const isEnemy = tags.includes('enemy');
+        if (isPlayer && this.playerStateIndex === null) {
+          this.playerStateIndex = stateIndex;
+        }
+        visuals.push({
+          stateIndex,
+          rect,
+          x: transform.x,
+          y: transform.y,
+          opacity: Math.min(1, Math.max(0, sprite.opacity)),
+          rotation: transform.rotation,
+          scaleX: transform.scaleX,
+          scaleY: transform.scaleY,
+          tint: hexToRgb(sprite.tint),
+          order: sprite.sortingLayer * 1000 + sprite.orderInLayer,
+          frames: (sprite.asset !== null ? framesByAsset.get(sprite.asset) : 1) ?? 1,
+          isPlayer,
+          isEnemy,
+        });
+      }
+      stateIndex += 1;
+    }
+    visuals.sort((a, b) => a.order - b.order || a.stateIndex - b.stateIndex);
+    this.entities = visuals;
+  }
+
   private initWebGL(gl: WebGL2RenderingContext): boolean {
     const vs = `#version 300 es
       in vec2 a_position; in vec2 a_uv; in vec4 a_color;
@@ -493,7 +566,9 @@ export class RuntimeRenderer {
     const fs = `#version 300 es
       precision mediump float; uniform sampler2D u_texture;
       in vec2 v_uv; in vec4 v_color; out vec4 o;
-      void main(){ o = texture(u_texture, v_uv) * v_color; }`;
+      void main(){
+        o = v_color.a < 0.0 ? vec4(v_color.rgb, 1.0) : texture(u_texture, v_uv) * v_color;
+      }`;
     const compile = (type: number, source: string): WebGLShader | null => {
       const shader = gl.createShader(type);
       if (!shader) return null;
@@ -575,19 +650,158 @@ export class RuntimeRenderer {
     return 1 - ((worldY * scale + offsetY) / this.cssHeight) * 2;
   }
 
+  private entityFrame(
+    visual: EntityVisual,
+    prev: Float32Array,
+    current: Float32Array,
+    alpha: number,
+    tick: number,
+  ): number {
+    if (visual.frames <= 1) return 0;
+    const o = visual.stateIndex * 8;
+    const pvx = prev[o + 3] ?? 0;
+    const cvx = current[o + 3] ?? pvx;
+    const vx = pvx + (cvx - pvx) * alpha;
+    const pvy = prev[o + 4] ?? 0;
+    const cvy = current[o + 4] ?? pvy;
+    const vy = pvy + (cvy - pvy) * alpha;
+    if (visual.isPlayer && visual.frames >= 5) {
+      if (vy < -30) return 3;
+      if (vy > 40) return 4;
+      if (Math.abs(vx) > 15) return 1 + (Math.floor(tick / 6) % 2);
+      return 0;
+    }
+    if (visual.isEnemy && visual.frames >= 2) return Math.floor(tick / 10) % 2;
+    return 0;
+  }
+
+  private emitParticle(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    tick: number,
+    life: number,
+    size: number,
+    color: [number, number, number],
+  ): void {
+    const particle = this.particles[this.nextParticle];
+    this.nextParticle = (this.nextParticle + 1) % this.particles.length;
+    if (!particle) return;
+    particle.active = true;
+    particle.x = x;
+    particle.y = y;
+    particle.vx = vx;
+    particle.vy = vy;
+    particle.born = tick;
+    particle.life = life;
+    particle.size = size;
+    particle.color = color;
+  }
+
+  /** Basic juice: golden burst on coin collect, dust puff on landing. */
+  private spawnBurst(
+    x: number,
+    y: number,
+    tick: number,
+    count: number,
+    gold: boolean,
+  ): void {
+    for (let i = 0; i < count; i += 1) {
+      const angle = ((-0.5 + (i + 0.5) / count) * Math.PI) / 1.4;
+      const speed = gold ? 1.6 + (i % 3) * 0.35 : 0.9 + (i % 2) * 0.3;
+      const color: [number, number, number] = gold
+        ? i % 2 === 0
+          ? [1, 0.78, 0.25]
+          : [1, 0.93, 0.62]
+        : [0.78, 0.85, 0.98];
+      this.emitParticle(
+        x,
+        y,
+        Math.sin(angle) * speed,
+        -Math.cos(angle) * speed,
+        tick,
+        gold ? 26 : 18,
+        gold ? 4 : 3,
+        color,
+      );
+    }
+  }
+
+  spawnCollectBurst(prev: Float32Array, current: Float32Array, tick: number): void {
+    if (this.playerStateIndex === null) return;
+    const o = this.playerStateIndex * 8;
+    const x = current[o + 1] ?? prev[o + 1] ?? 0;
+    const y = current[o + 2] ?? prev[o + 2] ?? 0;
+    this.spawnBurst(x + 20, y + 14, tick, 9, true);
+  }
+
+  private updateParticles(
+    prev: Float32Array,
+    current: Float32Array,
+    alpha: number,
+    tick: number,
+  ): void {
+    if (this.playerStateIndex !== null) {
+      const o = this.playerStateIndex * 8;
+      const pvy = prev[o + 4] ?? 0;
+      const cvy = current[o + 4] ?? pvy;
+      const vy = pvy + (cvy - pvy) * alpha;
+      if (this.lastPlayerVy > 140 && Math.abs(vy) < 12) {
+        const px = (prev[o + 1] ?? 0) + ((current[o + 1] ?? 0) - (prev[o + 1] ?? 0)) * alpha;
+        const py = (prev[o + 2] ?? 0) + ((current[o + 2] ?? 0) - (prev[o + 2] ?? 0)) * alpha;
+        this.spawnBurst(px + 20, py + 44, tick, 6, false);
+      }
+      this.lastPlayerVy = vy;
+    }
+  }
+
   render(
     prev: Float32Array,
     current: Float32Array,
     alpha: number,
+    tick: number,
   ): void {
     if (this.destroyed) return;
-    const scale = Math.min(this.cssWidth / this.sceneWidth, this.cssHeight / this.sceneHeight);
-    const offsetX = (this.cssWidth - this.sceneWidth * scale) / 2;
-    const offsetY = (this.cssHeight - this.sceneHeight * scale) / 2;
+    const follow = this.sceneWidth > 960 && this.playerStateIndex !== null;
+    let scale: number;
+    let offsetX: number;
+    let offsetY: number;
+    if (follow && this.playerStateIndex !== null) {
+      scale = this.cssHeight / this.sceneHeight;
+      const viewW = this.cssWidth / scale;
+      const o = this.playerStateIndex * 8;
+      const prevX = prev[o + 1] ?? 0;
+      const curX = current[o + 1] ?? prevX;
+      const px = prevX + (curX - prevX) * alpha;
+      const prevVx = prev[o + 3] ?? 0;
+      const curVx = current[o + 3] ?? prevVx;
+      const vx = prevVx + (curVx - prevVx) * alpha;
+      const lookahead = Math.max(-80, Math.min(80, vx * 0.18));
+      const maxCam = Math.max(0, this.sceneWidth - viewW);
+      const desired = Math.max(
+        0,
+        Math.min(maxCam, px + 16 + lookahead - viewW * 0.45),
+      );
+      const deadzone = viewW * 0.1;
+      const diff = desired - this.cameraX;
+      if (diff > deadzone) this.cameraX += diff - deadzone;
+      else if (diff < -deadzone) this.cameraX += diff + deadzone;
+      this.cameraX = Math.max(0, Math.min(maxCam, this.cameraX));
+      offsetX = -this.cameraX * scale;
+      offsetY = 0;
+    } else {
+      scale = Math.min(this.cssWidth / this.sceneWidth, this.cssHeight / this.sceneHeight);
+      offsetX = (this.cssWidth - this.sceneWidth * scale) / 2;
+      offsetY = (this.cssHeight - this.sceneHeight * scale) / 2;
+      this.cameraX = 0;
+    }
+    const backgroundOffsetX = this.backgroundRect ? -this.cameraX * 0.35 : 0;
+    this.updateParticles(prev, current, alpha, tick);
     if (this.gl) {
-      this.renderWebGL(prev, current, alpha, scale, offsetX, offsetY);
+      this.renderWebGL(prev, current, alpha, tick, scale, offsetX, offsetY, backgroundOffsetX);
     } else if (this.ctx2d) {
-      this.renderCanvas2D(prev, current, alpha, scale, offsetX, offsetY);
+      this.renderCanvas2D(prev, current, alpha, tick, scale, offsetX, offsetY, backgroundOffsetX);
     }
   }
 
@@ -595,14 +809,16 @@ export class RuntimeRenderer {
     prev: Float32Array,
     current: Float32Array,
     alpha: number,
+    tick: number,
     worldScale: number,
     offsetX: number,
     offsetY: number,
+    backgroundOffsetX: number,
   ): void {
     const gl = this.gl;
     if (!gl || !this.program || !this.vao || !this.vbo || !this.texture) return;
     gl.viewport(0, 0, this.deviceWidth, this.deviceHeight);
-    gl.clearColor(12 / 255, 14 / 255, 20 / 255, 1);
+    gl.clearColor(this.sceneBackground[0], this.sceneBackground[1], this.sceneBackground[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     const data = this.vertexData;
     let vertexCount = 0;
@@ -611,6 +827,35 @@ export class RuntimeRenderer {
     const whiteR = 1;
     const whiteG = 1;
     const whiteB = 1;
+    if (this.backgroundRect) {
+      const bg = this.backgroundRect;
+      const viewW = this.cssWidth / worldScale;
+      const startK = Math.floor((this.cameraX - backgroundOffsetX) / this.sceneWidth) - 1;
+      const endK = Math.ceil((this.cameraX + viewW - backgroundOffsetX) / this.sceneWidth) + 1;
+      const u1 = bg.x / aw;
+      const v1 = bg.y / ah;
+      const u2 = (bg.x + bg.width) / aw;
+      const v2 = (bg.y + bg.height) / ah;
+      for (let k = startK; k <= endK && vertexCount + 6 <= MAX_VERTICES; k += 1) {
+        const bx = backgroundOffsetX + k * this.sceneWidth;
+        const x1 = this.toClipX(bx, worldScale, offsetX);
+        const y1 = this.toClipY(0, worldScale, offsetY);
+        const x2 = this.toClipX(bx + this.sceneWidth, worldScale, offsetX);
+        const y2 = this.toClipY(this.sceneHeight, worldScale, offsetY);
+        for (const [ux, uy] of QUAD_ORDER) {
+          const o = vertexCount * VERTEX_FLOATS;
+          data[o] = ux === 0 ? x1 : x2;
+          data[o + 1] = uy === 0 ? y1 : y2;
+          data[o + 2] = ux === 0 ? u1 : u2;
+          data[o + 3] = uy === 0 ? v1 : v2;
+          data[o + 4] = 0.55;
+          data[o + 5] = 0.55;
+          data[o + 6] = 0.62;
+          data[o + 7] = 1;
+          vertexCount += 1;
+        }
+      }
+    }
     for (const tile of this.tiles) {
       if (vertexCount + 6 > MAX_VERTICES) break;
       const x1 = this.toClipX(tile.x, worldScale, offsetX);
@@ -652,12 +897,16 @@ export class RuntimeRenderer {
       const psy = prev[o + 7] ?? visual.scaleY;
       const csy = current[o + 7] ?? psy;
       const sy = psy + (csy - psy) * alpha;
-      const width = visual.rect.width * sx;
+      const width = (visual.rect.width / visual.frames) * sx;
       const height = visual.rect.height * sy;
       if (vertexCount + 6 > MAX_VERTICES) break;
-      const u1 = visual.rect.x / aw;
+      const frame = this.entityFrame(visual, prev, current, alpha, tick);
+      const frameWidth = visual.rect.width / visual.frames;
+      const srcX = visual.rect.x + frame * frameWidth;
+      const srcW = frameWidth;
+      const u1 = srcX / aw;
       const v1 = visual.rect.y / ah;
-      const u2 = (visual.rect.x + visual.rect.width) / aw;
+      const u2 = (srcX + srcW) / aw;
       const v2 = (visual.rect.y + visual.rect.height) / ah;
       const centerX = x + width / 2;
       const centerY = y + height / 2;
@@ -683,6 +932,30 @@ export class RuntimeRenderer {
         vertexCount += 1;
       }
     }
+    for (const particle of this.particles) {
+      if (!particle.active) continue;
+      const age = tick - particle.born;
+      if (age < 0 || age > particle.life || vertexCount + 6 > MAX_VERTICES) continue;
+      const px = particle.x + particle.vx * age;
+      const py = particle.y + particle.vy * age + 0.045 * age * age;
+      const size = Math.max(1, particle.size * (1 - age / particle.life));
+      const x1 = this.toClipX(px - size / 2, worldScale, offsetX);
+      const x2 = this.toClipX(px + size / 2, worldScale, offsetX);
+      const y1 = this.toClipY(py - size / 2, worldScale, offsetY);
+      const y2 = this.toClipY(py + size / 2, worldScale, offsetY);
+      for (const [ux, uy] of QUAD_ORDER) {
+        const vo = vertexCount * VERTEX_FLOATS;
+        data[vo] = ux === 0 ? x1 : x2;
+        data[vo + 1] = uy === 0 ? y1 : y2;
+        data[vo + 2] = 0;
+        data[vo + 3] = 0;
+        data[vo + 4] = particle.color[0];
+        data[vo + 5] = particle.color[1];
+        data[vo + 6] = particle.color[2];
+        data[vo + 7] = -1;
+        vertexCount += 1;
+      }
+    }
     if (vertexCount === 0) {
       this.lastDrawCalls = 0;
       return;
@@ -702,20 +975,47 @@ export class RuntimeRenderer {
     prev: Float32Array,
     current: Float32Array,
     alpha: number,
+    tick: number,
     worldScale: number,
     offsetX: number,
     offsetY: number,
+    backgroundOffsetX: number,
   ): void {
     const ctx = this.ctx2d;
     if (!ctx) return;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, this.deviceWidth, this.deviceHeight);
-    ctx.fillStyle = '#0c0e14';
+    ctx.fillStyle = `rgb(${Math.round(this.sceneBackground[0] * 255)}, ${Math.round(
+      this.sceneBackground[1] * 255,
+    )}, ${Math.round(this.sceneBackground[2] * 255)})`;
     ctx.fillRect(0, 0, this.deviceWidth, this.deviceHeight);
     const ratio = this.deviceWidth / this.cssWidth;
     ctx.setTransform(ratio, 0, 0, ratio, offsetX * ratio, offsetY * ratio);
     ctx.imageSmoothingEnabled = false;
     let calls = 0;
+    if (this.backgroundRect) {
+      const bg = this.backgroundRect;
+      const viewW = this.cssWidth / worldScale;
+      const startK = Math.floor((this.cameraX - backgroundOffsetX) / this.sceneWidth) - 1;
+      const endK = Math.ceil((this.cameraX + viewW - backgroundOffsetX) / this.sceneWidth) + 1;
+      ctx.globalAlpha = 0.55;
+      for (let k = startK; k <= endK; k += 1) {
+        const bx = backgroundOffsetX + k * this.sceneWidth;
+        ctx.drawImage(
+          this.atlas.canvas,
+          bg.x,
+          bg.y,
+          bg.width,
+          bg.height,
+          bx * worldScale,
+          0,
+          this.sceneWidth * worldScale,
+          this.sceneHeight * worldScale,
+        );
+        calls += 1;
+      }
+      ctx.globalAlpha = 1;
+    }
     for (const tile of this.tiles) {
       const r = tile.rect;
       ctx.drawImage(
@@ -748,9 +1048,16 @@ export class RuntimeRenderer {
       const psy = prev[o + 7] ?? visual.scaleY;
       const csy = current[o + 7] ?? psy;
       const sy = psy + (csy - psy) * alpha;
-      const width = visual.rect.width * sx;
+      const width = (visual.rect.width / visual.frames) * sx;
       const height = visual.rect.height * sy;
-      const r = visual.rect;
+      const frame = this.entityFrame(visual, prev, current, alpha, tick);
+      const frameWidth = visual.rect.width / visual.frames;
+      const r = {
+        x: visual.rect.x + frame * frameWidth,
+        y: visual.rect.y,
+        width: frameWidth,
+        height: visual.rect.height,
+      };
       ctx.save();
       ctx.globalAlpha = visual.opacity;
       ctx.translate((x + width / 2) * worldScale, (y + height / 2) * worldScale);
@@ -768,6 +1075,23 @@ export class RuntimeRenderer {
       );
       ctx.restore();
       calls += 1;
+    }
+    for (const particle of this.particles) {
+      if (!particle.active) continue;
+      const age = tick - particle.born;
+      if (age < 0 || age > particle.life) continue;
+      const px = particle.x + particle.vx * age;
+      const py = particle.y + particle.vy * age + 0.045 * age * age;
+      const size = Math.max(1, particle.size * (1 - age / particle.life));
+      ctx.fillStyle = `rgb(${Math.round(particle.color[0] * 255)}, ${Math.round(
+        particle.color[1] * 255,
+      )}, ${Math.round(particle.color[2] * 255)})`;
+      ctx.fillRect(
+        (px - size / 2) * worldScale,
+        (py - size / 2) * worldScale,
+        size * worldScale,
+        size * worldScale,
+      );
     }
     this.lastDrawCalls = calls;
   }
@@ -801,6 +1125,8 @@ export class RuntimeShell {
   private fps = 0;
   private tickMs = 0;
   private statsLast = 0;
+  private lastScene = -1;
+  private lastCoinValue = 0;
   private disposed = false;
   private readonly onStats: (stats: RuntimeStats) => void;
 
@@ -886,15 +1212,24 @@ export class RuntimeShell {
       variables,
       goalReached: this.engine.goalReached(),
       soundSerial: this.engine.soundSerial(),
+      lastSound: this.engine.lastSound(),
       playerHealth: this.engine.playerHealth(),
+      playerMaxHealth: this.engine.playerMaxHealth(),
+      activeScene: this.engine.activeScene(),
     };
   }
 
   renderStill(): void {
     if (this.disposed) return;
+    const sceneIndex = this.engine.activeScene();
+    if (sceneIndex !== this.lastScene) {
+      this.lastScene = sceneIndex;
+      this.renderer.setScene(this.engine.data, sceneIndex);
+    }
     this.readState(this.current);
     this.prev.set(this.current);
-    this.renderer.render(this.prev, this.current, 0);
+    this.lastCoinValue = this.engine.variableCount() > 0 ? this.engine.variableValue(0) : 0;
+    this.renderer.render(this.prev, this.current, 0, 0);
     this.onStats(this.collectStats(0, 0, 0));
   }
 
@@ -912,6 +1247,7 @@ export class RuntimeShell {
       let stepMsTotal = 0;
       while (this.accumulator >= FIXED_DT && steps < 5) {
         this.prev.set(this.current);
+        this.engine.setInput(runtimeControlMask(this.keys));
         const started = performance.now();
         this.engine.step();
         stepMsTotal += performance.now() - started;
@@ -921,8 +1257,23 @@ export class RuntimeShell {
       }
       if (this.accumulator > FIXED_DT * 5) this.accumulator = 0;
       if (steps > 0) this.tickMs = stepMsTotal / steps;
+      const sceneIndex = this.engine.activeScene();
+      if (sceneIndex !== this.lastScene) {
+        this.lastScene = sceneIndex;
+        this.renderer.setScene(this.engine.data, sceneIndex);
+        this.readState(this.current);
+        this.prev.set(this.current);
+        this.lastCoinValue = this.engine.variableCount() > 0 ? this.engine.variableValue(0) : 0;
+      }
+      if (steps > 0 && this.engine.variableCount() > 0) {
+        const coins = this.engine.variableValue(0);
+        if (coins > this.lastCoinValue + 0.001) {
+          this.renderer.spawnCollectBurst(this.prev, this.current, this.engine.tickCount());
+        }
+        this.lastCoinValue = coins;
+      }
       const alpha = Math.min(1, Math.max(0, this.accumulator / FIXED_DT));
-      this.renderer.render(this.prev, this.current, alpha);
+      this.renderer.render(this.prev, this.current, alpha, this.engine.tickCount());
 
       this.fpsFrames += 1;
       this.fpsElapsed += elapsedMs;
@@ -939,6 +1290,11 @@ export class RuntimeShell {
       this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
+  }
+
+  stop(): void {
+    if (this.raf !== 0) cancelAnimationFrame(this.raf);
+    this.raf = 0;
   }
 
   resize(cssWidth: number, cssHeight: number, dpr: number): void {

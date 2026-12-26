@@ -150,6 +150,7 @@ export interface AssetDto {
   path: string;
   source: string;
   licence: string;
+  frames?: number;
 }
 
 export type VariableScopeDto =
@@ -186,7 +187,8 @@ export type BehaviourActionDto =
   | { type: 'changeScene'; scene: IdDto }
   | { type: 'reachGoal' }
   | { type: 'playSound'; clip: string; volume: number }
-  | { type: 'destroySelf' };
+  | { type: 'destroySelf' }
+  | { type: 'patrol'; speed: number };
 
 export interface BehaviourCardDto {
   trigger: BehaviourTriggerDto;
@@ -249,7 +251,15 @@ export type CommandDto =
     }
   | { type: 'attachBehaviour'; behaviour: BehaviourDto }
   | { type: 'detachBehaviour'; behaviour: BehaviourDto }
-  | { type: 'editBehaviourGraph'; behaviour: IdDto; cards: BehaviourCardDto[] };
+  | { type: 'editBehaviourGraph'; behaviour: IdDto; cards: BehaviourCardDto[] }
+  | { type: 'addAsset'; asset: AssetDto }
+  | { type: 'removeAsset'; asset: AssetDto; restoreNextId?: number }
+  | { type: 'createScene'; scene: SceneDto }
+  | { type: 'deleteScene'; scene: SceneDto; restoreNextId?: number }
+  | { type: 'addLayer'; scene: IdDto; layer: TileLayerDto }
+  | { type: 'removeLayer'; scene: IdDto; layer: TileLayerDto; restoreNextId?: number }
+  | { type: 'resizeScene'; scene: IdDto; width: number; height: number }
+  | { type: 'setSceneBackground'; scene: IdDto; background: string | null };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -263,7 +273,15 @@ export type ChangeKindDto =
   | 'tilesPainted'
   | 'behaviourAttached'
   | 'behaviourDetached'
-  | 'behaviourEdited';
+  | 'behaviourEdited'
+  | 'assetAdded'
+  | 'assetRemoved'
+  | 'sceneCreated'
+  | 'sceneDeleted'
+  | 'layerAdded'
+  | 'layerRemoved'
+  | 'sceneResized'
+  | 'sceneBackgroundSet';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -322,6 +340,7 @@ export interface SessionSnapshotDto {
 export type CoreRequestDto =
   | { method: 'bridgeInfo' }
   | { method: 'newProject'; name: string }
+  | { method: 'newTemplateProject'; name: string }
   | { method: 'useProject'; project: ProjectDto }
   | { method: 'snapshot' }
   | {
@@ -536,7 +555,8 @@ export function isAssetDto(value: unknown): value is AssetDto {
     ['sprite', 'tileset', 'sound', 'music', 'font'].includes(String(value.kind)) &&
     isString(value.path) &&
     isString(value.source) &&
-    isString(value.licence)
+    isString(value.licence) &&
+    (value.frames === undefined || isFiniteNumber(value.frames))
   );
 }
 
@@ -595,6 +615,8 @@ export function isBehaviourActionDto(value: unknown): value is BehaviourActionDt
       return true;
     case 'playSound':
       return isString(value.clip) && isFiniteNumber(value.volume);
+    case 'patrol':
+      return isFiniteNumber(value.speed);
     default:
       return false;
   }

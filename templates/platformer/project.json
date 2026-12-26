@@ -1,0 +1,2909 @@
+{
+  "schemaVersion": 1,
+  "pixiaVersion": "0.1.0",
+  "name": "Tiny Platformer",
+  "nextId": 57,
+  "scenes": [
+    {
+      "id": 1,
+      "name": "Level 1",
+      "size": {
+        "width": 1280,
+        "height": 540
+      },
+      "background": "#16223d",
+      "entities": [
+        {
+          "id": 28,
+          "name": "Hero",
+          "components": [
+            {
+              "type": "transform",
+              "x": 64.0,
+              "y": 392.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 11,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "dynamic",
+              "shape": "aabb",
+              "width": 22.0,
+              "height": 30.0,
+              "offsetX": 9.0,
+              "offsetY": 10.0,
+              "layer": 2,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "platformerMotor",
+              "moveSpeed": 240.0,
+              "jumpPower": 560.0,
+              "coyoteTime": 0.1,
+              "jumpBuffer": 0.12,
+              "maxFall": 900.0,
+              "gravity": 1800.0,
+              "fallMultiplier": 1.6,
+              "apexHang": 0.5,
+              "apexThreshold": 60.0,
+              "groundAccel": 4000.0,
+              "airAccel": 2600.0,
+              "friction": 2600.0
+            },
+            {
+              "type": "health",
+              "max": 3.0,
+              "current": 3.0,
+              "invincibleTime": 1.0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "player"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 29,
+          "name": "Coin 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": 200.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 30,
+          "name": "Coin 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": 320.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 31,
+          "name": "Coin 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": 500.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 32,
+          "name": "Coin 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": 700.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 33,
+          "name": "Coin 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": 880.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 34,
+          "name": "Coin 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1040.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 35,
+          "name": "Coin 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1150.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 36,
+          "name": "Slime",
+          "components": [
+            {
+              "type": "transform",
+              "x": 900.0,
+              "y": 330.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "dynamic",
+              "shape": "aabb",
+              "width": 26.0,
+              "height": 26.0,
+              "offsetX": 7.0,
+              "offsetY": 12.0,
+              "layer": 4,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "enemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 37,
+          "name": "Checkpoint",
+          "components": [
+            {
+              "type": "transform",
+              "x": 660.0,
+              "y": 400.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 48.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "checkpoint"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 38,
+          "name": "Goal",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1216.0,
+              "y": 400.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 48.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "goal"
+              ]
+            }
+          ]
+        }
+      ],
+      "layers": [
+        {
+          "id": 2,
+          "name": "Ground",
+          "kind": "ground",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": [
+            {
+              "x": 0,
+              "y": 0,
+              "cells": [
+                {
+                  "x": 10,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 12,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 13,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 14,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 18,
+                  "y": 13,
+                  "tile": 2
+                },
+                {
+                  "x": 19,
+                  "y": 13,
+                  "tile": 2
+                },
+                {
+                  "x": 0,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 8,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 9,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 10,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 12,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 13,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 14,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 15,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 16,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 17,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 18,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 19,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 20,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 21,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 22,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 23,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 29,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 30,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 31,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 8,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 9,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 10,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 12,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 13,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 14,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 15,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 16,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 17,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 18,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 19,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 20,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 21,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 22,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 23,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 29,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 30,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 31,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 8,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 9,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 10,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 12,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 13,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 14,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 15,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 16,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 17,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 18,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 19,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 20,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 21,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 22,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 23,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 29,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 30,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 31,
+                  "y": 16,
+                  "tile": 1
+                }
+              ]
+            },
+            {
+              "x": 1,
+              "y": 0,
+              "cells": [
+                {
+                  "x": 0,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 16,
+                  "tile": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "name": "Decoration",
+          "kind": "decoration",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": []
+        },
+        {
+          "id": 4,
+          "name": "Collision",
+          "kind": "collision",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": []
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "name": "Level 2",
+      "size": {
+        "width": 1280,
+        "height": 540
+      },
+      "background": "#1a2540",
+      "entities": [
+        {
+          "id": 39,
+          "name": "Hero",
+          "components": [
+            {
+              "type": "transform",
+              "x": 64.0,
+              "y": 392.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 11,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "dynamic",
+              "shape": "aabb",
+              "width": 22.0,
+              "height": 30.0,
+              "offsetX": 9.0,
+              "offsetY": 10.0,
+              "layer": 2,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "platformerMotor",
+              "moveSpeed": 240.0,
+              "jumpPower": 560.0,
+              "coyoteTime": 0.1,
+              "jumpBuffer": 0.12,
+              "maxFall": 900.0,
+              "gravity": 1800.0,
+              "fallMultiplier": 1.6,
+              "apexHang": 0.5,
+              "apexThreshold": 60.0,
+              "groundAccel": 4000.0,
+              "airAccel": 2600.0,
+              "friction": 2600.0
+            },
+            {
+              "type": "health",
+              "max": 3.0,
+              "current": 3.0,
+              "invincibleTime": 1.0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "player"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 40,
+          "name": "Coin 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": 200.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 41,
+          "name": "Coin 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": 310.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 42,
+          "name": "Coin 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": 470.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 43,
+          "name": "Coin 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": 600.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 44,
+          "name": "Coin 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": 820.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 45,
+          "name": "Coin 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1000.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 46,
+          "name": "Coin 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1130.0,
+              "y": 420.0,
+              "rotation": 0.0,
+              "scaleX": 1.5,
+              "scaleY": 1.5,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 24.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 47,
+          "name": "Slime",
+          "components": [
+            {
+              "type": "transform",
+              "x": 800.0,
+              "y": 330.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "dynamic",
+              "shape": "aabb",
+              "width": 26.0,
+              "height": 26.0,
+              "offsetX": 7.0,
+              "offsetY": 12.0,
+              "layer": 4,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "enemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 48,
+          "name": "Checkpoint",
+          "components": [
+            {
+              "type": "transform",
+              "x": 640.0,
+              "y": 400.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 48.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "checkpoint"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 49,
+          "name": "Goal",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1216.0,
+              "y": 400.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 48.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "goal"
+              ]
+            }
+          ]
+        }
+      ],
+      "layers": [
+        {
+          "id": 25,
+          "name": "Ground",
+          "kind": "ground",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": [
+            {
+              "x": 0,
+              "y": 0,
+              "cells": [
+                {
+                  "x": 8,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 9,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 10,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 12,
+                  "tile": 1
+                },
+                {
+                  "x": 16,
+                  "y": 13,
+                  "tile": 2
+                },
+                {
+                  "x": 17,
+                  "y": 13,
+                  "tile": 2
+                },
+                {
+                  "x": 0,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 8,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 9,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 10,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 12,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 13,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 14,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 15,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 16,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 17,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 18,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 19,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 20,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 21,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 22,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 23,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 29,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 30,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 31,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 8,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 9,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 10,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 12,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 13,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 14,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 15,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 16,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 17,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 18,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 19,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 20,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 21,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 22,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 23,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 29,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 30,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 31,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 8,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 9,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 10,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 11,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 12,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 13,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 14,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 15,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 16,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 17,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 18,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 19,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 20,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 21,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 22,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 23,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 24,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 25,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 26,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 27,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 28,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 29,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 30,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 31,
+                  "y": 16,
+                  "tile": 1
+                }
+              ]
+            },
+            {
+              "x": 1,
+              "y": 0,
+              "cells": [
+                {
+                  "x": 0,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 14,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 15,
+                  "tile": 1
+                },
+                {
+                  "x": 0,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 1,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 2,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 3,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 4,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 5,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 6,
+                  "y": 16,
+                  "tile": 1
+                },
+                {
+                  "x": 7,
+                  "y": 16,
+                  "tile": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": 26,
+          "name": "Decoration",
+          "kind": "decoration",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": []
+        },
+        {
+          "id": 27,
+          "name": "Collision",
+          "kind": "collision",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": []
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": 5,
+      "name": "Hero",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-kenney.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 6,
+      "name": "Grass Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-grass.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 7,
+      "name": "Spike Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-spikes.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 8,
+      "name": "Gem Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-gem.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 9,
+      "name": "Sparkle",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/particles/sparkle.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 11,
+      "name": "Hero Sheet",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/hero-sheet.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0",
+      "frames": 5
+    },
+    {
+      "id": 12,
+      "name": "Slime Sheet",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/enemy-sheet.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0",
+      "frames": 2
+    },
+    {
+      "id": 13,
+      "name": "Coin",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/coin.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 14,
+      "name": "Goal Flag",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/goal-flag.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 15,
+      "name": "Checkpoint Flag",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/checkpoint-flag.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 16,
+      "name": "Heart",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/heart.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 17,
+      "name": "Backdrop",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/background.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 18,
+      "name": "Jump SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/jump.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 19,
+      "name": "Coin SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/coin.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 20,
+      "name": "Hurt SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/hurt.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 21,
+      "name": "Checkpoint SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/checkpoint.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 22,
+      "name": "Win SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/win.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 23,
+      "name": "Music",
+      "kind": "music",
+      "path": "assets-cc0/pixia-original/audio/music.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    }
+  ],
+  "variables": [
+    {
+      "id": 10,
+      "name": "coins",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    }
+  ],
+  "behaviours": [
+    {
+      "id": 50,
+      "name": "Game Rules",
+      "owner": null,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onCollect"
+          },
+          "action": {
+            "type": "addToVariable",
+            "variable": 10,
+            "amount": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollect"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "coin",
+            "volume": 0.85
+          }
+        },
+        {
+          "trigger": {
+            "type": "onKeyPressed",
+            "action": "jump"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "jump",
+            "volume": 0.7
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollide",
+            "tag": "hazard"
+          },
+          "action": {
+            "type": "takeDamage",
+            "amount": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollide",
+            "tag": "hazard"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "hurt",
+            "volume": 0.8
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollide",
+            "tag": "enemy"
+          },
+          "action": {
+            "type": "takeDamage",
+            "amount": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollide",
+            "tag": "enemy"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "hurt",
+            "volume": 0.8
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollide",
+            "tag": "player"
+          },
+          "action": {
+            "type": "takeDamage",
+            "amount": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollide",
+            "tag": "player"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "hurt",
+            "volume": 0.8
+          }
+        },
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "checkpoint"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "checkpoint",
+            "volume": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": 51,
+      "name": "Slime Patrol 1",
+      "owner": 36,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onUpdate"
+          },
+          "action": {
+            "type": "patrol",
+            "speed": 55.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 52,
+      "name": "Slime Patrol 2",
+      "owner": 47,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onUpdate"
+          },
+          "action": {
+            "type": "patrol",
+            "speed": 55.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 53,
+      "name": "Hero Respawn 1",
+      "owner": 28,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onHealthZero"
+          },
+          "action": {
+            "type": "changeScene",
+            "scene": 1
+          }
+        },
+        {
+          "trigger": {
+            "type": "onHealthZero"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "hurt",
+            "volume": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": 54,
+      "name": "Hero Respawn 2",
+      "owner": 39,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onHealthZero"
+          },
+          "action": {
+            "type": "changeScene",
+            "scene": 24
+          }
+        },
+        {
+          "trigger": {
+            "type": "onHealthZero"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "hurt",
+            "volume": 0.8
+          }
+        }
+      ]
+    },
+    {
+      "id": 55,
+      "name": "Level 1 Goal",
+      "owner": 38,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "goal"
+          },
+          "action": {
+            "type": "changeScene",
+            "scene": 24
+          }
+        },
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "goal"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "checkpoint",
+            "volume": 0.9
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
+      "name": "Level 2 Goal",
+      "owner": 49,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "goal"
+          },
+          "action": {
+            "type": "reachGoal"
+          }
+        },
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "goal"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "win",
+            "volume": 0.9
+          }
+        }
+      ]
+    }
+  ]
+}

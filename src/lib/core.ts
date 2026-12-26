@@ -86,6 +86,10 @@ export async function coreNewProject(name: string): Promise<SessionSnapshotDto> 
   return requireSnapshot(await coreCall({ method: 'newProject', name }));
 }
 
+export async function coreNewTemplate(name: string): Promise<SessionSnapshotDto> {
+  return requireSnapshot(await coreCall({ method: 'newTemplateProject', name }));
+}
+
 export async function coreSnapshot(): Promise<SessionSnapshotDto> {
   return requireSnapshot(await coreCall({ method: 'snapshot' }));
 }

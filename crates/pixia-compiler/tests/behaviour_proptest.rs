@@ -30,6 +30,7 @@ fn action(variable: Id) -> impl Strategy<Value = BehaviourAction> {
         ("[a-z]{0,5}", -1.0_f32..2.0)
             .prop_map(|(clip, volume)| BehaviourAction::PlaySound { clip, volume }),
         Just(BehaviourAction::DestroySelf),
+        (-5.0_f32..500.0).prop_map(|speed| BehaviourAction::Patrol { speed }),
     ]
 }
 

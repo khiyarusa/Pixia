@@ -16,3 +16,13 @@ assets). Art is CC0; the starter-kit code is MIT and is **not** shipped here
 
 Every future library asset gets a record like this (docs/06). No asset
 without a complete record ships in Pixia or its templates.
+
+## Original Pixia slice art + audio (stage 07, 2026-12-26)
+
+| Field | Value |
+|-------|-------|
+| Pack | Pixia original pixel art (hero/enemy/goal/checkpoint/heart/coin/background) + chiptune SFX/music |
+| Source | generated in-repo by `scripts/generate_sample_assets.mjs` (original work) |
+| Licence | CC0-1.0 (original Pixia work dedicated to public domain) |
+| Files | `pixia-original/sprites/hero-sheet.png` (5 frames), `enemy-sheet.png` (2), `goal-flag.png`, `checkpoint-flag.png`, `heart.png`, `coin.png`, `background.png`; `pixia-original/audio/{jump,coin,hurt,checkpoint,win,music}.wav` |
+| Use in Pixia | Stage 07 platformer template hero animation, enemy, flags, hearts, coins, parallax backdrop, SFX + looping music |

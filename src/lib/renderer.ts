@@ -21,6 +21,11 @@ export interface RenderSprite {
   rotation?: number; // degrees
   opacity?: number;
   tint?: string; // #rrggbb
+  /** Normalized source crop (sprite-sheet frame); defaults to the full image. */
+  cropX?: number;
+  cropY?: number;
+  cropW?: number;
+  cropH?: number;
 }
 
 export interface RenderOverlayFill {
@@ -598,13 +603,17 @@ export class SceneRenderer {
         const angle = ((item.rotation ?? 0) * Math.PI) / 180;
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
+        const u0 = item.cropX ?? 0;
+        const v0 = item.cropY ?? 0;
+        const u1 = u0 + (item.cropW ?? 1);
+        const v1 = v0 + (item.cropH ?? 1);
         const corners: Array<[number, number, number, number]> = [
-          [item.x, item.y, 0, 0],
-          [item.x + item.width, item.y, 1, 0],
-          [item.x, item.y + item.height, 0, 1],
-          [item.x + item.width, item.y, 1, 0],
-          [item.x + item.width, item.y + item.height, 1, 1],
-          [item.x, item.y + item.height, 0, 1],
+          [item.x, item.y, u0, v0],
+          [item.x + item.width, item.y, u1, v0],
+          [item.x, item.y + item.height, u0, v1],
+          [item.x + item.width, item.y, u1, v0],
+          [item.x + item.width, item.y + item.height, u1, v1],
+          [item.x, item.y + item.height, u0, v1],
         ];
         const tint = parseColor(item.tint ?? '#ffffff');
         const opacity = item.opacity ?? 1;
@@ -792,8 +801,16 @@ export class SceneRenderer {
         ctx.globalAlpha = item.opacity ?? 1;
         ctx.translate(center.x, center.y);
         ctx.rotate((((item.rotation ?? 0) * Math.PI) / 180));
+        const sx = (item.cropX ?? 0) * image.naturalWidth;
+        const sy = (item.cropY ?? 0) * image.naturalHeight;
+        const sw = (item.cropW ?? 1) * image.naturalWidth;
+        const sh = (item.cropH ?? 1) * image.naturalHeight;
         ctx.drawImage(
           image,
+          sx,
+          sy,
+          sw,
+          sh,
           (-item.width / 2) * scale,
           (-item.height / 2) * scale,
           item.width * scale,

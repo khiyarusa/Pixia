@@ -1,0 +1,261 @@
+#!/usr/bin/env node
+// Generates original Pixia CC0 pixel-art sprites + chiptune SFX for the
+// stage 07 sample platformer. Deterministic; committed outputs live under
+// assets-cc0/pixia-original/ with the licence record in assets-cc0/SOURCE.md.
+import { createRequire } from 'node:module';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const require = createRequire(new URL('../tools/devtools/package.json', import.meta.url));
+const { PNG } = require('pngjs');
+
+const root = process.cwd();
+const spritesDir = join(root, 'assets-cc0/pixia-original/sprites');
+const audioDir = join(root, 'assets-cc0/pixia-original/audio');
+mkdirSync(spritesDir, { recursive: true });
+mkdirSync(audioDir, { recursive: true });
+
+function makeImage(width, height) {
+  const png = new PNG({ width, height });
+  png.data.fill(0);
+  return png;
+}
+
+function rect(png, x, y, w, h, hex) {
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
+  for (let py = Math.max(0, y); py < Math.min(png.height, y + h); py += 1) {
+    for (let px = Math.max(0, x); px < Math.min(png.width, x + w); px += 1) {
+      const o = (py * png.width + px) * 4;
+      png.data[o] = r;
+      png.data[o + 1] = g;
+      png.data[o + 2] = b;
+      png.data[o + 3] = 255;
+    }
+  }
+}
+
+function drawHero(png, ox, frame) {
+  const bob = frame === 1 || frame === 2 ? 1 : 0;
+  // shadow + boots
+  rect(png, ox + 4, 29, 24, 2, '#10131c');
+  const legOffset = frame === 1 ? -2 : frame === 2 ? 2 : 0;
+  rect(png, ox + 8 + legOffset, 25, 6, 5, '#3d6fb8');
+  rect(png, ox + 18 - legOffset, 25, 6, 5, '#3d6fb8');
+  // body + belt
+  rect(png, ox + 6, 15 + bob, 20, 11, '#4da3ff');
+  rect(png, ox + 6, 21 + bob, 20, 2, '#f2b33d');
+  // arms
+  if (frame === 3) {
+    rect(png, ox + 1, 11, 5, 7, '#4da3ff');
+    rect(png, ox + 26, 11, 5, 7, '#4da3ff');
+  } else if (frame === 4) {
+    rect(png, ox + 1, 19, 5, 6, '#4da3ff');
+    rect(png, ox + 26, 19, 5, 6, '#4da3ff');
+  } else {
+    rect(png, ox + 2, 17 + bob, 4, 8, '#4da3ff');
+    rect(png, ox + 26, 17 + bob, 4, 8, '#4da3ff');
+  }
+  // helmet + face
+  rect(png, ox + 7, 4 + bob, 18, 12, '#dfe8ff');
+  rect(png, ox + 10, 7 + bob, 12, 6, '#141824');
+  rect(png, ox + 13, 9 + bob, 2, 2, '#7df2c7');
+  rect(png, ox + 18, 9 + bob, 2, 2, '#7df2c7');
+  rect(png, ox + 11, 2 + bob, 10, 3, '#ffb020');
+}
+
+const hero = makeImage(160, 32);
+for (let frame = 0; frame < 5; frame += 1) drawHero(hero, frame * 32, frame);
+writeFileSync(join(spritesDir, 'hero-sheet.png'), PNG.sync.write(hero));
+
+function drawSlime(png, ox, frame) {
+  const squash = frame === 0 ? 0 : 2;
+  rect(png, ox + 3, 12 + squash, 26, 14 - squash, '#7c4dff');
+  rect(png, ox + 5, 10 + squash, 22, 4, '#a27cff');
+  rect(png, ox + 7, 29, 18, 2, '#10131c');
+  rect(png, ox + 9, 16 + squash, 4, 4, '#ffffff');
+  rect(png, ox + 19, 16 + squash, 4, 4, '#ffffff');
+  rect(png, ox + 11, 18 + squash, 2, 2, '#16121f');
+  rect(png, ox + 21, 18 + squash, 2, 2, '#16121f');
+  rect(png, ox + 14, 23 + squash, 4, 2, '#2d1a5c');
+}
+const enemy = makeImage(64, 32);
+drawSlime(enemy, 0, 0);
+drawSlime(enemy, 32, 1);
+writeFileSync(join(spritesDir, 'enemy-sheet.png'), PNG.sync.write(enemy));
+
+function flag(png, color, pole) {
+  rect(png, 6, 4, 3, 42, '#d9e0f0');
+  rect(png, 4, 43, 12, 3, '#5d6a85');
+  rect(png, 9, 5, 19, 14, color);
+  rect(png, 9, 11, 13, 3, '#ffffff');
+  rect(png, 9, 5, 19, 2, pole);
+}
+const goal = makeImage(32, 48);
+flag(goal, '#3ecf6e', '#a6ffc4');
+writeFileSync(join(spritesDir, 'goal-flag.png'), PNG.sync.write(goal));
+const checkpoint = makeImage(32, 48);
+flag(checkpoint, '#4da3ff', '#b9dcff');
+writeFileSync(join(spritesDir, 'checkpoint-flag.png'), PNG.sync.write(checkpoint));
+
+const heart = makeImage(16, 16);
+rect(heart, 3, 4, 4, 4, '#ff5d7a');
+rect(heart, 9, 4, 4, 4, '#ff5d7a');
+rect(heart, 2, 7, 12, 4, '#ff5d7a');
+rect(heart, 4, 11, 8, 2, '#d93b5c');
+rect(heart, 6, 13, 4, 1, '#d93b5c');
+rect(heart, 4, 5, 2, 2, '#ffd0da');
+writeFileSync(join(spritesDir, 'heart.png'), PNG.sync.write(heart));
+
+const coin = makeImage(16, 16);
+rect(coin, 5, 2, 6, 2, '#ffd95a');
+rect(coin, 4, 4, 8, 8, '#ffb020');
+rect(coin, 5, 12, 6, 2, '#d98418');
+rect(coin, 6, 4, 2, 4, '#fff3b0');
+writeFileSync(join(spritesDir, 'coin.png'), PNG.sync.write(coin));
+
+// Layered sky backdrop (480x270) scrolled with parallax in the runtime.
+const bg = makeImage(480, 270);
+for (let y = 0; y < 270; y += 1) {
+  const t = y / 270;
+  const r = Math.round(22 + 18 * t);
+  const g = Math.round(34 + 28 * t);
+  const b = Math.round(62 + 44 * t);
+  for (let x = 0; x < 480; x += 1) {
+    const o = (y * 480 + x) * 4;
+    bg.data[o] = r;
+    bg.data[o + 1] = g;
+    bg.data[o + 2] = b;
+    bg.data[o + 3] = 255;
+  }
+}
+for (let i = 0; i < 60; i += 1) {
+  const sx = (i * 97 + 23) % 480;
+  const sy = (i * 53 + 11) % 150;
+  rect(bg, sx, sy, 2, 2, i % 3 === 0 ? '#cfe3ff' : '#8fa8d6');
+}
+for (let x = 0; x < 480; x += 1) {
+  const h = Math.round(150 + 24 * Math.sin(x / 47) + 12 * Math.sin(x / 17 + 1));
+  for (let y = h; y < 270; y += 1) rect(bg, x, y, 1, 1, y < h + 12 ? '#2c5176' : '#233f5e');
+}
+for (let x = 0; x < 480; x += 1) {
+  const h = Math.round(205 + 16 * Math.sin(x / 29 + 2.1));
+  for (let y = h; y < 270; y += 1) rect(bg, x, y, 1, 1, y < h + 6 ? '#3b6b6f' : '#24474d');
+}
+for (const [cx, cy, w] of [[70, 54, 44], [250, 38, 58], [390, 68, 38]]) {
+  rect(bg, cx, cy, w, 12, '#9db4d9');
+  rect(bg, cx + 8, cy - 7, w - 18, 10, '#b7c8e4');
+  rect(bg, cx - 6, cy + 8, w + 12, 5, '#859dc2');
+}
+writeFileSync(join(spritesDir, 'background.png'), PNG.sync.write(bg));
+
+// ---- Chiptune WAV synthesis (original Pixia CC0) ----
+const SAMPLE_RATE = 22050;
+function encodeWav(samples) {
+  const data = Buffer.alloc(samples.length * 2);
+  for (let i = 0; i < samples.length; i += 1) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    data.writeInt16LE(Math.round(s * 32767), i * 2);
+  }
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write('WAVEfmt ', 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(SAMPLE_RATE, 24);
+  header.writeUInt32LE(SAMPLE_RATE * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write('data', 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+function tone(segments, totalSeconds, wave = 'square', volume = 0.22) {
+  const total = Math.round(totalSeconds * SAMPLE_RATE);
+  const out = new Float32Array(total);
+  let cursor = 0;
+  for (const [freq, seconds, slideTo = freq] of segments) {
+    const count = Math.round(seconds * SAMPLE_RATE);
+    let phase = 0;
+    for (let i = 0; i < count && cursor < total; i += 1, cursor += 1) {
+      const t = i / count;
+      const f = freq + (slideTo - freq) * t;
+      phase += (2 * Math.PI * f) / SAMPLE_RATE;
+      const p = (phase / (2 * Math.PI)) % 1;
+      const raw = wave === 'square' ? (p < 0.5 ? 1 : -1) : Math.sin(phase);
+      const env = Math.min(1, i / 160) * Math.max(0, 1 - t * 0.85);
+      out[cursor] = raw * env * volume;
+    }
+  }
+  return out;
+}
+
+writeFileSync(
+  join(audioDir, 'jump.wav'),
+  encodeWav(tone([[360, 0.08, 520], [520, 0.09, 720]], 0.17, 'square', 0.2)),
+);
+writeFileSync(
+  join(audioDir, 'coin.wav'),
+  encodeWav(tone([[880, 0.06], [1320, 0.09]], 0.15, 'square', 0.2)),
+);
+writeFileSync(
+  join(audioDir, 'hurt.wav'),
+  encodeWav(tone([[240, 0.09, 180], [180, 0.11, 100]], 0.2, 'sawtooth', 0.2)),
+);
+writeFileSync(
+  join(audioDir, 'checkpoint.wav'),
+  encodeWav(tone([[660, 0.07], [880, 0.11]], 0.18, 'triangle', 0.24)),
+);
+writeFileSync(
+  join(audioDir, 'win.wav'),
+  encodeWav(
+    tone(
+      [
+        [523, 0.11],
+        [659, 0.11],
+        [784, 0.11],
+        [1047, 0.26],
+      ],
+      0.59,
+      'square',
+      0.2,
+    ),
+  ),
+);
+
+// 3.2s loop: simple bass + melody pattern.
+const musicSeconds = 3.2;
+const music = tone(
+  [
+    [261.63, 0.4],
+    [329.63, 0.4],
+    [392, 0.4],
+    [329.63, 0.4],
+    [293.66, 0.4],
+    [349.23, 0.4],
+    [440, 0.4],
+    [349.23, 0.4],
+  ],
+  3.2,
+  'triangle',
+  0.11,
+);
+const bass = tone(
+  [
+    [130.81, 0.8],
+    [130.81, 0.8],
+    [146.83, 0.8],
+    [146.83, 0.8],
+  ],
+  3.2,
+  'square',
+  0.05,
+);
+for (let i = 0; i < music.length; i += 1) music[i] += bass[i] ?? 0;
+writeFileSync(join(audioDir, 'music.wav'), encodeWav(music));
+
+console.log('Sample assets generated: sprites + wav clips under assets-cc0/pixia-original/');

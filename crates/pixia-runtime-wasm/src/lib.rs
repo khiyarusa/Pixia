@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 3;
+pub const ABI_VERSION: u32 = 4;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -168,6 +168,33 @@ pub extern "C" fn pixia_runtime_sound_serial() -> u32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_player_health() -> f32 {
     with_engine(|| 0.0, |engine| engine.player_health())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_player_max_health() -> f32 {
+    with_engine(|| 0.0, |engine| engine.player_max_health())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_active_scene() -> u32 {
+    with_engine(|| 0, |engine| engine.active_scene_index() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_sound_ptr() -> *const u8 {
+    ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.last_sound_ptr(),
+        None => std::ptr::null(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_sound_len() -> u32 {
+    with_engine(|| 0, |engine| engine.last_sound_len() as u32)
 }
 
 #[cfg(test)]

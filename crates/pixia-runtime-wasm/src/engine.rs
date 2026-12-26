@@ -17,6 +17,184 @@ use pixia_physics::{
 };
 use serde::{Deserialize, Serialize};
 
+struct WorldParts {
+    sim: Simulation,
+    player_id: Option<Id>,
+    entity_tags: Vec<(Id, Vec<String>)>,
+    collectibles: Vec<Id>,
+    health: Vec<(Id, f32, f32)>,
+}
+
+fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
+    let mut entity_tags: Vec<(Id, Vec<String>)> = Vec::new();
+    let mut collectibles: Vec<Id> = Vec::new();
+    let mut health: Vec<(Id, f32, f32)> = Vec::new();
+    let (width, height, entities, tilemap) = match data.scenes.get(scene_index) {
+        Some(scene) => {
+            let has_motor = scene.entities.iter().any(|entity| {
+                entity
+                    .components
+                    .iter()
+                    .any(|component| matches!(component, Component::PlatformerMotor(_)))
+            });
+            let mut has_sprite_player = false;
+            let mut sim_entities: Vec<SimEntity> = Vec::with_capacity(scene.entities.len());
+            for entity in &scene.entities {
+                let transform = entity.components.iter().find_map(|component| {
+                    if let Component::Transform(transform) = component {
+                        Some(transform.clone())
+                    } else {
+                        None
+                    }
+                });
+                let Some(transform) = transform else {
+                    continue;
+                };
+                let tags = entity
+                    .components
+                    .iter()
+                    .find_map(|component| {
+                        if let Component::Tag(tag) = component {
+                            Some(tag.tags.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .unwrap_or_default();
+                let is_collectible = entity
+                    .components
+                    .iter()
+                    .any(|component| matches!(component, Component::Collectible(_)));
+                if let Some(Component::Health(hp)) = entity
+                    .components
+                    .iter()
+                    .find(|c| matches!(c, Component::Health(_)))
+                {
+                    health.push((entity.id, hp.current, hp.max));
+                }
+                if is_collectible {
+                    collectibles.push(entity.id);
+                }
+                if !tags.is_empty() {
+                    entity_tags.push((entity.id, tags.clone()));
+                }
+                let motor = entity.components.iter().find_map(|component| {
+                    if let Component::PlatformerMotor(motor) = component {
+                        Some(MotorConfig {
+                            move_speed: motor.move_speed,
+                            jump_power: motor.jump_power,
+                            coyote_time: motor.coyote_time,
+                            jump_buffer: motor.jump_buffer,
+                            max_fall: motor.max_fall,
+                            gravity: motor.gravity,
+                            fall_multiplier: motor.fall_multiplier,
+                            apex_hang: motor.apex_hang,
+                            apex_threshold: motor.apex_threshold,
+                            ground_accel: motor.ground_accel,
+                            air_accel: motor.air_accel,
+                            friction: motor.friction,
+                        })
+                    } else {
+                        None
+                    }
+                });
+                let body = entity.components.iter().find_map(|component| {
+                    if let Component::Body(body) = component {
+                        Some(BodyConfig {
+                            kind: match body.kind {
+                                BodyKind::Static => SimBodyKind::Static,
+                                BodyKind::Kinematic => SimBodyKind::Kinematic,
+                                BodyKind::Dynamic => SimBodyKind::Dynamic,
+                            },
+                            width: body.width,
+                            height: body.height,
+                            offset_x: body.offset_x,
+                            offset_y: body.offset_y,
+                            layer: body.layer,
+                            mask: body.mask,
+                            trigger: body.trigger,
+                        })
+                    } else {
+                        None
+                    }
+                });
+                let has_sprite = entity
+                    .components
+                    .iter()
+                    .any(|component| matches!(component, Component::Sprite(_)));
+                let mut sim_entity = SimEntity::new(
+                    entity.id,
+                    transform.x,
+                    transform.y,
+                    transform.rotation,
+                    transform.scale_x,
+                    transform.scale_y,
+                );
+                sim_entity.body = body;
+                sim_entity.motor = motor;
+                if motor.is_some() {
+                    sim_entity.is_player = true;
+                    if sim_entity.body.is_none() {
+                        sim_entity.body = Some(BodyConfig::default());
+                    }
+                } else if !has_motor && has_sprite && !has_sprite_player {
+                    has_sprite_player = true;
+                    sim_entity.is_player = true;
+                    sim_entity.motor = Some(MotorConfig::default());
+                    if sim_entity.body.is_none() {
+                        sim_entity.body = Some(BodyConfig::default());
+                    }
+                }
+                if sim_entity.body.is_none()
+                    && (is_collectible || tags.iter().any(|tag| tag == "goal"))
+                {
+                    sim_entity.body = Some(BodyConfig {
+                        kind: SimBodyKind::Static,
+                        width: 32.0,
+                        height: 32.0,
+                        offset_x: 0.0,
+                        offset_y: 0.0,
+                        layer: LAYER_TRIGGER,
+                        mask: u32::MAX,
+                        trigger: true,
+                    });
+                }
+                sim_entities.push(sim_entity);
+            }
+            let mut tilemap = TileMapCollision::new(
+                scene.width.ceil() as u32,
+                scene.height.ceil() as u32,
+                pixia_ir::DEFAULT_TILE_SIZE,
+            );
+            for layer in &scene.layers {
+                if matches!(layer.kind, TileLayerKind::Ground | TileLayerKind::Collision) {
+                    for cell in &layer.cells {
+                        tilemap.set_tile(cell.x, cell.y, cell.tile);
+                    }
+                }
+            }
+            (scene.width, scene.height, sim_entities, tilemap)
+        }
+        None => (
+            960.0,
+            540.0,
+            Vec::new(),
+            TileMapCollision::new(960, 540, pixia_ir::DEFAULT_TILE_SIZE),
+        ),
+    };
+    let player_id = entities
+        .iter()
+        .find(|entity| entity.is_player)
+        .map(|entity| entity.id);
+    WorldParts {
+        sim: Simulation::new_with_tiles(width, height, entities, seed, tilemap),
+        player_id,
+        entity_tags,
+        collectibles,
+        health,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CompiledRuntime {
     pub data_json: String,
@@ -35,7 +213,7 @@ pub struct RuntimeEngine {
     entity_tags: Vec<(Id, Vec<String>)>,
     collectibles: Vec<Id>,
     collected: Vec<Id>,
-    health: Vec<(Id, f32)>,
+    health: Vec<(Id, f32, f32)>,
     destroyed: Vec<Id>,
     pending_deaths: Vec<Id>,
     input_mask: u32,
@@ -44,6 +222,11 @@ pub struct RuntimeEngine {
     changed_scene: Option<Id>,
     sound_serial: u32,
     last_sound: String,
+    seed: u64,
+    active_scene: usize,
+    pending_scene: Option<usize>,
+    patrol_directions: Vec<(Id, f32)>,
+    damage_cooldown: u32,
 }
 
 impl RuntimeEngine {
@@ -65,172 +248,19 @@ impl RuntimeEngine {
 
     /// Builds a simulation from already-baked data.
     pub fn from_baked(data: BakedData, seed: u64) -> Self {
-        let mut entity_tags: Vec<(Id, Vec<String>)> = Vec::new();
-        let mut collectibles: Vec<Id> = Vec::new();
-        let mut health: Vec<(Id, f32)> = Vec::new();
-        let (width, height, entities, tilemap) = match data.scenes.first() {
-            Some(scene) => {
-                let has_motor = scene.entities.iter().any(|entity| {
-                    entity
-                        .components
-                        .iter()
-                        .any(|component| matches!(component, Component::PlatformerMotor(_)))
-                });
-                let mut has_sprite_player = false;
-                let mut sim_entities: Vec<SimEntity> = Vec::with_capacity(scene.entities.len());
-                for entity in &scene.entities {
-                    let transform = entity.components.iter().find_map(|component| {
-                        if let Component::Transform(transform) = component {
-                            Some(transform.clone())
-                        } else {
-                            None
-                        }
-                    });
-                    let Some(transform) = transform else {
-                        continue;
-                    };
-                    let tags = entity
-                        .components
-                        .iter()
-                        .find_map(|component| {
-                            if let Component::Tag(tag) = component {
-                                Some(tag.tags.clone())
-                            } else {
-                                None
-                            }
-                        })
-                        .unwrap_or_default();
-                    let is_collectible = entity
-                        .components
-                        .iter()
-                        .any(|component| matches!(component, Component::Collectible(_)));
-                    if let Some(Component::Health(hp)) = entity
-                        .components
-                        .iter()
-                        .find(|c| matches!(c, Component::Health(_)))
-                    {
-                        health.push((entity.id, hp.current));
-                    }
-                    if is_collectible {
-                        collectibles.push(entity.id);
-                    }
-                    if !tags.is_empty() {
-                        entity_tags.push((entity.id, tags.clone()));
-                    }
-                    let motor = entity.components.iter().find_map(|component| {
-                        if let Component::PlatformerMotor(motor) = component {
-                            Some(MotorConfig {
-                                move_speed: motor.move_speed,
-                                jump_power: motor.jump_power,
-                                coyote_time: motor.coyote_time,
-                                jump_buffer: motor.jump_buffer,
-                                max_fall: motor.max_fall,
-                                gravity: motor.gravity,
-                                fall_multiplier: motor.fall_multiplier,
-                                apex_hang: motor.apex_hang,
-                                apex_threshold: motor.apex_threshold,
-                                ground_accel: motor.ground_accel,
-                                air_accel: motor.air_accel,
-                                friction: motor.friction,
-                            })
-                        } else {
-                            None
-                        }
-                    });
-                    let body = entity.components.iter().find_map(|component| {
-                        if let Component::Body(body) = component {
-                            Some(BodyConfig {
-                                kind: match body.kind {
-                                    BodyKind::Static => SimBodyKind::Static,
-                                    BodyKind::Kinematic => SimBodyKind::Kinematic,
-                                    BodyKind::Dynamic => SimBodyKind::Dynamic,
-                                },
-                                width: body.width,
-                                height: body.height,
-                                offset_x: body.offset_x,
-                                offset_y: body.offset_y,
-                                layer: body.layer,
-                                mask: body.mask,
-                                trigger: body.trigger,
-                            })
-                        } else {
-                            None
-                        }
-                    });
-                    let has_sprite = entity
-                        .components
-                        .iter()
-                        .any(|component| matches!(component, Component::Sprite(_)));
-                    let mut sim_entity = SimEntity::new(
-                        entity.id,
-                        transform.x,
-                        transform.y,
-                        transform.rotation,
-                        transform.scale_x,
-                        transform.scale_y,
-                    );
-                    sim_entity.body = body;
-                    sim_entity.motor = motor;
-                    if motor.is_some() {
-                        sim_entity.is_player = true;
-                        if sim_entity.body.is_none() {
-                            sim_entity.body = Some(BodyConfig::default());
-                        }
-                    } else if !has_motor && has_sprite && !has_sprite_player {
-                        has_sprite_player = true;
-                        sim_entity.is_player = true;
-                        sim_entity.motor = Some(MotorConfig::default());
-                        if sim_entity.body.is_none() {
-                            sim_entity.body = Some(BodyConfig::default());
-                        }
-                    }
-                    if sim_entity.body.is_none()
-                        && (is_collectible || tags.iter().any(|tag| tag == "goal"))
-                    {
-                        sim_entity.body = Some(BodyConfig {
-                            kind: SimBodyKind::Static,
-                            width: 32.0,
-                            height: 32.0,
-                            offset_x: 0.0,
-                            offset_y: 0.0,
-                            layer: LAYER_TRIGGER,
-                            mask: u32::MAX,
-                            trigger: true,
-                        });
-                    }
-                    sim_entities.push(sim_entity);
-                }
-                let mut tilemap = TileMapCollision::new(
-                    scene.width.ceil() as u32,
-                    scene.height.ceil() as u32,
-                    pixia_ir::DEFAULT_TILE_SIZE,
-                );
-                for layer in &scene.layers {
-                    if matches!(layer.kind, TileLayerKind::Ground | TileLayerKind::Collision) {
-                        for cell in &layer.cells {
-                            tilemap.set_tile(cell.x, cell.y, cell.tile);
-                        }
-                    }
-                }
-                (scene.width, scene.height, sim_entities, tilemap)
-            }
-            None => (
-                960.0,
-                540.0,
-                Vec::new(),
-                TileMapCollision::new(960, 540, pixia_ir::DEFAULT_TILE_SIZE),
-            ),
-        };
-        let player_id = entities
-            .iter()
-            .find(|entity| entity.is_player)
-            .map(|entity| entity.id);
+        let WorldParts {
+            sim,
+            player_id,
+            entity_tags,
+            collectibles,
+            health,
+        } = build_world(&data, 0, seed);
         let variables: Vec<VariableValue> =
             data.variables.iter().map(|var| var.value.clone()).collect();
         let variable_ids: Vec<Id> = data.variables.iter().map(|var| var.id).collect();
         let behaviours = data.behaviours.clone();
         let mut engine = Self {
-            sim: Simulation::new_with_tiles(width, height, entities, seed, tilemap),
+            sim,
             data,
             variables,
             variable_ids,
@@ -248,9 +278,17 @@ impl RuntimeEngine {
             changed_scene: None,
             sound_serial: 0,
             last_sound: String::new(),
+            seed,
+            active_scene: 0,
+            pending_scene: None,
+            patrol_directions: Vec::new(),
+            damage_cooldown: 0,
         };
         engine.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         engine.flush_pending_deaths();
+        // OnStart scene changes are recorded but do not replace the initial
+        // world until a gameplay trigger changes scenes.
+        engine.pending_scene = None;
         engine
     }
 
@@ -260,6 +298,9 @@ impl RuntimeEngine {
     }
 
     pub fn step(&mut self) -> u32 {
+        if self.damage_cooldown > 0 {
+            self.damage_cooldown -= 1;
+        }
         let previous = self.prev_input_mask;
         let current = self.input_mask;
         self.prev_input_mask = current;
@@ -290,11 +331,58 @@ impl RuntimeEngine {
         }
         self.run_rules(&BehaviourTrigger::OnUpdate, None, None, None);
         self.flush_pending_deaths();
+        if let Some(scene_index) = self.pending_scene.take() {
+            self.switch_scene(scene_index);
+        }
         self.sim.tick_hash()
+    }
+
+    fn switch_scene(&mut self, scene_index: usize) {
+        if scene_index >= self.data.scenes.len() {
+            return;
+        }
+        let WorldParts {
+            sim,
+            player_id,
+            entity_tags,
+            collectibles,
+            health,
+        } = build_world(&self.data, scene_index, self.seed);
+        self.sim = sim;
+        self.player_id = player_id;
+        self.entity_tags = entity_tags;
+        self.collectibles = collectibles;
+        self.health = health;
+        self.active_scene = scene_index;
+        self.collected.clear();
+        self.destroyed.clear();
+        self.pending_deaths.clear();
+        self.patrol_directions.clear();
+        self.goal_reached = false;
+        self.input_mask = 0;
+        self.prev_input_mask = 0;
+        self.sim.set_input(0);
+        self.damage_cooldown = 0;
+        self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
+        self.flush_pending_deaths();
+        self.pending_scene = None;
+    }
+
+    fn reverse_patrol(&mut self, id: Id) {
+        if let Some((_, direction)) = self
+            .patrol_directions
+            .iter_mut()
+            .find(|(entity, _)| *entity == id)
+        {
+            *direction = -*direction;
+        }
     }
 
     fn process_event(&mut self, event: SimEvent) {
         match event.kind {
+            SimEventKind::Wall => {
+                self.reverse_patrol(event.entity);
+            }
             SimEventKind::Hazard => {
                 self.run_rules(
                     &BehaviourTrigger::OnCollide {
@@ -306,6 +394,8 @@ impl RuntimeEngine {
                 );
             }
             SimEventKind::Collision => {
+                self.reverse_patrol(event.entity);
+                self.reverse_patrol(event.other);
                 let tags = self.tags_of(event.other);
                 for tag in tags {
                     self.run_rules(
@@ -335,6 +425,7 @@ impl RuntimeEngine {
                                 Some(id),
                                 Some(other),
                             );
+                            self.sim.hide_entity(id);
                         }
                     }
                 }
@@ -418,15 +509,20 @@ impl RuntimeEngine {
                 }
             }
             BehaviourAction::TakeDamage { amount } => {
-                let target = owner.or(event_entity).or(self.player_id);
+                if self.damage_cooldown > 0 {
+                    return;
+                }
+                let target = owner.or(self.player_id).or(event_entity);
                 let mut died = None;
                 if let Some(id) = target {
-                    if let Some((_, hp)) = self.health.iter_mut().find(|(eid, _)| *eid == id) {
+                    if let Some((_, hp, _)) = self.health.iter_mut().find(|(eid, _, _)| *eid == id)
+                    {
                         let was_alive = *hp > 0.0;
                         *hp = (*hp - *amount).max(0.0);
                         if was_alive && *hp <= 0.0 {
                             died = Some(id);
                         }
+                        self.damage_cooldown = 45;
                     }
                 }
                 if let Some(id) = died {
@@ -437,6 +533,9 @@ impl RuntimeEngine {
             }
             BehaviourAction::ChangeScene { scene } => {
                 self.changed_scene = Some(*scene);
+                if let Some(index) = self.data.scenes.iter().position(|item| item.id == *scene) {
+                    self.pending_scene = Some(index);
+                }
             }
             BehaviourAction::ReachGoal => {
                 self.goal_reached = true;
@@ -452,7 +551,47 @@ impl RuntimeEngine {
                     if !self.destroyed.contains(&id) {
                         self.destroyed.push(id);
                     }
+                    self.sim.hide_entity(id);
                 }
+            }
+            BehaviourAction::Patrol { speed } => {
+                let Some(id) = owner.or(event_entity) else {
+                    return;
+                };
+                let mut direction = self
+                    .patrol_directions
+                    .iter()
+                    .find(|(entity, _)| *entity == id)
+                    .map(|(_, dir)| *dir)
+                    .unwrap_or(-1.0);
+                if let Some((x, y, width, height)) = self.sim.entity_bounds(id) {
+                    let wall_x = if direction > 0.0 {
+                        x + width + 2.0
+                    } else {
+                        x - 2.0
+                    };
+                    let foot_x = if direction > 0.0 {
+                        x + width + 6.0
+                    } else {
+                        x - 6.0
+                    };
+                    let mid_y = y + height * 0.5;
+                    let foot_y = y + height + 4.0;
+                    if self.sim.is_solid_at(wall_x, mid_y) || !self.sim.is_solid_at(foot_x, foot_y)
+                    {
+                        direction = -direction;
+                    }
+                }
+                if let Some((_, dir)) = self
+                    .patrol_directions
+                    .iter_mut()
+                    .find(|(entity, _)| *entity == id)
+                {
+                    *dir = direction;
+                } else {
+                    self.patrol_directions.push((id, direction));
+                }
+                self.sim.set_velocity_x(id, direction * speed.max(0.0));
             }
         }
     }
@@ -528,15 +667,38 @@ impl RuntimeEngine {
         &self.last_sound
     }
 
+    pub fn last_sound_ptr(&self) -> *const u8 {
+        self.last_sound.as_ptr()
+    }
+
+    pub fn last_sound_len(&self) -> usize {
+        self.last_sound.len()
+    }
+
     pub fn player_health(&self) -> f32 {
         self.player_id
             .and_then(|id| {
                 self.health
                     .iter()
-                    .find(|(entity, _)| *entity == id)
-                    .map(|(_, hp)| *hp)
+                    .find(|(entity, _, _)| *entity == id)
+                    .map(|(_, hp, _)| *hp)
             })
             .unwrap_or(0.0)
+    }
+
+    pub fn player_max_health(&self) -> f32 {
+        self.player_id
+            .and_then(|id| {
+                self.health
+                    .iter()
+                    .find(|(entity, _, _)| *entity == id)
+                    .map(|(_, _, max)| *max)
+            })
+            .unwrap_or(0.0)
+    }
+
+    pub fn active_scene_index(&self) -> usize {
+        self.active_scene
     }
 
     pub fn destroyed_count(&self) -> usize {

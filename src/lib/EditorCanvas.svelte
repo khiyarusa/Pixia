@@ -106,6 +106,10 @@
     url: string;
     naturalW: number;
     naturalH: number;
+    cropX: number;
+    cropY: number;
+    cropW: number;
+    cropH: number;
     scaleX: number;
     scaleY: number;
     transform: TransformDto;
@@ -257,6 +261,10 @@
         rotation: visual.rotation,
         opacity: visual.opacity,
         tint: visual.tint,
+        cropX: visual.cropX,
+        cropY: visual.cropY,
+        cropW: visual.cropW,
+        cropH: visual.cropH,
       })),
       overlayFills: overlay.fills,
       overlayLines: overlay.lines,
@@ -319,7 +327,8 @@
       const url = asset ? assetUrl(asset.path) : undefined;
       if (!url) continue;
       const image = images.get(url);
-      const naturalW = image?.naturalWidth ?? 128;
+      const frames = Math.max(1, Math.floor(asset?.frames ?? 1));
+      const naturalW = (image?.naturalWidth ?? 128) / frames;
       const naturalH = image?.naturalHeight ?? 128;
       let x = transform.x;
       let y = transform.y;
@@ -353,6 +362,10 @@
         url,
         naturalW,
         naturalH,
+        cropX: 0,
+        cropY: 0,
+        cropW: 1 / frames,
+        cropH: 1,
         scaleX,
         scaleY,
         transform,
@@ -364,8 +377,23 @@
 
   const tileVisuals = $derived.by<RenderSprite[]>(() => {
     const scene = activeScene;
-    if (!scene) return [];
+    if (!scene || !project) return [];
     const out: RenderSprite[] = [];
+    const backgroundAsset = project.assets.find((asset) =>
+      asset.path.endsWith('background.png'),
+    );
+    const backgroundUrl = backgroundAsset ? assetUrl(backgroundAsset.path) : undefined;
+    if (backgroundUrl) {
+      out.push({
+        url: backgroundUrl,
+        x: 0,
+        y: 0,
+        width: scene.size.width,
+        height: scene.size.height,
+        opacity: 0.92,
+        tint: '#ffffff',
+      });
+    }
     for (const layer of scene.layers) {
       if (!layer.visible || layer.kind === 'collision') continue;
       const tileSize = layer.tileSize;

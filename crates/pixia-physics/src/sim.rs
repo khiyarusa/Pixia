@@ -509,6 +509,54 @@ impl Simulation {
         self.input = mask & ALL_ACTIONS;
     }
 
+    /// Behaviour action: expose an entity's transform x/y and body size.
+    pub fn entity_bounds(&self, id: Id) -> Option<(f32, f32, f32, f32)> {
+        self.entities
+            .iter()
+            .find(|entity| entity.id == id)
+            .map(|entity| {
+                let body = entity.body.unwrap_or_default();
+                (
+                    entity.x + body.offset_x,
+                    entity.y + body.offset_y,
+                    body.width,
+                    body.height,
+                )
+            })
+    }
+
+    /// Behaviour action: set horizontal velocity directly (patrol enemies).
+    pub fn set_velocity_x(&mut self, id: Id, vx: f32) {
+        if !vx.is_finite() {
+            return;
+        }
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            entity.vx = vx;
+        }
+    }
+
+    /// True when world point (x, y) lies inside a solid tile.
+    pub fn is_solid_at(&self, x: f32, y: f32) -> bool {
+        let tile_size = self.tilemap.tile_size() as f32;
+        let tx = (x / tile_size).floor() as i32;
+        let ty = (y / tile_size).floor() as i32;
+        self.tilemap.flags_at(tx, ty) & TILE_SOLID != 0
+    }
+
+    /// Hides a collected/destroyed entity by moving it off-world and removing
+    /// its collision body (state buffer still keeps its slot for renderer indexes).
+    pub fn hide_entity(&mut self, id: Id) {
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            entity.x = -10000.0;
+            entity.y = -10000.0;
+            entity.vx = 0.0;
+            entity.vy = 0.0;
+            entity.body = None;
+            entity.motor = None;
+            entity.grounded = false;
+        }
+    }
+
     /// Behaviour action: change an entity's platformer run speed.
     pub fn set_motor_speed(&mut self, id: Id, speed: f32) {
         if !speed.is_finite() {

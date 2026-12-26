@@ -196,6 +196,7 @@ pub fn starter_project(name: impl Into<String>) -> Project {
             path: path.to_string(),
             source: CC0_SOURCE.to_string(),
             licence: CC0_LICENCE.to_string(),
+            frames: 1,
         });
     }
 
@@ -234,6 +235,10 @@ pub fn starter_project(name: impl Into<String>) -> Project {
 pub enum CoreRequest {
     BridgeInfo,
     NewProject {
+        name: String,
+    },
+    /// Builds the complete two-level sample platformer via the Command Bus.
+    NewTemplateProject {
         name: String,
     },
     UseProject {
@@ -313,6 +318,16 @@ pub fn handle_core_request(
         CoreRequest::NewProject { name } => {
             let project = starter_project(name);
             match CommandSession::new(project) {
+                Ok(new_session) => {
+                    let snapshot = new_session.snapshot();
+                    *session = Some(new_session);
+                    CoreResponse::snapshot(snapshot)
+                }
+                Err(error) => CoreResponse::error(error.into()),
+            }
+        }
+        CoreRequest::NewTemplateProject { name } => {
+            match crate::template::platformer_template_session(name) {
                 Ok(new_session) => {
                     let snapshot = new_session.snapshot();
                     *session = Some(new_session);

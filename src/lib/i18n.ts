@@ -20,7 +20,8 @@ export type BehaviourActionId =
   | 'changeScene'
   | 'reachGoal'
   | 'playSound'
-  | 'destroySelf';
+  | 'destroySelf'
+  | 'patrol';
 
 export interface BehaviourUiCopy {
   targetGlobal: string;
@@ -96,6 +97,13 @@ export interface EditorCopy {
   drawCallsLabel: string;
   tickLabel: string;
   runtimeGoal: string;
+  runtimeStartSubtitle: string;
+  runtimeStart: string;
+  runtimeControls: string;
+  runtimeWinTitle: string;
+  runtimeWinSubtitle: string;
+  runtimeReplay: string;
+  hudCoins: string;
   templateName: string;
   emptyName: string;
   tools: Record<ToolId, string>;
@@ -255,6 +263,13 @@ export const COPY: Record<Lang, Copy> = {
       drawCallsLabel: 'فراخوان رسم',
       tickLabel: 'تیک',
       runtimeGoal: 'به هدف رسیدی!',
+      runtimeStartSubtitle: 'دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.',
+      runtimeStart: 'شروع بازی',
+      runtimeControls: 'با کلیدهای جهت‌نما یا A/D بدو، Space بپر، Shift سریع‌تر بدو.',
+      runtimeWinTitle: 'بردی!',
+      runtimeWinSubtitle: 'هر دو مرحله رو تموم کردی.',
+      runtimeReplay: 'دوباره بازی کن',
+      hudCoins: 'سکه',
       templateName: 'پلتفرمر کوچولو',
       emptyName: 'بازی خالی',
       tools: {
@@ -361,6 +376,7 @@ export const COPY: Record<Lang, Copy> = {
           reachGoal: 'به هدف برس',
           playSound: 'صدا پخش کن',
           destroySelf: 'خودش رو بردار',
+          patrol: 'گشت بزن',
         },
       },
     },
@@ -453,6 +469,13 @@ export const COPY: Record<Lang, Copy> = {
       drawCallsLabel: 'Draw calls',
       tickLabel: 'Tick',
       runtimeGoal: 'Goal reached!',
+      runtimeStartSubtitle: 'Two short levels — grab the coins and reach the flag.',
+      runtimeStart: 'Start game',
+      runtimeControls: 'Run with ← → or A/D, jump with Space, hold Shift to sprint.',
+      runtimeWinTitle: 'You win!',
+      runtimeWinSubtitle: 'You cleared both levels.',
+      runtimeReplay: 'Play again',
+      hudCoins: 'Coins',
       templateName: 'Tiny Platformer',
       emptyName: 'Empty game',
       tools: {
@@ -559,6 +582,7 @@ export const COPY: Record<Lang, Copy> = {
           reachGoal: 'reach the goal',
           playSound: 'play a sound',
           destroySelf: 'remove itself',
+          patrol: 'patrol back and forth',
         },
       },
     },
