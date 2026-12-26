@@ -86,6 +86,7 @@ exactly in `package.json`, `package-lock.json`, `rust-toolchain.toml` and
 | png | 0.18.1 | MIT/Apache-2.0 | Decode/encode PNG for export atlas packing | 08 |
 | base64 | 0.23.1 | MIT/Apache-2.0 | Encode output bundle for the WASM bridge (same length-prefixed JSON protocol) | 08 |
 | crc32fast | 1.5.6 | MIT/Apache-2.0 | CRC32 for deterministic stored-zip export | 08 |
+| keyring | 3.6.3 | MIT/Apache-2.0 | OS keyring storage for the user's own AI provider key (desktop shell) | 09 |
 
 Tauri's transitive Rust dependencies are pinned in `Cargo.lock` (committed).
 

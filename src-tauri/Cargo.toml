@@ -15,6 +15,7 @@ tauri-build = { version = "2", features = [] }
 pixia-commands.workspace = true
 pixia-ir.workspace = true
 tauri = { version = "2", features = [] }
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native", "windows-native", "sync-secret-service"] }
 
 [dev-dependencies]
 serde_json.workspace = true

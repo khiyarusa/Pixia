@@ -5,6 +5,7 @@
   import RuntimePreview from './RuntimePreview.svelte';
   import BehaviourPanel from './BehaviourPanel.svelte';
   import ExportDialog from './ExportDialog.svelte';
+  import AgentPanel from './AgentPanel.svelte';
   import {
     COPY,
     type ChoiceId,
@@ -52,6 +53,8 @@
     zoomOut: () => void;
     resetView: () => void;
     clientToWorldPoint: (clientX: number, clientY: number) => { x: number; y: number };
+    focusWorldPoint: (worldX: number, worldY: number) => void;
+    captureScreenshot: () => string;
   }
 
   const RAIL_SECTIONS = [
@@ -139,6 +142,12 @@
   let loadedName = $state('');
   let toast = $state('');
   let exportOpen = $state(false);
+  let agentCursor = $state<{
+    x: number;
+    y: number;
+    visible: boolean;
+    nonce: number;
+  } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let pulseTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -322,6 +331,25 @@
     } catch {
       handleFailure();
     }
+  }
+
+  async function applyAgentCommands(
+    commands: CommandDto[],
+    labelFa: string,
+    labelEn: string,
+  ): Promise<ProjectDto> {
+    const started = typeof performance !== 'undefined' ? performance.now() : 0;
+    const snap = await coreApply(commands, {
+      actor: 'ai',
+      labelFa,
+      labelEn,
+    });
+    lastCommandMs = Math.max(
+      0,
+      (typeof performance !== 'undefined' ? performance.now() : 0) - started,
+    );
+    syncSnapshot(snap);
+    return snap.project;
   }
 
   async function triggerUndo(): Promise<void> {
@@ -690,6 +718,7 @@
         target.isContentEditable);
     const mod = event.ctrlKey || event.metaKey;
     const key = event.key.toLowerCase();
+    if (event.defaultPrevented) return;
     if (exportOpen) {
       if (event.key === 'Escape') {
         exportOpen = false;
@@ -842,6 +871,7 @@
     {snapEnabled}
     {selection}
     {placePulse}
+    {agentCursor}
     onChangeSelection={(ids) => {
       selection = ids;
     }}
@@ -1236,10 +1266,18 @@
       {:else if lastPanel === 'sound'}
         <span class="coming-badge">{t.comingSoon}</span>
       {:else if lastPanel === 'ai'}
-        <div class="ai-preview">
-          <span class="ai-orb"><Icon name="ai" size={22} /></span>
-        </div>
-        <span class="coming-badge">{t.comingSoon}</span>
+        {#if project}
+          <AgentPanel
+            {lang}
+            {project}
+            onApply={applyAgentCommands}
+            onFocus={(x, y) => canvasApi?.focusWorldPoint(x, y)}
+            onCursor={(cursor) => {
+              agentCursor = cursor;
+            }}
+            onScreenshot={() => canvasApi?.captureScreenshot() ?? ''}
+          />
+        {/if}
       {/if}
     </div>
   </aside>

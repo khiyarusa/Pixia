@@ -1476,6 +1476,207 @@ try {
     await context.close();
   }
 
+  // ---- Stage 09: in-tool AI live action (planner + tools + safety gates) ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`agent: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`agent: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+
+    await page.locator('[data-section="ai"]').click();
+    await page.waitForSelector('[data-testid="agent-panel"]');
+    const agentPanelInfo = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="agent-panel"]')?.getBoundingClientRect();
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      const share = canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0;
+      return {
+        present: Boolean(panel),
+        width: panel?.width,
+        share,
+        dir: document.querySelector('[data-testid="agent-panel"]')?.getAttribute('dir'),
+        headingHorizontal: (() => {
+          const title = document.querySelector('.agent-head-text strong')?.getBoundingClientRect();
+          return title ? title.width > title.height * 0.5 : false;
+        })(),
+        placeholder: document.querySelector('[data-testid="agent-input"]')?.getAttribute('placeholder'),
+      };
+    });
+    check(agentPanelInfo.present, 'agent panel opens from the AI rail section');
+    check(agentPanelInfo.share >= 0.9, `agent panel keeps canvas >= 90% (${(agentPanelInfo.share * 100).toFixed(1)}%)`);
+    check(agentPanelInfo.dir === 'rtl', 'agent panel fa is RTL');
+    check(
+      (agentPanelInfo.placeholder ?? '').includes('بگو'),
+      'agent chat placeholder is human Persian',
+    );
+
+    // Build from a Persian sentence: 3 coins + enemy + playtest + screenshot.
+    await page.locator('[data-testid="agent-input"]').fill(
+      'یه سکوی کوچیک بساز با سه تا سکه و یه دشمن',
+    );
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'true',
+    );
+    // While the agent works a violet cursor is visible on the canvas.
+    const cursorSeen = await page
+      .waitForSelector('[data-testid="agent-cursor"]', { timeout: 4000 })
+      .then(() => true)
+      .catch(() => false);
+    check(cursorSeen, 'violet agent cursor appears live during build');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false' &&
+        document.querySelector('[data-testid="agent-playtest"]'),
+      undefined,
+      { timeout: 20000 },
+    );
+    await waitForPaint(page);
+    const buildInfo = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      const report = document.querySelector('[data-testid="agent-playtest"]');
+      const steps = [...document.querySelectorAll('[data-testid^="agent-step-"]')];
+      return {
+        entities: Number(root?.getAttribute('data-entity-count')),
+        undoDepth: Number(root?.getAttribute('data-undo-depth')),
+        playtestPassed: report?.getAttribute('data-passed'),
+        playtestText: report?.textContent ?? '',
+        steps: steps.length,
+        done: steps.filter((el) => el.getAttribute('data-step-state') === 'done').length,
+        screenshot: Boolean(document.querySelector('[data-testid="agent-screenshot"] img')?.getAttribute('src')),
+        undoTitle: document.querySelector('[data-testid="undo-btn"]')?.getAttribute('title') ?? '',
+      };
+    });
+    check(buildInfo.entities === 15, `agent build added 3 coins + enemy (entities ${buildInfo.entities})`);
+    check(buildInfo.done >= 4 && buildInfo.done === buildInfo.steps, `checklist steps all ticked (${buildInfo.done}/${buildInfo.steps})`);
+    check(buildInfo.playtestPassed === 'true', 'agent self-playtest passes on the real runtime core');
+    check(/سکه|coins/i.test(buildInfo.playtestText), 'agent playtest report shows coin count');
+    check(buildInfo.screenshot, 'agent screenshot tool captures a real frame');
+    check(buildInfo.undoDepth >= 5, `agent mutations land as undo history entries (${buildInfo.undoDepth})`);
+    check(
+      /دستیار|Assistant/.test(buildInfo.undoTitle),
+      `agent transaction history label names the assistant (${buildInfo.undoTitle})`,
+    );
+    captureAndCompare('agent-done-fa-1280x800.png', await page.screenshot());
+
+    // Delete gate: preview + explicit confirmation before mutation.
+    await page.locator('[data-testid="agent-input"]').fill('دشمن رو حذف کن');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForSelector('[data-testid="agent-confirm"]');
+    await waitForPaint(page);
+    const confirmInfo = await page.evaluate(() => ({
+      preview: document.querySelector('[data-testid="agent-confirm-preview"]')?.textContent ?? '',
+      entities: Number(document.querySelector('.editor-root')?.getAttribute('data-entity-count')),
+    }));
+    check(/Slime/.test(confirmInfo.preview), 'delete confirmation preview names exactly what will change');
+    check(confirmInfo.entities === 15, 'delete is not applied before confirmation');
+    captureAndCompare('agent-confirm-fa-1280x800.png', await page.screenshot());
+    // Cancel refuses the deletion.
+    await page.locator('[data-testid="agent-confirm-no"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false',
+    );
+    check(
+      Number(await page.locator('.editor-root').getAttribute('data-entity-count')) === 15,
+      'cancelled delete leaves the project untouched',
+    );
+    // Confirm applies it as one undoable transaction, then Undo restores it.
+    const depthBeforeDelete = await undoDepth(page);
+    await page.locator('[data-testid="agent-input"]').fill('دشمن رو حذف کن');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForSelector('[data-testid="agent-confirm"]');
+    await page.locator('[data-testid="agent-confirm-yes"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false',
+    );
+    check(
+      Number(await page.locator('.editor-root').getAttribute('data-entity-count')) === 14,
+      'confirmed delete removes the enemy + its patrol behaviour in one transaction',
+    );
+    check((await undoDepth(page)) === depthBeforeDelete + 1, 'confirmed delete is one undo step');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      (expected) => Number(document.querySelector('.editor-root')?.getAttribute('data-entity-count')) === expected,
+      15,
+    );
+    check(true, 'Undo restores the deleted enemy after confirmed agent delete');
+
+    // Provider settings exist; in browser preview the key lives in memory only.
+    await page.locator('[data-testid="agent-settings-toggle"]').click();
+    await page.waitForSelector('[data-testid="agent-settings"]');
+    const testKey = 'sk-test-must-not-leak-12345';
+    await page.locator('[data-testid="agent-key-input"]').fill(testKey);
+    await page.locator('[data-testid="agent-key-save"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-notice"]')?.textContent?.includes('حافظه'),
+    );
+    const keySafety = await page.evaluate((key) => ({
+      localStorageEmpty: window.localStorage.length === 0,
+      pageHasKey: document.body.innerHTML.includes(key),
+      inputType: document.querySelector('[data-testid="agent-key-input"]')?.getAttribute('type'),
+      inputValue: document.querySelector('[data-testid="agent-key-input"]')?.value ?? '',
+    }), testKey);
+    check(keySafety.localStorageEmpty, 'API key is never stored in localStorage');
+    check(!keySafety.pageHasKey && keySafety.inputValue === '', 'API key is not left in the DOM or logs');
+    check(keySafety.inputType === 'password', 'API key input is masked');
+    check(
+      /^https:\/\//.test(await page.locator('[data-testid="agent-provider-url"]').inputValue()),
+      'provider endpoint defaults to HTTPS',
+    );
+    await page.locator('[data-testid="agent-key-clear"]').click();
+    check(
+      (await page.locator('[data-testid="agent-notice"]').textContent())?.includes('پاک'),
+      'clear key removes the key',
+    );
+    await page.locator('[data-testid="agent-settings-toggle"]').click();
+
+    // English run + screenshot.
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    await page.locator('[data-testid="agent-input"]').fill('add 2 coins and an enemy');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false' &&
+        document.querySelector('[data-testid="agent-playtest"]')?.getAttribute('data-passed') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await waitForPaint(page);
+    check(
+      (await page.locator('.agent-head-text strong').textContent())?.trim() === 'Assistant',
+      'agent panel switches to English live',
+    );
+    captureAndCompare('agent-done-en-1280x800.png', await page.screenshot());
+
+    // Instant stop: long plan, click Stop while running, no further mutations.
+    const beforeStop = Number(await page.locator('.editor-root').getAttribute('data-entity-count'));
+    await page.locator('[data-testid="agent-input"]').fill('add 12 coins');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'true',
+    );
+    await page.locator('[data-testid="agent-stop"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false',
+    );
+    const afterStop = Number(await page.locator('.editor-root').getAttribute('data-entity-count'));
+    check(afterStop - beforeStop < 12, `Stop halts work immediately (added ${afterStop - beforeStop} of 12 coins)`);
+    const stoppedText = await page.locator('[data-testid="agent-chat"]').innerText();
+    check(/Stopped|متوقف/i.test(stoppedText), 'Stop reports an honest stopped state');
+    await context.close();
+  }
+
   // Home continue card still shows the honest "no saved game" toast.
   const context = await browser.newContext({
     viewport: { width: 1280, height: 800 },

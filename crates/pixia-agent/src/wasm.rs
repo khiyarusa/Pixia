@@ -1,0 +1,83 @@
+//! Browser WASM surface for the Rust agent planner/tool layer (stage 09).
+//! Same length-prefixed JSON protocol as the core bridge. The browser sends
+//! the current project snapshot + request; Rust returns typed Command Bus
+//! steps; the UI applies them to the live core session.
+use crate::{plan_request, plan_tool, PlanRequest, PlanResponse, ToolRequest};
+
+#[no_mangle]
+pub extern "C" fn pixia_agent_alloc(len: usize) -> *mut u8 {
+    let boxed = vec![0_u8; len].into_boxed_slice();
+    Box::into_raw(boxed) as *mut u8
+}
+
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_agent_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    let slice = std::ptr::slice_from_raw_parts_mut(ptr, len);
+    unsafe {
+        drop(Box::from_raw(slice));
+    }
+}
+
+fn encode(response: &PlanResponse) -> *mut u8 {
+    let payload = serde_json::to_string(response).unwrap_or_else(|error| {
+        format!(
+            "{{\"ok\":false,\"steps\":[],\"error\":\"{}\"}}",
+            error.to_string().replace('"', "'")
+        )
+    });
+    let mut out = Vec::with_capacity(4 + payload.len());
+    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(payload.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+/// Plan from a natural-language request (built-in deterministic planner).
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_agent_plan(ptr: *mut u8, len: usize) -> *mut u8 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let response = match std::str::from_utf8(&input_box)
+        .ok()
+        .and_then(|text| serde_json::from_str::<PlanRequest>(text).ok())
+    {
+        Some(request) => plan_request(&request.project, &request.text, &request.lang),
+        None => PlanResponse {
+            ok: false,
+            steps: Vec::new(),
+            reply_fa: None,
+            reply_en: None,
+            error: Some("request was not valid PlanRequest JSON".to_string()),
+        },
+    };
+    encode(&response)
+}
+
+/// Translate one provider tool call into typed Command Bus steps.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_agent_tool(ptr: *mut u8, len: usize) -> *mut u8 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let response = match std::str::from_utf8(&input_box)
+        .ok()
+        .and_then(|text| serde_json::from_str::<ToolRequest>(text).ok())
+    {
+        Some(request) => plan_tool(&request),
+        None => PlanResponse {
+            ok: false,
+            steps: Vec::new(),
+            reply_fa: None,
+            reply_en: None,
+            error: Some("request was not valid ToolRequest JSON".to_string()),
+        },
+    };
+    encode(&response)
+}

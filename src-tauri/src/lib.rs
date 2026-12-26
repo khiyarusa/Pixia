@@ -61,6 +61,52 @@ fn core_call(request: CoreRequest, state: State<'_, CoreState>) -> CoreResponse 
     handle_core_request(&mut guard, request)
 }
 
+const KEYRING_SERVICE: &str = "Pixia";
+
+fn keyring_entry(provider: &str) -> Result<keyring::Entry, String> {
+    let provider = provider.trim();
+    if provider.is_empty()
+        || provider.len() > 64
+        || !provider
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("provider id must be 1-64 letters, digits, '-' or '_'".to_string());
+    }
+    keyring::Entry::new(KEYRING_SERVICE, provider).map_err(|error| error.to_string())
+}
+
+/// Saves the user's own AI provider key in the OS keyring (never a file).
+#[tauri::command]
+fn ai_key_save(provider: String, key: String) -> Result<(), String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("API key must not be empty".to_string());
+    }
+    keyring_entry(&provider)?
+        .set_password(key)
+        .map_err(|error| error.to_string())
+}
+
+/// Loads the AI provider key from the OS keyring; empty string when unset.
+#[tauri::command]
+fn ai_key_get(provider: String) -> Result<Option<String>, String> {
+    match keyring_entry(&provider)?.get_password() {
+        Ok(value) => Ok(Some(value)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// Removes the AI provider key from the OS keyring.
+#[tauri::command]
+fn ai_key_delete(provider: String) -> Result<(), String> {
+    match keyring_entry(&provider)?.delete_credential() {
+        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -70,7 +116,10 @@ pub fn run() {
             bridge_info,
             new_project,
             apply_commands,
-            core_call
+            core_call,
+            ai_key_save,
+            ai_key_get,
+            ai_key_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pixia");
@@ -110,6 +159,14 @@ mod tests {
         assert_eq!(error.code, "emptyTransaction");
         let error = new_project("   ".into()).unwrap_err();
         assert_eq!(error.code, "validation");
+    }
+
+    #[test]
+    fn keyring_provider_ids_are_sanitized_and_keys_never_serialized() {
+        assert!(keyring_entry("").is_err());
+        assert!(keyring_entry("bad provider!").is_err());
+        assert!(keyring_entry(&"a".repeat(65)).is_err());
+        assert!(ai_key_save("valid-provider".into(), "   ".into()).is_err());
     }
 
     #[test]

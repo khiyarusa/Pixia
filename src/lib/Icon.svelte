@@ -31,7 +31,8 @@
       | 'magnet'
       | 'trash'
       | 'heart'
-      | 'coin';
+      | 'coin'
+      | 'settings';
     size?: number;
   }
 
@@ -139,6 +140,9 @@
     <path d="M10 11v5M14 11v5" />
   {:else if name === 'heart'}
     <path d="M12 20s-7-4.4-7-9.4A4.1 4.1 0 0 1 12 8a4.1 4.1 0 0 1 7 2.6c0 5-7 9.4-7 9.4Z" />
+  {:else if name === 'settings'}
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 3.5v2M12 18.5v2M3.5 12h2M18.5 12h2M6 6l1.4 1.4M16.6 16.6 18 18M18 6l-1.4 1.4M7.4 16.6 6 18" />
   {:else if name === 'coin'}
     <circle cx="12" cy="12" r="7.5" />
     <path d="M12 8v8M9.5 10.2h4a1.6 1.6 0 0 1 0 3.2h-3a1.6 1.6 0 0 0 0 3.2h4" />

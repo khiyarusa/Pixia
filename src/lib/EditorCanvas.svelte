@@ -57,6 +57,12 @@
     } | null;
     onZoomChange?: (zoom: number) => void;
     onRendererReady?: (kind: RendererKind) => void;
+    agentCursor?: {
+      x: number;
+      y: number;
+      visible: boolean;
+      nonce: number;
+    } | null;
   }
 
   let {
@@ -76,6 +82,7 @@
     placePulse = null,
     onZoomChange,
     onRendererReady,
+    agentCursor = null,
   }: Props = $props();
 
   const labels = $derived(COPY[lang].editor);
@@ -307,6 +314,49 @@
   ): { x: number; y: number } {
     return worldFromClient(clientX, clientY);
   }
+
+  export function captureScreenshot(): string {
+    requestRender(null);
+    renderNow();
+    return canvasEl?.toDataURL('image/png') ?? '';
+  }
+
+  let cameraAnimation = 0;
+  /** Smooth camera flight to a world point (used by the AI agent). */
+  export function focusWorldPoint(worldX: number, worldY: number): void {
+    const dims = sceneDims();
+    const targetOffsetX = -(worldX - dims.width / 2) * zoom;
+    const targetOffsetY = -(worldY - dims.height / 2) * zoom;
+    const startX = offsetX;
+    const startY = offsetY;
+    const started = performance.now();
+    const duration = 260;
+    if (cameraAnimation) cancelAnimationFrame(cameraAnimation);
+    const reduce =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) {
+      offsetX = targetOffsetX;
+      offsetY = targetOffsetY;
+      requestRender(null);
+      return;
+    }
+    const step = (now: number): void => {
+      const t = Math.min(1, (now - started) / duration);
+      const ease = 1 - (1 - t) * (1 - t) * (1 - t);
+      offsetX = startX + (targetOffsetX - startX) * ease;
+      offsetY = startY + (targetOffsetY - startY) * ease;
+      requestRender(null);
+      if (t < 1) cameraAnimation = requestAnimationFrame(step);
+      else cameraAnimation = 0;
+    };
+    cameraAnimation = requestAnimationFrame(step);
+  }
+
+  const agentCursorBox = $derived.by(() => {
+    if (!agentCursor?.visible) return null;
+    return clientFromWorld(agentCursor.x, agentCursor.y);
+  });
 
   const entityVisuals = $derived.by<EntityVisual[]>(() => {
     const scene = activeScene;
@@ -1350,6 +1400,23 @@
       ></div>
     {/key}
   {/if}
+  {#if agentCursorBox && agentCursor}
+    <div
+      class="agent-cursor"
+      data-testid="agent-cursor"
+      data-agent-cursor="true"
+      style="left: {agentCursorBox.x}px; top: {agentCursorBox.y}px;"
+      aria-hidden="true"
+    >
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M5 3l14 8-6.2 1.6L10 19z" fill="currentColor" stroke="#fff" stroke-width="1.4" />
+      </svg>
+      <span>{labels.agentCursor}</span>
+      {#key agentCursor.nonce}
+        <i class="agent-ripple"></i>
+      {/key}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -1384,6 +1451,59 @@
     width: 100%;
     height: 100%;
     image-rendering: pixelated;
+  }
+
+  .agent-cursor {
+    position: absolute;
+    z-index: 5;
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 2px;
+    color: var(--ai, #9b7bff);
+    pointer-events: none;
+    transform: translate(-4px, -3px);
+    transition:
+      left 240ms cubic-bezier(0.2, 0.9, 0.3, 1),
+      top 240ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    filter: drop-shadow(0 2px 6px rgb(0 0 0 / 0.5));
+  }
+  .agent-cursor span {
+    margin-top: 15px;
+    margin-inline-start: -2px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--ai, #9b7bff);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .agent-ripple {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid var(--ai, #9b7bff);
+    animation: agent-ripple 520ms ease-out forwards;
+  }
+  @keyframes agent-ripple {
+    from {
+      opacity: 0.9;
+      transform: scale(0.4);
+    }
+    to {
+      opacity: 0;
+      transform: scale(3.2);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .agent-cursor,
+    .agent-ripple {
+      transition: none;
+      animation: none;
+    }
   }
 
   .place-pulse {

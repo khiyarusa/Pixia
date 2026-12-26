@@ -88,6 +88,47 @@ export interface EditorCopy {
   saveStub: string;
   playStub: string;
   exportStub: string;
+  agentCursor: string;
+  agentUi: {
+    title: string;
+    subtitle: string;
+    comingNote: string;
+    chatPlaceholder: string;
+    send: string;
+    stop: string;
+    settings: string;
+    providerUrl: string;
+    model: string;
+    apiKey: string;
+    keyPlaceholder: string;
+    saveKey: string;
+    clearKey: string;
+    keySavedKeyring: string;
+    keySavedMemory: string;
+    keyCleared: string;
+    costCap: string;
+    costSpent: string;
+    checklist: string;
+    log: string;
+    logEmpty: string;
+    confirmTitle: string;
+    confirmYes: string;
+    confirmNo: string;
+    undoStep: string;
+    playtestPassed: string;
+    playtestFailed: string;
+    playtestDetail: string;
+    coins: string;
+    goal: string;
+    stopped: string;
+    costCapReached: string;
+    errorPrefix: string;
+    screenshot: string;
+    providerReply: string;
+    keyMissing: string;
+    offlineNote: string;
+    toolNames: Record<string, string>;
+  };
   exportUi: {
     dialogTitle: string;
     dialogSubtitle: string;
@@ -280,6 +321,59 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'ذخیرهٔ پروژه توی مرحله‌های بعد فعال می‌شه.',
       playStub: 'موتور بازی توی مرحلهٔ بعد راه می‌افته.',
       exportStub: 'خروجی گرفتن توی مرحلهٔ بعد فعال می‌شه.',
+      agentCursor: 'دستیار',
+      agentUi: {
+        title: 'دستیار',
+        subtitle: 'با کلید خودت، قدم‌به‌قدم کنار تو بازی می‌سازه.',
+        comingNote: '',
+        chatPlaceholder: 'بگو چی بسازیم… مثلاً «یه سکو بساز و سه تا سکه بذار»',
+        send: 'بفرست',
+        stop: 'توقف',
+        settings: 'تنظیمات اتصال',
+        providerUrl: 'نشانی سرویس (HTTPS)',
+        model: 'مدل',
+        apiKey: 'کلید API',
+        keyPlaceholder: 'کلید فقط در کی‌رینگ سیستم می‌مونه',
+        saveKey: 'ذخیرهٔ کلید',
+        clearKey: 'پاک کردن کلید',
+        keySavedKeyring: 'کلید در کی‌رینگ سیستم ذخیره شد.',
+        keySavedMemory: 'در پیش‌نمایش مرورگر، کلید فقط تا بستن پنجره توی حافظه می‌مونه.',
+        keyCleared: 'کلید پاک شد.',
+        costCap: 'سقف هزینهٔ هر نشست (دلار)',
+        costSpent: 'هزینهٔ این نشست',
+        checklist: 'مرحله‌ها',
+        log: 'گزارش کارها',
+        logEmpty: 'هنوز کاری انجام نشده.',
+        confirmTitle: 'تأیید لازمه',
+        confirmYes: 'تأیید و انجام',
+        confirmNo: 'لغو',
+        undoStep: 'واگرد',
+        playtestPassed: 'آزمایش بازی موفق بود',
+        playtestFailed: 'آزمایش بازی مشکل داشت',
+        playtestDetail: 'تیک',
+        coins: 'سکه',
+        goal: 'رسیدن به هدف',
+        stopped: 'متوقف شد.',
+        costCapReached: 'سقف هزینهٔ این نشست پر شد؛ ادامه ندادم.',
+        errorPrefix: 'انجام نشد: ',
+        screenshot: 'عکس گرفته شد',
+        providerReply: 'پاسخ',
+        keyMissing: 'کلید API تنظیم نشده؛ الان با برنامه‌ریز داخلی کار می‌کنم.',
+        offlineNote: 'بدون کلید هم برنامه‌ریز داخلی کارهای رایج رو انجام می‌ده.',
+        toolNames: {
+          read: 'خواندن پروژه',
+          create: 'ساختن',
+          modify: 'ویرایش',
+          delete: 'حذف',
+          paint: 'نقاشی کاشی',
+          behaviour: 'رفتار',
+          playtest: 'آزمایش بازی',
+          screenshot: 'گرفتن عکس',
+          export: 'خروجی',
+          variable: 'متغیر',
+          deleteConfirm: 'حذف (نیاز به تأیید)',
+        },
+      },
       exportUi: {
         dialogTitle: 'خروجی HTML5',
         dialogSubtitle: 'یه بازی مستقل بساز که بدون اینترنت و با دوبار کلیک روی index.html اجرا می‌شه.',
@@ -520,6 +614,59 @@ export const COPY: Record<Lang, Copy> = {
       saveStub: 'Project saving turns on in a later stage.',
       playStub: 'The game runtime lands in the next stage.',
       exportStub: 'Export turns on in the next stage.',
+      agentCursor: 'Assistant',
+      agentUi: {
+        title: 'Assistant',
+        subtitle: 'Builds beside you with your own key, step by step.',
+        comingNote: '',
+        chatPlaceholder: 'Tell me what to build… e.g. "make a platform and add three coins"',
+        send: 'Send',
+        stop: 'Stop',
+        settings: 'Connection settings',
+        providerUrl: 'Provider URL (HTTPS)',
+        model: 'Model',
+        apiKey: 'API key',
+        keyPlaceholder: 'Key stays in the OS keyring only',
+        saveKey: 'Save key',
+        clearKey: 'Clear key',
+        keySavedKeyring: 'Key saved in the OS keyring.',
+        keySavedMemory: 'Browser preview keeps the key in memory until the tab closes.',
+        keyCleared: 'Key cleared.',
+        costCap: 'Per-session cost cap (USD)',
+        costSpent: 'This session spent',
+        checklist: 'Steps',
+        log: 'Work log',
+        logEmpty: 'Nothing done yet.',
+        confirmTitle: 'Confirmation needed',
+        confirmYes: 'Confirm and run',
+        confirmNo: 'Cancel',
+        undoStep: 'Undo',
+        playtestPassed: 'Playtest passed',
+        playtestFailed: 'Playtest found a problem',
+        playtestDetail: 'ticks',
+        coins: 'coins',
+        goal: 'goal reached',
+        stopped: 'Stopped.',
+        costCapReached: 'This session hit its cost cap; I stopped.',
+        errorPrefix: 'Could not do that: ',
+        screenshot: 'Screenshot captured',
+        providerReply: 'Reply',
+        keyMissing: 'No API key set — using the built-in planner now.',
+        offlineNote: 'The built-in planner handles common requests even without a key.',
+        toolNames: {
+          read: 'Read project',
+          create: 'Create',
+          modify: 'Modify',
+          delete: 'Delete',
+          paint: 'Paint tiles',
+          behaviour: 'Behaviour',
+          playtest: 'Playtest',
+          screenshot: 'Screenshot',
+          export: 'Export',
+          variable: 'Variable',
+          deleteConfirm: 'Delete (needs confirmation)',
+        },
+      },
       exportUi: {
         dialogTitle: 'HTML5 export',
         dialogSubtitle: 'Build a standalone game that runs offline by double-clicking index.html.',
