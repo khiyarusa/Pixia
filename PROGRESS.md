@@ -3,6 +3,38 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 14 — Tilemap depth: autotile, parallax, layers (2026-12-26)
+
+- Code commit `edc8e82`; CI run `51982035907` green.
+- IR schema v2: `AutotileMode` (`none`/`blob47`/`full256`), `SlopeKind`
+  (`none`/`upRight`/`upLeft`), `TileProperties` (solid, one-way, slope, hazard,
+  ladder, ice, conveyor speed/angle) with per-scene `tile_properties` overrides;
+  `TileLayer` gains opacity, locked, parallax X/Y and autotile mode; validation
+  covers tilemap ranges/slope/conveyor/opacity/parallax. Rust `blob47_table()`
+  (256-entry mask→variant table, 47 variants), `neighbour_mask` with border
+  handling, `blob47_reduce` corner reduction and `autotile_variant` in `pixia-ir`.
+- Commands `SetLayerSettings`, `SetTileProperties` with requires/ensures/
+  inverse/change events; locked layers reject paint; `AddLayer` carries new
+  fields; platformer template gains background parallax layer (0.6/0.8), locked
+  decoration layer, foreground layer, autotile ground and tile property
+  overrides built through the Command Bus.
+- Physics/runtime: collision derived from tile properties — 45° slope climb
+  without seam snagging (`walk_surface_at`), one-way platforms, hazard hurt,
+  ladders (climb up, slow slide), ice friction and conveyor belts (`belt_at`);
+  Runtime ABI 7 carries tile properties/slope surfaces to WebGL2 and Canvas2D
+  preview and exported shell; chunk culling (32×32) and scene minimap with
+  click-to-jump camera; tilemap panel exposes layer opacity/lock/parallax/
+  foreground and tile property painting, plus a 47-tile blob rule editor with
+  live mask/variant preview and 256-state mode.
+- Tests: exhaustive 256-mask table test + blob47_table invariants, proptest
+  random neighbourhood masks incl. map borders, command undo/redo golden for
+  layer settings + tile properties, slope climb playtest, ice/conveyor/ladder
+  simulation tests, 500×500 map paint stroke under the 16 ms frame budget;
+  Playwright stage 14 checks minimap render/click, parallax edit+undo, opacity,
+  locked-layer paint block, hazard/slope property edits, 47-variant blob editor
+  and full256 mode, stroke timing; goldens `tilemap-fa-1280x800.png`,
+  `tilemap-en-1280x800.png`; zero console errors; budgets unchanged.
+
 ## Stage 13 — Animation timeline and state machines (2026-12-26)
 
 - Code commit `ed49d28`; CI run `51961380809` green.
