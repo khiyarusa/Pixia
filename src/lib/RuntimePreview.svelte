@@ -213,6 +213,10 @@
   data-player-health={stats ? stats.playerHealth.toFixed(1) : '0'}
   data-player-max-health={stats ? stats.playerMaxHealth.toFixed(1) : '0'}
   data-active-scene={stats ? String(stats.activeScene) : '0'}
+  data-camera-x={stats ? stats.cameraX.toFixed(2) : '0'}
+  data-camera-y={stats ? stats.cameraY.toFixed(2) : '0'}
+  data-camera-zoom={stats ? stats.cameraZoom.toFixed(3) : '1'}
+  data-camera-shake={stats ? stats.cameraShake.toFixed(3) : '0'}
   data-last-sound={stats ? stats.lastSound : ''}
   data-variables={stats ? stats.variables.join(',') : ''}
   data-goal={stats ? String(stats.goalReached) : 'false'}

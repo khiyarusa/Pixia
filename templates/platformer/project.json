@@ -1262,7 +1262,27 @@
           "visible": true,
           "chunks": []
         }
-      ]
+      ],
+      "camera": {
+        "follow": true,
+        "stiffness": 5.5,
+        "lookahead": 100.0,
+        "deadzoneX": 0.1,
+        "deadzoneY": 0.08,
+        "bounds": true,
+        "zoom": 1.0,
+        "pixelPerfect": true,
+        "shakeDecay": 1.8,
+        "zoomZones": [
+          {
+            "x": 760.0,
+            "y": 0.0,
+            "width": 260.0,
+            "height": 540.0,
+            "zoom": 1.15
+          }
+        ]
+      }
     },
     {
       "id": 25,
@@ -2517,7 +2537,27 @@
           "visible": true,
           "chunks": []
         }
-      ]
+      ],
+      "camera": {
+        "follow": true,
+        "stiffness": 5.0,
+        "lookahead": 90.0,
+        "deadzoneX": 0.1,
+        "deadzoneY": 0.08,
+        "bounds": true,
+        "zoom": 1.0,
+        "pixelPerfect": true,
+        "shakeDecay": 1.8,
+        "zoomZones": [
+          {
+            "x": 460.0,
+            "y": 0.0,
+            "width": 220.0,
+            "height": 540.0,
+            "zoom": 1.12
+          }
+        ]
+      }
     }
   ],
   "assets": [

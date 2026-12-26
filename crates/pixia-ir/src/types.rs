@@ -698,6 +698,95 @@ impl Entity {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
+fn default_camera_stiffness() -> f32 {
+    6.0
+}
+
+fn default_camera_lookahead() -> f32 {
+    80.0
+}
+
+fn default_deadzone_x() -> f32 {
+    0.1
+}
+
+fn default_deadzone_y() -> f32 {
+    0.08
+}
+
+fn default_camera_zoom() -> f32 {
+    1.0
+}
+
+fn default_shake_decay() -> f32 {
+    1.8
+}
+
+/// Rectangular region that smoothly changes the camera zoom while the target
+/// is inside it (stage 15).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoomZone {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    pub zoom: f32,
+}
+
+/// Scene camera configuration: smooth follow, deadzone, bounds, shake, zoom.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraSettings {
+    #[serde(default = "default_true")]
+    pub follow: bool,
+    #[serde(default = "default_camera_stiffness")]
+    pub stiffness: f32,
+    #[serde(default = "default_camera_lookahead")]
+    pub lookahead: f32,
+    #[serde(default = "default_deadzone_x")]
+    pub deadzone_x: f32,
+    #[serde(default = "default_deadzone_y")]
+    pub deadzone_y: f32,
+    #[serde(default = "default_true")]
+    pub bounds: bool,
+    #[serde(default = "default_camera_zoom")]
+    pub zoom: f32,
+    #[serde(default = "default_true")]
+    pub pixel_perfect: bool,
+    #[serde(default = "default_shake_decay")]
+    pub shake_decay: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zoom_zones: Vec<ZoomZone>,
+}
+
+impl Default for CameraSettings {
+    fn default() -> Self {
+        Self {
+            follow: true,
+            stiffness: default_camera_stiffness(),
+            lookahead: default_camera_lookahead(),
+            deadzone_x: default_deadzone_x(),
+            deadzone_y: default_deadzone_y(),
+            bounds: true,
+            zoom: default_camera_zoom(),
+            pixel_perfect: true,
+            shake_decay: default_shake_decay(),
+            zoom_zones: Vec::new(),
+        }
+    }
+}
+
+impl CameraSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
@@ -707,6 +796,8 @@ pub struct Scene {
     pub background: Option<String>,
     pub entities: Vec<Entity>,
     pub layers: Vec<TileLayer>,
+    #[serde(default, skip_serializing_if = "CameraSettings::is_default")]
+    pub camera: CameraSettings,
 }
 
 impl Scene {
@@ -718,6 +809,7 @@ impl Scene {
             background: None,
             entities: Vec::new(),
             layers: Vec::new(),
+            camera: CameraSettings::default(),
         }
     }
 }
@@ -1412,6 +1504,10 @@ pub enum BehaviourAction {
     PlaySound { clip: String, volume: f32 },
     DestroySelf,
     Patrol { speed: f32 },
+    CameraShake { strength: f32, duration: f32 },
+    CameraPan { x: f32, y: f32, duration: f32 },
+    CameraZoom { zoom: f32, duration: f32 },
+    CameraFollow { target: String },
 }
 
 impl BehaviourAction {
@@ -1426,6 +1522,10 @@ impl BehaviourAction {
             Self::PlaySound { .. } => "playSound",
             Self::DestroySelf => "destroySelf",
             Self::Patrol { .. } => "patrol",
+            Self::CameraShake { .. } => "cameraShake",
+            Self::CameraPan { .. } => "cameraPan",
+            Self::CameraZoom { .. } => "cameraZoom",
+            Self::CameraFollow { .. } => "cameraFollow",
         }
     }
 }

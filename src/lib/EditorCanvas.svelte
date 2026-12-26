@@ -72,6 +72,7 @@
       onion: boolean;
       anchorEntityId: number | null;
     } | null;
+    showCameraFrame?: boolean;
   }
 
   let {
@@ -93,6 +94,7 @@
     onRendererReady,
     agentCursor = null,
     animationPreview = null,
+    showCameraFrame = false,
   }: Props = $props();
 
   const labels = $derived(COPY[lang].editor);
@@ -1111,6 +1113,56 @@
     };
   });
 
+  const cameraPreviewBox = $derived.by(() => {
+    if (!showCameraFrame) return null;
+    const scene = activeScene;
+    if (!scene) return null;
+    const settings = scene.camera;
+    const zoom = Math.max(0.25, Math.min(4, settings?.zoom ?? 1));
+    const viewW = 960 / zoom;
+    const viewH = 540 / zoom;
+    let camX = 0;
+    let camY = 0;
+    if (settings?.follow ?? true) {
+      const target =
+        scene.entities.find((entity) =>
+          entity.components.some((component) => component.type === 'platformerMotor'),
+        ) ?? scene.entities[0];
+      const transform = target?.components.find(
+        (component): component is TransformDto => component.type === 'transform',
+      );
+      if (transform) {
+        camX = transform.x + 16 - viewW * 0.5;
+        camY = transform.y + 16 - viewH * 0.5;
+      }
+      if (settings?.bounds ?? true) {
+        camX = Math.max(0, Math.min(Math.max(0, scene.size.width - viewW), camX));
+        camY = Math.max(0, Math.min(Math.max(0, scene.size.height - viewH), camY));
+      }
+    }
+    const dims = sceneDims();
+    const a = worldToScreen(cameraState(), cssWidth, cssHeight, dims.width, dims.height, camX, camY);
+    const b = worldToScreen(
+      cameraState(),
+      cssWidth,
+      cssHeight,
+      dims.width,
+      dims.height,
+      camX + viewW,
+      camY + viewH,
+    );
+    wrapperEl?.setAttribute(
+      'data-camera-preview-rect',
+      `${camX.toFixed(1)},${camY.toFixed(1)},${viewW.toFixed(1)},${viewH.toFixed(1)}`,
+    );
+    return {
+      left: Math.min(a.x, b.x),
+      top: Math.min(a.y, b.y),
+      width: Math.abs(b.x - a.x),
+      height: Math.abs(b.y - a.y),
+    };
+  });
+
   function worldToCell(
     world: { x: number; y: number },
     layer: TileLayerDto,
@@ -1816,6 +1868,17 @@
     aria-label={labels.tilemapUi.minimap}
     onpointerdown={jumpFromMinimap}
   ></canvas>
+  {#if cameraPreviewBox}
+    <div
+      class="camera-frame"
+      data-testid="camera-preview-frame"
+      data-camera-preview="true"
+      style="left: {cameraPreviewBox.left}px; top: {cameraPreviewBox.top}px; width: {cameraPreviewBox.width}px; height: {cameraPreviewBox.height}px;"
+      aria-hidden="true"
+    >
+      <span>{labels.cameraUi.previewLabel}</span>
+    </div>
+  {/if}
   {#if pulseBox}
     {#key pulseBox.nonce}
       <div
@@ -1887,6 +1950,26 @@
     image-rendering: pixelated;
   }
 
+  .camera-frame {
+    position: absolute;
+    z-index: 3;
+    pointer-events: none;
+    border: 2px dashed rgb(95 208 255 / 0.9);
+    border-radius: 4px;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  }
+  .camera-frame span {
+    position: absolute;
+    top: -22px;
+    inset-inline-start: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgb(18 30 44 / 0.92);
+    border: 1px solid rgb(95 208 255 / 0.55);
+    color: #bfe9ff;
+    font-size: 10px;
+    white-space: nowrap;
+  }
   .minimap-canvas {
     position: absolute;
     left: 50%;

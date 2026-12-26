@@ -44,9 +44,27 @@
   ];
   const KEY_ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'run'] as const;
   const COMPATIBLE: Record<BehaviourTriggerId, readonly BehaviourActionId[]> = {
-    onStart: ['addToVariable', 'changeScene', 'playSound', 'destroySelf'],
-    onUpdate: ['moveWithKeys', 'patrol', 'addToVariable', 'takeDamage', 'destroySelf'],
-    onKeyPressed: ['jump', 'moveWithKeys', 'playSound', 'destroySelf'],
+    onStart: [
+      'addToVariable',
+      'changeScene',
+      'playSound',
+      'destroySelf',
+      'cameraShake',
+      'cameraPan',
+      'cameraZoom',
+      'cameraFollow',
+    ],
+    onUpdate: [
+      'moveWithKeys',
+      'patrol',
+      'addToVariable',
+      'takeDamage',
+      'destroySelf',
+      'cameraShake',
+      'cameraZoom',
+      'cameraFollow',
+    ],
+    onKeyPressed: ['jump', 'moveWithKeys', 'playSound', 'destroySelf', 'cameraShake'],
     onCollide: ['takeDamage', 'playSound', 'addToVariable', 'changeScene', 'destroySelf'],
     onTriggerEnter: [
       'addToVariable',
@@ -79,6 +97,12 @@
   let builderScene = $state<number | null>(null);
   let builderClip = $state('coin');
   let builderVolume = $state('0.7');
+  let builderStrength = $state('0.6');
+  let builderDuration = $state('0.4');
+  let builderZoomValue = $state('1.2');
+  let builderPanX = $state('640');
+  let builderPanY = $state('270');
+  let builderFollow = $state('player');
   let errorText = $state('');
   let dragIndex = $state<number | null>(null);
 
@@ -150,6 +174,27 @@
         return { type: 'destroySelf' };
       case 'patrol':
         return { type: 'patrol', speed: Number(builderSpeed) };
+      case 'cameraShake':
+        return {
+          type: 'cameraShake',
+          strength: Number(builderStrength),
+          duration: Number(builderDuration),
+        };
+      case 'cameraPan':
+        return {
+          type: 'cameraPan',
+          x: Number(builderPanX),
+          y: Number(builderPanY),
+          duration: Number(builderDuration),
+        };
+      case 'cameraZoom':
+        return {
+          type: 'cameraZoom',
+          zoom: Number(builderZoomValue),
+          duration: Number(builderDuration),
+        };
+      case 'cameraFollow':
+        return { type: 'cameraFollow', target: builderFollow.trim() || 'player' };
     }
   }
 
@@ -187,6 +232,31 @@
         );
       case 'patrol':
         return Number.isFinite(action.speed) && action.speed >= 0;
+      case 'cameraShake':
+        return (
+          Number.isFinite(action.strength) &&
+          action.strength >= 0 &&
+          action.strength <= 1 &&
+          Number.isFinite(action.duration) &&
+          action.duration >= 0
+        );
+      case 'cameraPan':
+        return (
+          Number.isFinite(action.x) &&
+          Number.isFinite(action.y) &&
+          Number.isFinite(action.duration) &&
+          action.duration >= 0
+        );
+      case 'cameraZoom':
+        return (
+          Number.isFinite(action.zoom) &&
+          action.zoom >= 0.25 &&
+          action.zoom <= 4 &&
+          Number.isFinite(action.duration) &&
+          action.duration >= 0
+        );
+      case 'cameraFollow':
+        return action.target.trim() !== '';
       default:
         return true;
     }
@@ -275,6 +345,14 @@
         return { type };
       case 'patrol':
         return { type, speed: 60 };
+      case 'cameraShake':
+        return { type, strength: 0.6, duration: 0.4 };
+      case 'cameraPan':
+        return { type, x: 640, y: 270, duration: 0.6 };
+      case 'cameraZoom':
+        return { type, zoom: 1.2, duration: 0.4 };
+      case 'cameraFollow':
+        return { type, target: 'player' };
     }
   }
 
@@ -585,6 +663,120 @@
                   }
                 }}
               />
+            {:else if card.action.type === 'cameraShake'}
+              <input
+                type="number"
+                min="0"
+                max="1"
+                step="0.05"
+                value={card.action.strength}
+                data-testid="card-{index}-strength"
+                aria-label={copy.strength}
+                title={copy.strength}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0 && value <= 1) {
+                    setCardActionPatch(index, { strength: value });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={card.action.duration}
+                data-testid="card-{index}-duration"
+                aria-label={copy.duration}
+                title={copy.duration}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) {
+                    setCardActionPatch(index, { duration: value });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'cameraPan'}
+              <input
+                type="number"
+                value={card.action.x}
+                data-testid="card-{index}-pan-x"
+                aria-label={copy.panX}
+                title={copy.panX}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { x: value });
+                }}
+              />
+              <input
+                type="number"
+                value={card.action.y}
+                data-testid="card-{index}-pan-y"
+                aria-label={copy.panY}
+                title={copy.panY}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { y: value });
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={card.action.duration}
+                data-testid="card-{index}-duration"
+                aria-label={copy.duration}
+                title={copy.duration}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) {
+                    setCardActionPatch(index, { duration: value });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'cameraZoom'}
+              <input
+                type="number"
+                min="0.25"
+                max="4"
+                step="0.05"
+                value={card.action.zoom}
+                data-testid="card-{index}-zoom"
+                aria-label={copy.zoom}
+                title={copy.zoom}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0.25 && value <= 4) {
+                    setCardActionPatch(index, { zoom: value });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={card.action.duration}
+                data-testid="card-{index}-duration"
+                aria-label={copy.duration}
+                title={copy.duration}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) {
+                    setCardActionPatch(index, { duration: value });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'cameraFollow'}
+              <input
+                type="text"
+                value={card.action.target}
+                data-testid="card-{index}-follow"
+                aria-label={copy.followTarget}
+                title={copy.followTarget}
+                onchange={(event) => {
+                  const value = event.currentTarget.value.trim();
+                  if (value !== '') setCardActionPatch(index, { target: value });
+                }}
+              />
             {/if}
           </div>
         </article>
@@ -761,6 +953,75 @@
               data-testid="builder-volume"
               value={builderVolume}
               oninput={(event) => updateBuilderNumber((v) => (builderVolume = v), event)}
+            />
+          </label>
+        {/if}
+        {#if builderAction === 'cameraShake'}
+          <label class="inline-field">
+            <span>{copy.strength}</span>
+            <input
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              data-testid="builder-strength"
+              value={builderStrength}
+              oninput={(event) => updateBuilderNumber((v) => (builderStrength = v), event)}
+            />
+          </label>
+          <label class="inline-field">
+            <span>{copy.duration}</span>
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              data-testid="builder-duration"
+              value={builderDuration}
+              oninput={(event) => updateBuilderNumber((v) => (builderDuration = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'cameraPan'}
+          <label class="inline-field">
+            <span>{copy.panX}</span>
+            <input
+              type="number"
+              data-testid="builder-pan-x"
+              value={builderPanX}
+              oninput={(event) => updateBuilderNumber((v) => (builderPanX = v), event)}
+            />
+          </label>
+          <label class="inline-field">
+            <span>{copy.panY}</span>
+            <input
+              type="number"
+              data-testid="builder-pan-y"
+              value={builderPanY}
+              oninput={(event) => updateBuilderNumber((v) => (builderPanY = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'cameraZoom'}
+          <label class="inline-field">
+            <span>{copy.zoom}</span>
+            <input
+              type="number"
+              min="0.25"
+              max="4"
+              step="0.05"
+              data-testid="builder-zoom"
+              value={builderZoomValue}
+              oninput={(event) => updateBuilderNumber((v) => (builderZoomValue = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'cameraFollow'}
+          <label class="inline-field">
+            <span>{copy.followTarget}</span>
+            <input
+              type="text"
+              data-testid="builder-follow"
+              value={builderFollow}
+              oninput={(event) => {
+                builderFollow = event.currentTarget.value;
+              }}
             />
           </label>
         {/if}

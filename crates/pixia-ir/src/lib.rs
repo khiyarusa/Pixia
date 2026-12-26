@@ -74,6 +74,8 @@ pub enum ValidationError {
     InvalidAnimation { animation: Id, reason: String },
     #[error("state machine {machine} is invalid: {reason}")]
     InvalidStateMachine { machine: Id, reason: String },
+    #[error("scene {scene} camera is invalid: {reason}")]
+    InvalidCamera { scene: Id, reason: String },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -168,6 +170,45 @@ impl Project {
         for scene in &self.scenes {
             register(scene.id, &mut seen_ids, &mut max_id)?;
             scene_ids.insert(scene.id);
+            let cam = &scene.camera;
+            let camera_ok = cam.stiffness.is_finite()
+                && (0.1..=30.0).contains(&cam.stiffness)
+                && cam.lookahead.is_finite()
+                && (0.0..=500.0).contains(&cam.lookahead)
+                && cam.deadzone_x.is_finite()
+                && (0.0..=0.5).contains(&cam.deadzone_x)
+                && cam.deadzone_y.is_finite()
+                && (0.0..=0.5).contains(&cam.deadzone_y)
+                && cam.zoom.is_finite()
+                && (0.25..=4.0).contains(&cam.zoom)
+                && cam.shake_decay.is_finite()
+                && (0.0..=10.0).contains(&cam.shake_decay);
+            if !camera_ok {
+                return Err(ValidationError::InvalidCamera {
+                    scene: scene.id,
+                    reason: "camera stiffness/lookahead/deadzone/zoom/shake values are out of range".to_string(),
+                });
+            }
+            for zone in &cam.zoom_zones {
+                if !zone.x.is_finite()
+                    || !zone.y.is_finite()
+                    || !zone.width.is_finite()
+                    || !zone.height.is_finite()
+                    || zone.width <= 0.0
+                    || zone.height <= 0.0
+                {
+                    return Err(ValidationError::InvalidCamera {
+                        scene: scene.id,
+                        reason: "zoom zone bounds must be finite with positive size".to_string(),
+                    });
+                }
+                if !zone.zoom.is_finite() || !(0.25..=4.0).contains(&zone.zoom) {
+                    return Err(ValidationError::InvalidCamera {
+                        scene: scene.id,
+                        reason: "zoom zone zoom must be between 0.25 and 4".to_string(),
+                    });
+                }
+            }
             for layer in &scene.layers {
                 register(layer.id, &mut seen_ids, &mut max_id)?;
             }
@@ -745,6 +786,35 @@ fn validate_behaviour_card(
             }
             if !volume.is_finite() || !(0.0..=1.0).contains(volume) {
                 return Err(fail("sound volume must be between 0 and 1".to_string()));
+            }
+        }
+        BehaviourAction::CameraShake { strength, duration } => {
+            if !strength.is_finite() || !(0.0..=1.0).contains(strength) {
+                return Err(fail("camera shake strength must be between 0 and 1".to_string()));
+            }
+            if !duration.is_finite() || *duration < 0.0 {
+                return Err(fail("camera shake duration must be non-negative".to_string()));
+            }
+        }
+        BehaviourAction::CameraPan { x, y, duration } => {
+            if !x.is_finite() || !y.is_finite() {
+                return Err(fail("camera pan target must be finite".to_string()));
+            }
+            if !duration.is_finite() || *duration < 0.0 {
+                return Err(fail("camera pan duration must be non-negative".to_string()));
+            }
+        }
+        BehaviourAction::CameraZoom { zoom, duration } => {
+            if !zoom.is_finite() || !(0.25..=4.0).contains(zoom) {
+                return Err(fail("camera zoom must be between 0.25 and 4".to_string()));
+            }
+            if !duration.is_finite() || *duration < 0.0 {
+                return Err(fail("camera zoom duration must be non-negative".to_string()));
+            }
+        }
+        BehaviourAction::CameraFollow { target } => {
+            if target.trim().is_empty() {
+                return Err(fail("camera follow target must not be empty".to_string()));
             }
         }
     }

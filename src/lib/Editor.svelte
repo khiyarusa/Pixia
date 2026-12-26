@@ -32,6 +32,7 @@
   import type {
     AssetDto,
     BodyDto,
+    CameraSettingsDto,
     ChangeEventDto,
     CommandDto,
     EntityDto,
@@ -194,7 +195,7 @@
     anchorEntityId: number | null;
   } | null>(null);
   let blob47Table = $state<number[]>([]);
-  let sceneTab = $state<'layer' | 'properties' | 'autotile'>('layer');
+  let sceneTab = $state<'layer' | 'properties' | 'autotile' | 'camera'>('layer');
   let autotileMask = $state(5);
   let autosaveCount = $state(0);
   let autosavePending = $state(false);
@@ -353,6 +354,53 @@
       conveyor: 0,
     },
   };
+
+  const DEFAULT_CAMERA: CameraSettingsDto = {
+    follow: true,
+    stiffness: 6,
+    lookahead: 80,
+    deadzoneX: 0.1,
+    deadzoneY: 0.08,
+    bounds: true,
+    zoom: 1,
+    pixelPerfect: true,
+    shakeDecay: 1.8,
+    zoomZones: [],
+  };
+
+  const sceneCamera = $derived.by<CameraSettingsDto>(() => ({
+    ...DEFAULT_CAMERA,
+    ...(activeScene?.camera ?? {}),
+    zoomZones: activeScene?.camera?.zoomZones ?? [],
+  }));
+
+  function applyCamera(patch: Partial<CameraSettingsDto>): void {
+    if (!activeScene) return;
+    const next: CameraSettingsDto = {
+      ...sceneCamera,
+      ...patch,
+      zoomZones: patch.zoomZones ?? sceneCamera.zoomZones ?? [],
+    };
+    void applyCommands(
+      [{ type: 'setSceneCamera', scene: activeScene.id, camera: next }],
+      'تنظیم دوربین',
+      'Camera settings',
+    );
+  }
+
+  function addZoomZone(): void {
+    const zones = [...(sceneCamera.zoomZones ?? []), { x: 0, y: 0, width: 240, height: 540, zoom: 1.2 }];
+    applyCamera({ zoomZones: zones });
+  }
+
+  function updateZoomZone(index: number, patch: Partial<{ x: number; y: number; width: number; height: number; zoom: number }>): void {
+    const zones = (sceneCamera.zoomZones ?? []).map((zone, i) => (i === index ? { ...zone, ...patch } : zone));
+    applyCamera({ zoomZones: zones });
+  }
+
+  function removeZoomZone(index: number): void {
+    applyCamera({ zoomZones: (sceneCamera.zoomZones ?? []).filter((_, i) => i !== index) });
+  }
 
   const activeTileProps = $derived.by<TilePropertiesDto>(() => {
     const override = project?.tileProperties?.find((entry) => entry.tile === activeTile)?.properties;
@@ -1349,6 +1397,7 @@
     {placePulse}
     {agentCursor}
     {animationPreview}
+    showCameraFrame={activePanel === 'scene'}
     onChangeSelection={(ids) => {
       selection = ids;
     }}
@@ -1741,6 +1790,16 @@
               >
                 {t.tilemapUi.autotileRules}
               </button>
+              <button
+                type="button"
+                class="tilemap-tab {sceneTab === 'camera' ? 'active' : ''}"
+                role="tab"
+                aria-selected={sceneTab === 'camera'}
+                data-testid="scene-tab-camera"
+                onclick={() => (sceneTab = 'camera')}
+              >
+                {t.cameraUi.title}
+              </button>
             </div>
             {#if sceneTab === 'layer'}
               <label class="field field-wide">
@@ -1875,6 +1934,200 @@
                 <Icon name="reset" size={14} />
                 <span>{t.tilemapUi.resetProperties}</span>
               </button>
+            {:else if sceneTab === 'camera'}
+              <label class="check-field">
+                <input
+                  type="checkbox"
+                  checked={sceneCamera.follow}
+                  data-testid="camera-follow"
+                  onchange={(event) => applyCamera({ follow: event.currentTarget.checked })}
+                />
+                <span>{t.cameraUi.follow}</span>
+              </label>
+              <label class="slider-field">
+                <span class="slider-head">
+                  <span>{t.cameraUi.stiffness}</span>
+                  <em dir="ltr">{sceneCamera.stiffness.toFixed(1)}</em>
+                </span>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="20"
+                  step="0.5"
+                  value={sceneCamera.stiffness}
+                  data-testid="camera-stiffness"
+                  onchange={(event) => applyCamera({ stiffness: Number(event.currentTarget.value) })}
+                />
+              </label>
+              <label class="slider-field">
+                <span class="slider-head">
+                  <span>{t.cameraUi.lookahead}</span>
+                  <em dir="ltr">{Math.round(sceneCamera.lookahead)} px</em>
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="300"
+                  step="10"
+                  value={sceneCamera.lookahead}
+                  data-testid="camera-lookahead"
+                  onchange={(event) => applyCamera({ lookahead: Number(event.currentTarget.value) })}
+                />
+              </label>
+              <div class="field-grid">
+                <label class="field">
+                  <span>{t.cameraUi.deadzoneX}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="0.5"
+                    step="0.02"
+                    value={sceneCamera.deadzoneX}
+                    data-testid="camera-deadzone-x"
+                    onchange={(event) =>
+                      applyCamera({ deadzoneX: Math.max(0, Math.min(0.5, Number(event.currentTarget.value))) })}
+                  />
+                </label>
+                <label class="field">
+                  <span>{t.cameraUi.deadzoneY}</span>
+                  <input
+                    type="number"
+                    min="0"
+                    max="0.5"
+                    step="0.02"
+                    value={sceneCamera.deadzoneY}
+                    data-testid="camera-deadzone-y"
+                    onchange={(event) =>
+                      applyCamera({ deadzoneY: Math.max(0, Math.min(0.5, Number(event.currentTarget.value))) })}
+                  />
+                </label>
+              </div>
+              <label class="slider-field">
+                <span class="slider-head">
+                  <span>{t.cameraUi.zoom}</span>
+                  <em dir="ltr">{sceneCamera.zoom.toFixed(2)}×</em>
+                </span>
+                <input
+                  type="range"
+                  min="0.5"
+                  max="3"
+                  step="0.05"
+                  value={sceneCamera.zoom}
+                  data-testid="camera-zoom"
+                  onchange={(event) => applyCamera({ zoom: Number(event.currentTarget.value) })}
+                />
+              </label>
+              <label class="slider-field">
+                <span class="slider-head">
+                  <span>{t.cameraUi.shakeDecay}</span>
+                  <em dir="ltr">{sceneCamera.shakeDecay.toFixed(1)}</em>
+                </span>
+                <input
+                  type="range"
+                  min="0"
+                  max="10"
+                  step="0.2"
+                  value={sceneCamera.shakeDecay}
+                  data-testid="camera-shake-decay"
+                  onchange={(event) => applyCamera({ shakeDecay: Number(event.currentTarget.value) })}
+                />
+              </label>
+              <label class="check-field">
+                <input
+                  type="checkbox"
+                  checked={sceneCamera.bounds}
+                  data-testid="camera-bounds"
+                  onchange={(event) => applyCamera({ bounds: event.currentTarget.checked })}
+                />
+                <span>{t.cameraUi.bounds}</span>
+              </label>
+              <label class="check-field">
+                <input
+                  type="checkbox"
+                  checked={sceneCamera.pixelPerfect}
+                  data-testid="camera-pixel-perfect"
+                  onchange={(event) => applyCamera({ pixelPerfect: event.currentTarget.checked })}
+                />
+                <span>{t.cameraUi.pixelPerfect}</span>
+              </label>
+              <div class="zone-head">
+                <span>{t.cameraUi.zoomZones}</span>
+                <button
+                  type="button"
+                  class="component-add small"
+                  data-testid="camera-add-zone"
+                  onclick={addZoomZone}
+                >
+                  <Icon name="plus" size={13} />
+                  <span>{t.cameraUi.addZone}</span>
+                </button>
+              </div>
+              {#each sceneCamera.zoomZones ?? [] as zone, index (index)}
+                <div class="zone-card" data-testid="camera-zone-{index}">
+                  <div class="field-grid">
+                    <label class="field">
+                      <span>{t.cameraUi.zoneX}</span>
+                      <input
+                        type="number"
+                        value={zone.x}
+                        data-testid="camera-zone-{index}-x"
+                        onchange={(event) => updateZoomZone(index, { x: Number(event.currentTarget.value) })}
+                      />
+                    </label>
+                    <label class="field">
+                      <span>{t.cameraUi.zoneY}</span>
+                      <input
+                        type="number"
+                        value={zone.y}
+                        data-testid="camera-zone-{index}-y"
+                        onchange={(event) => updateZoomZone(index, { y: Number(event.currentTarget.value) })}
+                      />
+                    </label>
+                    <label class="field">
+                      <span>{t.cameraUi.zoneWidth}</span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={zone.width}
+                        data-testid="camera-zone-{index}-width"
+                        onchange={(event) => updateZoomZone(index, { width: Math.max(1, Number(event.currentTarget.value)) })}
+                      />
+                    </label>
+                    <label class="field">
+                      <span>{t.cameraUi.zoneHeight}</span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={zone.height}
+                        data-testid="camera-zone-{index}-height"
+                        onchange={(event) => updateZoomZone(index, { height: Math.max(1, Number(event.currentTarget.value)) })}
+                      />
+                    </label>
+                  </div>
+                  <div class="zone-foot">
+                    <label class="field">
+                      <span>{t.cameraUi.zoneZoom}</span>
+                      <input
+                        type="number"
+                        min="0.25"
+                        max="4"
+                        step="0.05"
+                        value={zone.zoom}
+                        data-testid="camera-zone-{index}-zoom"
+                        onchange={(event) => updateZoomZone(index, { zoom: Math.max(0.25, Math.min(4, Number(event.currentTarget.value))) })}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="component-add small danger"
+                      data-testid="camera-remove-zone-{index}"
+                      onclick={() => removeZoomZone(index)}
+                    >
+                      {t.cameraUi.removeZone}
+                    </button>
+                  </div>
+                </div>
+              {/each}
             {:else}
               <label class="field field-wide">
                 <span>{t.tilemapUi.autotile}</span>
@@ -2983,8 +3236,38 @@
   }
   .tilemap-tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr 1fr;
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
+  }
+  .zone-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .zone-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 7px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: rgb(20 22 30 / 0.45);
+  }
+  .zone-foot {
+    display: flex;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  .component-add.small {
+    padding: 4px 8px;
+    font-size: 10px;
+  }
+  .component-add.danger {
+    color: #ff8e8e;
+    border-color: rgb(255 93 93 / 0.45);
   }
   .tilemap-tab {
     border: 1px solid var(--line, #2c3245);

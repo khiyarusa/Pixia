@@ -4,9 +4,9 @@
 use pixia_ir::{
     default_tile_properties, AnimState, AnimTransition, Animation, AnimationBlend,
     AnimationCondition, Asset, AssetKind, AutotileMode, Behaviour, BehaviourAction, BehaviourCard,
-    BehaviourTrigger, Body, BodyKind, Collectible, Component, Entity, FrameEvent, Health, Id,
-    LoopMode, PlatformerMotor, Project, Scene, Size, Sprite, StateMachine, Tag, TileCell,
-    TileLayer, TileLayerKind, Transform,
+    BehaviourTrigger, Body, BodyKind, CameraSettings, Collectible, Component, Entity, FrameEvent,
+    Health, Id, LoopMode, PlatformerMotor, Project, Scene, Size, Sprite, StateMachine, Tag,
+    TileCell, TileLayer, TileLayerKind, Transform, ZoomZone,
 };
 
 use crate::bus::CommandBus;
@@ -353,6 +353,23 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                 tile: 2,
                 properties: Some(default_tile_properties(2)),
             },
+            Command::SetSceneCamera {
+                scene: level1_id,
+                camera: CameraSettings {
+                    stiffness: 5.5,
+                    lookahead: 100.0,
+                    deadzone_x: 0.1,
+                    deadzone_y: 0.08,
+                    zoom_zones: vec![ZoomZone {
+                        x: 760.0,
+                        y: 0.0,
+                        width: 260.0,
+                        height: 540.0,
+                        zoom: 1.15,
+                    }],
+                    ..CameraSettings::default()
+                },
+            },
         ],
     )?;
 
@@ -440,6 +457,21 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                 parallax_x: 1.0,
                 parallax_y: 1.0,
                 autotile: AutotileMode::None,
+            },
+            Command::SetSceneCamera {
+                scene: level2_id,
+                camera: CameraSettings {
+                    stiffness: 5.0,
+                    lookahead: 90.0,
+                    zoom_zones: vec![ZoomZone {
+                        x: 460.0,
+                        y: 0.0,
+                        width: 220.0,
+                        height: 540.0,
+                        zoom: 1.12,
+                    }],
+                    ..CameraSettings::default()
+                },
             },
         ],
     )?;

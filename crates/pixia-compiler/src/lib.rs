@@ -7,9 +7,9 @@
 //! - The editor preview and HTML5 export consume the same compiled bundle.
 
 use pixia_ir::{
-    Animation, AutotileMode, BehaviourAction, BehaviourTrigger, Component, Entity, Id, Project,
-    Scene, StateMachine, TileCell, TileLayerKind, TilePropertiesEntry, ValidationError,
-    VariableValue,
+    Animation, AutotileMode, BehaviourAction, BehaviourTrigger, CameraSettings, Component, Entity,
+    Id, Project, Scene, StateMachine, TileCell, TileLayerKind, TilePropertiesEntry,
+    ValidationError, VariableValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -119,6 +119,8 @@ pub struct BakedScene {
     pub background: Option<String>,
     pub layers: Vec<BakedLayer>,
     pub entities: Vec<BakedEntity>,
+    #[serde(default)]
+    pub camera: CameraSettings,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -202,6 +204,7 @@ fn bake_scene(scene: &Scene) -> BakedScene {
         width: scene.size.width as f32,
         height: scene.size.height as f32,
         background: scene.background.clone(),
+        camera: scene.camera.clone(),
         layers: scene
             .layers
             .iter()

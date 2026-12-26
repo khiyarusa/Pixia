@@ -158,6 +158,27 @@ export interface TileLayerDto {
   chunks: TileChunkDto[];
 }
 
+export interface ZoomZoneDto {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  zoom: number;
+}
+
+export interface CameraSettingsDto {
+  follow: boolean;
+  stiffness: number;
+  lookahead: number;
+  deadzoneX: number;
+  deadzoneY: number;
+  bounds: boolean;
+  zoom: number;
+  pixelPerfect: boolean;
+  shakeDecay: number;
+  zoomZones?: ZoomZoneDto[];
+}
+
 export interface SceneDto {
   id: IdDto;
   name: string;
@@ -165,6 +186,7 @@ export interface SceneDto {
   background: string | null;
   entities: EntityDto[];
   layers: TileLayerDto[];
+  camera?: CameraSettingsDto;
 }
 
 export interface AssetDto {
@@ -212,7 +234,11 @@ export type BehaviourActionDto =
   | { type: 'reachGoal' }
   | { type: 'playSound'; clip: string; volume: number }
   | { type: 'destroySelf' }
-  | { type: 'patrol'; speed: number };
+  | { type: 'patrol'; speed: number }
+  | { type: 'cameraShake'; strength: number; duration: number }
+  | { type: 'cameraPan'; x: number; y: number; duration: number }
+  | { type: 'cameraZoom'; zoom: number; duration: number }
+  | { type: 'cameraFollow'; target: string };
 
 export interface BehaviourCardDto {
   trigger: BehaviourTriggerDto;
@@ -358,7 +384,8 @@ export type CommandDto =
       parallaxY: number;
       autotile: AutotileModeDto;
     }
-  | { type: 'setTileProperties'; tile: number; properties: TilePropertiesDto | null };
+  | { type: 'setTileProperties'; tile: number; properties: TilePropertiesDto | null }
+  | { type: 'setSceneCamera'; scene: IdDto; camera: CameraSettingsDto };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -388,7 +415,8 @@ export type ChangeKindDto =
   | 'stateMachineRemoved'
   | 'stateMachineUpdated'
   | 'layerSettingsUpdated'
-  | 'tilePropertiesUpdated';
+  | 'tilePropertiesUpdated'
+  | 'sceneCameraUpdated';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -649,6 +677,34 @@ export function isTileLayerDto(value: unknown): value is TileLayerDto {
   );
 }
 
+export function isZoomZoneDto(value: unknown): value is ZoomZoneDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    isFiniteNumber(value.width) &&
+    isFiniteNumber(value.height) &&
+    isFiniteNumber(value.zoom)
+  );
+}
+
+export function isCameraSettingsDto(value: unknown): value is CameraSettingsDto {
+  return (
+    isRecord(value) &&
+    isBool(value.follow) &&
+    isFiniteNumber(value.stiffness) &&
+    isFiniteNumber(value.lookahead) &&
+    isFiniteNumber(value.deadzoneX) &&
+    isFiniteNumber(value.deadzoneY) &&
+    isBool(value.bounds) &&
+    isFiniteNumber(value.zoom) &&
+    isBool(value.pixelPerfect) &&
+    isFiniteNumber(value.shakeDecay) &&
+    (value.zoomZones === undefined ||
+      (Array.isArray(value.zoomZones) && value.zoomZones.every(isZoomZoneDto)))
+  );
+}
+
 export function isSceneDto(value: unknown): value is SceneDto {
   return (
     isRecord(value) &&
@@ -661,7 +717,8 @@ export function isSceneDto(value: unknown): value is SceneDto {
     Array.isArray(value.entities) &&
     value.entities.every(isEntityDto) &&
     Array.isArray(value.layers) &&
-    value.layers.every(isTileLayerDto)
+    value.layers.every(isTileLayerDto) &&
+    (value.camera === undefined || isCameraSettingsDto(value.camera))
   );
 }
 
@@ -735,6 +792,16 @@ export function isBehaviourActionDto(value: unknown): value is BehaviourActionDt
       return isString(value.clip) && isFiniteNumber(value.volume);
     case 'patrol':
       return isFiniteNumber(value.speed);
+    case 'cameraShake':
+      return isFiniteNumber(value.strength) && isFiniteNumber(value.duration);
+    case 'cameraPan':
+      return (
+        isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.duration)
+      );
+    case 'cameraZoom':
+      return isFiniteNumber(value.zoom) && isFiniteNumber(value.duration);
+    case 'cameraFollow':
+      return isString(value.target);
     default:
       return false;
   }
@@ -980,6 +1047,8 @@ export function isCommandDto(value: unknown): value is CommandDto {
         isFiniteNumber(value.tile) &&
         (value.properties === null || isTilePropertiesDto(value.properties))
       );
+    case 'setSceneCamera':
+      return isFiniteNumber(value.scene) && isCameraSettingsDto(value.camera);
     default:
       return false;
   }

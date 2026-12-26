@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 6;
+  var ABI = 7;
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
   var VERTEX_FLOATS = 8;
@@ -135,6 +135,9 @@
     this.playerStateIndex = null;
     this.sceneIndex = -1;
     this.cameraX = 0;
+    this.cameraY = 0;
+    this.cameraZoom = 1;
+    this.externalCamera = null;
     this.lastPlayerVy = 0;
     this.drawCalls = 0;
     this.vertexData = new Float32Array(MAX_VERTICES * VERTEX_FLOATS);
@@ -335,28 +338,21 @@
   };
   GameRenderer.prototype.render = function (prev, cur, alpha, tick) {
     var scale, offsetX, offsetY;
-    var follow = this.sceneWidth > 960 && this.playerStateIndex !== null;
-    if (follow) {
-      scale = this.cssHeight / this.sceneHeight;
-      var viewW = this.cssWidth / scale;
-      var o = this.playerStateIndex * 8;
-      var px = (prev[o + 1] || 0) + ((cur[o + 1] || 0) - (prev[o + 1] || 0)) * alpha;
-      var vx = (prev[o + 3] || 0) + ((cur[o + 3] || 0) - (prev[o + 3] || 0)) * alpha;
-      var look = Math.max(-80, Math.min(80, vx * 0.18));
-      var maxCam = Math.max(0, this.sceneWidth - viewW);
-      var desired = Math.max(0, Math.min(maxCam, px + 16 + look - viewW * 0.45));
-      var dz = viewW * 0.1;
-      var diff = desired - this.cameraX;
-      if (diff > dz) this.cameraX += diff - dz;
-      else if (diff < -dz) this.cameraX += diff + dz;
-      this.cameraX = Math.max(0, Math.min(maxCam, this.cameraX));
-      offsetX = -this.cameraX * scale;
-      offsetY = 0;
+    var cam = this.externalCamera;
+    var camActive = !!cam && (this.sceneWidth > 960 || cam.x !== 0 || cam.y !== 0 || Math.abs(cam.zoom - 1) > 0.001 || cam.shakeX !== 0 || cam.shakeY !== 0);
+    if (camActive) {
+      this.cameraX = cam.x;
+      this.cameraY = cam.y;
+      this.cameraZoom = cam.zoom;
+      scale = (this.cssHeight / this.sceneHeight) * cam.zoom;
+      offsetX = -(cam.x + cam.shakeX) * scale;
+      offsetY = -(cam.y + cam.shakeY) * scale;
     } else {
       scale = Math.min(this.cssWidth / this.sceneWidth, this.cssHeight / this.sceneHeight);
       offsetX = (this.cssWidth - this.sceneWidth * scale) / 2;
       offsetY = (this.cssHeight - this.sceneHeight * scale) / 2;
       this.cameraX = 0;
+      this.cameraY = 0;
     }
     var bgOffset = this.backgroundRect ? -this.cameraX * 0.35 : 0;
     if (this.playerStateIndex !== null) {
@@ -612,6 +608,16 @@
     }
     renderer.animationFrames = frames;
   }
+  function syncCamera() {
+    if (!wasm || !renderer || !wasm.pixia_runtime_camera_x) return;
+    renderer.externalCamera = {
+      x: wasm.pixia_runtime_camera_x(),
+      y: wasm.pixia_runtime_camera_y(),
+      zoom: wasm.pixia_runtime_camera_zoom(),
+      shakeX: wasm.pixia_runtime_camera_shake_x(),
+      shakeY: wasm.pixia_runtime_camera_shake_y(),
+    };
+  }
   function audioPlay(clip) {
     try {
       var b64 = B.audio && B.audio[clip];
@@ -698,6 +704,10 @@
     root.setAttribute('data-fps', fps.toFixed(1));
     root.setAttribute('data-frame-ms', frameMs.toFixed(3));
     root.setAttribute('data-draw-calls', String(renderer.drawCalls));
+    if (wasm && wasm.pixia_runtime_camera_x) {
+      root.setAttribute('data-camera-x', wasm.pixia_runtime_camera_x().toFixed(2));
+      root.setAttribute('data-camera-zoom', wasm.pixia_runtime_camera_zoom().toFixed(3));
+    }
     root.setAttribute('data-renderer', renderer.kind);
     root.setAttribute('data-active-scene', String(wasm.pixia_runtime_active_scene()));
     root.setAttribute('data-variables', vars.join(','));
@@ -752,6 +762,7 @@
       prev.set(current);
     }
     syncAnimations();
+    syncCamera();
     renderer.render(prev, current, 0, wasm.pixia_runtime_tick_count());
     updateStats();
     startLoop();
@@ -821,12 +832,14 @@
     }
     if (wasm.pixia_runtime_goal_reached() !== 0) {
       syncAnimations();
+      syncCamera();
       renderer.render(prev, current, 1, tick);
       finishWin();
       return;
     }
     var alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     syncAnimations();
+    syncCamera();
     renderer.render(prev, current, alpha, tick);
     fpsFrames += 1;
     fpsElapsed += elapsed;
@@ -874,6 +887,7 @@
       readState();
       prev.set(current);
       syncAnimations();
+      syncCamera();
       renderer.render(prev, current, 0, 0);
       var loading = document.getElementById('loading-screen');
       if (loading && loading.parentNode) loading.parentNode.removeChild(loading);

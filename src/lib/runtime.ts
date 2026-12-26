@@ -13,7 +13,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 6;
+export const RUNTIME_ABI_VERSION = 7;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -146,6 +146,11 @@ interface RuntimeWasmExports {
   pixia_runtime_player_health: () => number;
   pixia_runtime_player_max_health: () => number;
   pixia_runtime_active_scene: () => number;
+  pixia_runtime_camera_x: () => number;
+  pixia_runtime_camera_y: () => number;
+  pixia_runtime_camera_zoom: () => number;
+  pixia_runtime_camera_shake_x: () => number;
+  pixia_runtime_camera_shake_y: () => number;
   pixia_runtime_last_sound_ptr: () => number;
   pixia_runtime_last_sound_len: () => number;
   pixia_runtime_animation_count: () => number;
@@ -241,6 +246,11 @@ export interface RuntimeEngine {
   playerHealth(): number;
   playerMaxHealth(): number;
   activeScene(): number;
+  cameraX(): number;
+  cameraY(): number;
+  cameraZoom(): number;
+  cameraShakeX(): number;
+  cameraShakeY(): number;
   lastSound(): string;
   animationCount(): number;
   animationOwner(index: number): number;
@@ -298,6 +308,11 @@ export async function compileRuntime(
     playerHealth: () => wasm.pixia_runtime_player_health(),
     playerMaxHealth: () => wasm.pixia_runtime_player_max_health(),
     activeScene: () => wasm.pixia_runtime_active_scene(),
+    cameraX: () => wasm.pixia_runtime_camera_x(),
+    cameraY: () => wasm.pixia_runtime_camera_y(),
+    cameraZoom: () => wasm.pixia_runtime_camera_zoom(),
+    cameraShakeX: () => wasm.pixia_runtime_camera_shake_x(),
+    cameraShakeY: () => wasm.pixia_runtime_camera_shake_y(),
     lastSound: () => {
       const ptr = wasm.pixia_runtime_last_sound_ptr();
       const len = wasm.pixia_runtime_last_sound_len();
@@ -397,6 +412,10 @@ export interface RuntimeStats {
   playerHealth: number;
   playerMaxHealth: number;
   activeScene: number;
+  cameraX: number;
+  cameraY: number;
+  cameraZoom: number;
+  cameraShake: number;
 }
 
 interface EntityVisual {
@@ -466,12 +485,30 @@ export class RuntimeRenderer {
     this.animationFrames.clear();
     for (const [owner, frame] of frames) this.animationFrames.set(owner, frame);
   }
+
+  setCamera(camera: {
+    x: number;
+    y: number;
+    zoom: number;
+    shakeX: number;
+    shakeY: number;
+  }): void {
+    this.cameraX = camera.x;
+    this.cameraY = camera.y;
+    this.cameraZoom = Math.max(0.25, Math.min(4, camera.zoom || 1));
+    this.cameraShakeX = camera.shakeX;
+    this.cameraShakeY = camera.shakeY;
+  }
   private readonly vertexData = new Float32Array(MAX_VERTICES * VERTEX_FLOATS);
   private readonly tileMap = new Map<number, AtlasRect>();
   private backgroundRect: AtlasRect | null = null;
   private sceneBackground: readonly [number, number, number] = [12 / 255, 14 / 255, 20 / 255];
   private playerStateIndex: number | null = null;
   private cameraX = 0;
+  private cameraY = 0;
+  private cameraZoom = 1;
+  private cameraShakeX = 0;
+  private cameraShakeY = 0;
   private lastPlayerVy = 0;
   private readonly particles = Array.from({ length: 64 }, () => ({
     active: false,
@@ -824,40 +861,26 @@ export class RuntimeRenderer {
     tick: number,
   ): void {
     if (this.destroyed) return;
-    const follow = this.sceneWidth > 960 && this.playerStateIndex !== null;
     let scale: number;
     let offsetX: number;
     let offsetY: number;
-    if (follow && this.playerStateIndex !== null) {
-      scale = this.cssHeight / this.sceneHeight;
-      const viewW = this.cssWidth / scale;
-      const o = this.playerStateIndex * 8;
-      const prevX = prev[o + 1] ?? 0;
-      const curX = current[o + 1] ?? prevX;
-      const px = prevX + (curX - prevX) * alpha;
-      const prevVx = prev[o + 3] ?? 0;
-      const curVx = current[o + 3] ?? prevVx;
-      const vx = prevVx + (curVx - prevVx) * alpha;
-      const lookahead = Math.max(-80, Math.min(80, vx * 0.18));
-      const maxCam = Math.max(0, this.sceneWidth - viewW);
-      const desired = Math.max(
-        0,
-        Math.min(maxCam, px + 16 + lookahead - viewW * 0.45),
-      );
-      const deadzone = viewW * 0.1;
-      const diff = desired - this.cameraX;
-      if (diff > deadzone) this.cameraX += diff - deadzone;
-      else if (diff < -deadzone) this.cameraX += diff + deadzone;
-      this.cameraX = Math.max(0, Math.min(maxCam, this.cameraX));
-      offsetX = -this.cameraX * scale;
-      offsetY = 0;
+    const cameraActive =
+      this.sceneWidth > 960 ||
+      this.cameraX !== 0 ||
+      this.cameraY !== 0 ||
+      Math.abs(this.cameraZoom - 1) > 0.001 ||
+      this.cameraShakeX !== 0 ||
+      this.cameraShakeY !== 0;
+    if (cameraActive) {
+      scale = (this.cssHeight / this.sceneHeight) * this.cameraZoom;
+      offsetX = -(this.cameraX + this.cameraShakeX) * scale;
+      offsetY = -(this.cameraY + this.cameraShakeY) * scale;
     } else {
       scale = Math.min(this.cssWidth / this.sceneWidth, this.cssHeight / this.sceneHeight);
       offsetX = (this.cssWidth - this.sceneWidth * scale) / 2;
       offsetY = (this.cssHeight - this.sceneHeight * scale) / 2;
-      this.cameraX = 0;
     }
-    const backgroundOffsetX = this.backgroundRect ? -this.cameraX * 0.35 : 0;
+    const backgroundOffsetX = this.backgroundRect ? -(this.cameraX + this.cameraShakeX) * 0.35 : 0;
     this.updateParticles(prev, current, alpha, tick);
     if (this.gl) {
       this.renderWebGL(prev, current, alpha, tick, scale, offsetX, offsetY, backgroundOffsetX);
@@ -1301,6 +1324,10 @@ export class RuntimeShell {
       playerHealth: this.engine.playerHealth(),
       playerMaxHealth: this.engine.playerMaxHealth(),
       activeScene: this.engine.activeScene(),
+      cameraX: this.engine.cameraX(),
+      cameraY: this.engine.cameraY(),
+      cameraZoom: this.engine.cameraZoom(),
+      cameraShake: Math.hypot(this.engine.cameraShakeX(), this.engine.cameraShakeY()),
     };
   }
 
@@ -1315,6 +1342,13 @@ export class RuntimeShell {
     this.prev.set(this.current);
     this.lastCoinValue = this.engine.variableCount() > 0 ? this.engine.variableValue(0) : 0;
     this.syncAnimationFrames();
+    this.renderer.setCamera({
+      x: this.engine.cameraX(),
+      y: this.engine.cameraY(),
+      zoom: this.engine.cameraZoom(),
+      shakeX: this.engine.cameraShakeX(),
+      shakeY: this.engine.cameraShakeY(),
+    });
     this.renderer.render(this.prev, this.current, 0, 0);
     this.onStats(this.collectStats(0, 0, 0));
   }
@@ -1360,6 +1394,13 @@ export class RuntimeShell {
       }
       const alpha = Math.min(1, Math.max(0, this.accumulator / FIXED_DT));
       this.syncAnimationFrames();
+      this.renderer.setCamera({
+        x: this.engine.cameraX(),
+        y: this.engine.cameraY(),
+        zoom: this.engine.cameraZoom(),
+        shakeX: this.engine.cameraShakeX(),
+        shakeY: this.engine.cameraShakeY(),
+      });
       this.renderer.render(this.prev, this.current, alpha, this.engine.tickCount());
 
       this.fpsFrames += 1;

@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -180,6 +180,36 @@ pub extern "C" fn pixia_runtime_player_max_health() -> f32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_active_scene() -> u32 {
     with_engine(|| 0, |engine| engine.active_scene_index() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_camera_x() -> f32 {
+    with_engine(|| 0.0, |engine| engine.camera_x())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_camera_y() -> f32 {
+    with_engine(|| 0.0, |engine| engine.camera_y())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_camera_zoom() -> f32 {
+    with_engine(|| 1.0, |engine| engine.camera_zoom())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_camera_shake_x() -> f32 {
+    with_engine(|| 0.0, |engine| engine.camera_shake_x())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_camera_shake_y() -> f32 {
+    with_engine(|| 0.0, |engine| engine.camera_shake_y())
 }
 
 #[cfg(target_arch = "wasm32")]

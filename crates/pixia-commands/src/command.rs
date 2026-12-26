@@ -1,7 +1,7 @@
 use pixia_ir::{
-    Animation, AutotileMode, Behaviour, BehaviourCard, Component, ComponentKind, Entity,
-    FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell, TileLayer, TileProperties,
-    TilePropertiesEntry, Transform, ValidationError,
+    Animation, AutotileMode, Behaviour, BehaviourCard, CameraSettings, Component, ComponentKind,
+    Entity, FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell, TileLayer,
+    TileProperties, TilePropertiesEntry, Transform, ValidationError,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -203,6 +203,7 @@ pub enum ChangeKind {
     StateMachineUpdated,
     LayerSettingsUpdated,
     TilePropertiesUpdated,
+    SceneCameraUpdated,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -344,6 +345,10 @@ pub enum Command {
         tile: u16,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         properties: Option<TileProperties>,
+    },
+    SetSceneCamera {
+        scene: Id,
+        camera: CameraSettings,
     },
 }
 
@@ -944,6 +949,13 @@ impl Command {
                     project.tile_properties.sort_by_key(|entry| entry.tile);
                 }
             }
+            Self::SetSceneCamera { scene, camera } => {
+                let si = scene_idx(project, *scene)?;
+                if project.scenes[si].camera == *camera {
+                    return Err(CommandError::NoChange);
+                }
+                project.scenes[si].camera = camera.clone();
+            }
         }
         Ok(())
     }
@@ -987,6 +999,7 @@ impl IrCommand for Command {
             }
             Self::SetLayerSettings { .. } => "تغییر تنظیمات لایه".to_string(),
             Self::SetTileProperties { tile, .. } => format!("تغییر ویژگی کاشی {tile}"),
+            Self::SetSceneCamera { .. } => "تنظیم دوربین صحنه".to_string(),
         }
     }
 
@@ -1033,6 +1046,7 @@ impl IrCommand for Command {
             }
             Self::SetLayerSettings { .. } => "Change layer settings".to_string(),
             Self::SetTileProperties { tile, .. } => format!("Change tile {tile} properties"),
+            Self::SetSceneCamera { .. } => "Adjust scene camera".to_string(),
         }
     }
 
@@ -1298,6 +1312,13 @@ impl IrCommand for Command {
                     properties: old,
                 })
             }
+            Self::SetSceneCamera { scene, .. } => {
+                let si = scene_idx(before, *scene)?;
+                Ok(Self::SetSceneCamera {
+                    scene: *scene,
+                    camera: before.scenes[si].camera.clone(),
+                })
+            }
         }
     }
 
@@ -1456,6 +1477,9 @@ impl IrCommand for Command {
             Self::SetTileProperties { tile, .. } => {
                 vec![ChangeEvent::new(ChangeKind::TilePropertiesUpdated)
                     .at_field(format!("tile:{tile}"))]
+            }
+            Self::SetSceneCamera { scene, .. } => {
+                vec![ChangeEvent::new(ChangeKind::SceneCameraUpdated).in_scene(*scene)]
             }
         }
     }
@@ -1728,4 +1752,35 @@ mod tests {
         assert_eq!(tile_layer.get_tile(255, 255), 1);
         assert_eq!(tile_layer.get_tile(250, 250), 1);
     }
+    #[test]
+    fn scene_camera_command_undoes_and_redo_exactly() {
+        let project = crate::starter_project("Camera");
+        let before = serialize_project(&project).unwrap();
+        let scene = project.scenes[0].id;
+        let camera = CameraSettings {
+            stiffness: 4.5,
+            lookahead: 120.0,
+            zoom: 1.25,
+            pixel_perfect: false,
+            zoom_zones: vec![pixia_ir::ZoomZone {
+                x: 100.0,
+                y: 0.0,
+                width: 200.0,
+                height: 300.0,
+                zoom: 1.5,
+            }],
+            ..CameraSettings::default()
+        };
+        let mut bus = crate::CommandBus::new(project).unwrap();
+        bus.execute_one(Actor::User, Command::SetSceneCamera { scene, camera: camera.clone() })
+            .unwrap();
+        assert_eq!(bus.project().scenes[0].camera, camera);
+        assert_eq!(bus.project().scenes[0].camera.zoom_zones.len(), 1);
+        let after = serialize_project(bus.project()).unwrap();
+        assert!(bus.undo().unwrap().is_some());
+        assert_eq!(serialize_project(bus.project()).unwrap(), before);
+        assert!(bus.redo().unwrap().is_some());
+        assert_eq!(serialize_project(bus.project()).unwrap(), after);
+    }
+
 }

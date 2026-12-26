@@ -13,8 +13,8 @@ use pixia_ir::{
 };
 use pixia_physics::{
     BodyConfig, MotorConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation,
-    TileMapCollision, ALL_ACTIONS, DEFAULT_SEED, LAYER_TRIGGER, TILE_HAZARD, TILE_ICE, TILE_LADDER,
-    TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
+    TileMapCollision, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER, TILE_HAZARD, TILE_ICE,
+    TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
 };
 use serde::{Deserialize, Serialize};
 
@@ -315,6 +315,52 @@ fn eval_condition(
     }
 }
 
+const CAMERA_VIEW_WIDTH: f32 = 960.0;
+const CAMERA_VIEW_HEIGHT: f32 = 540.0;
+
+#[derive(Debug, Clone)]
+struct PanRuntime {
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    elapsed: u32,
+    total: u32,
+}
+
+#[derive(Debug, Clone)]
+struct CameraRuntime {
+    x: f32,
+    y: f32,
+    zoom: f32,
+    target_zoom: f32,
+    trauma: f32,
+    shake_x: f32,
+    shake_y: f32,
+    shake_decay_override: Option<f32>,
+    pan: Option<PanRuntime>,
+    zoom_override: Option<f32>,
+    follow_override: Option<Id>,
+}
+
+impl Default for CameraRuntime {
+    fn default() -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            zoom: 1.0,
+            target_zoom: 1.0,
+            trauma: 0.0,
+            shake_x: 0.0,
+            shake_y: 0.0,
+            shake_decay_override: None,
+            pan: None,
+            zoom_override: None,
+            follow_override: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RuntimeEngine {
     sim: Simulation,
@@ -344,6 +390,7 @@ pub struct RuntimeEngine {
     anim_event_log: Vec<String>,
     anim_event_serial: u32,
     last_anim_event: String,
+    camera: CameraRuntime,
 }
 
 impl RuntimeEngine {
@@ -404,7 +451,9 @@ impl RuntimeEngine {
             anim_event_log: Vec::new(),
             anim_event_serial: 0,
             last_anim_event: String::new(),
+            camera: CameraRuntime::default(),
         };
+        engine.reset_camera();
         engine.machines = engine.build_machines();
         engine.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         engine.flush_pending_deaths();
@@ -456,6 +505,7 @@ impl RuntimeEngine {
         if let Some(scene_index) = self.pending_scene.take() {
             self.switch_scene(scene_index);
         }
+        self.update_camera();
         self.update_animations();
         self.sim.tick_hash()
     }
@@ -669,9 +719,243 @@ impl RuntimeEngine {
         self.sim.set_input(0);
         self.damage_cooldown = 0;
         self.reset_animations();
+        self.reset_camera();
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
         self.pending_scene = None;
+    }
+
+    fn reset_camera(&mut self) {
+        let settings = self
+            .data
+            .scenes
+            .get(self.active_scene)
+            .map(|scene| scene.camera.clone())
+            .unwrap_or_default();
+        self.camera = CameraRuntime {
+            x: 0.0,
+            y: 0.0,
+            zoom: settings.zoom,
+            target_zoom: settings.zoom,
+            trauma: 0.0,
+            shake_x: 0.0,
+            shake_y: 0.0,
+            shake_decay_override: None,
+            pan: None,
+            zoom_override: None,
+            follow_override: None,
+        };
+    }
+
+    fn resolve_follow_target(&self, target: &str) -> Option<Option<Id>> {
+        let trimmed = target.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("player") {
+            return Some(None);
+        }
+        if let Ok(raw) = trimmed.parse::<u64>() {
+            return Some(Some(Id(raw)));
+        }
+        for (id, tags) in &self.entity_tags {
+            if tags.iter().any(|tag| tag.eq_ignore_ascii_case(trimmed)) {
+                return Some(Some(*id));
+            }
+        }
+        if let Some(scene) = self.data.scenes.get(self.active_scene) {
+            for entity in &scene.entities {
+                if entity
+                    .name
+                    .to_ascii_lowercase()
+                    .contains(&trimmed.to_ascii_lowercase())
+                {
+                    return Some(Some(entity.id));
+                }
+            }
+        }
+        None
+    }
+
+    fn update_camera(&mut self) {
+        let Some(scene) = self.data.scenes.get(self.active_scene) else {
+            return;
+        };
+        let settings = scene.camera.clone();
+        let scene_w = scene.width;
+        let scene_h = scene.height;
+
+        // Evaluate zoom from overrides / zoom zones.
+        let mut target_zoom = self.camera.zoom_override.unwrap_or(settings.zoom);
+        if self.camera.zoom_override.is_none() && !settings.zoom_zones.is_empty() {
+            let target_id = self.camera.follow_override.or(self.player_id);
+            if let Some(id) = target_id {
+                if let Some(entity) = self.sim.entities().iter().find(|entity| entity.id == id) {
+                    let width = entity.body.map_or(32.0, |body| body.width);
+                    let height = entity.body.map_or(32.0, |body| body.height);
+                    let cx = entity.x
+                        + entity.body.map_or(0.0, |body| body.offset_x)
+                        + width * 0.5;
+                    let cy = entity.y
+                        + entity.body.map_or(0.0, |body| body.offset_y)
+                        + height * 0.5;
+                    for zone in &settings.zoom_zones {
+                        if cx >= zone.x
+                            && cx <= zone.x + zone.width
+                            && cy >= zone.y
+                            && cy <= zone.y + zone.height
+                        {
+                            target_zoom = zone.zoom;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        self.camera.target_zoom = target_zoom;
+        let zoom_k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
+        self.camera.zoom += (target_zoom - self.camera.zoom) * zoom_k;
+        let view_w = CAMERA_VIEW_WIDTH / self.camera.zoom.max(0.01);
+        let view_h = CAMERA_VIEW_HEIGHT / self.camera.zoom.max(0.01);
+
+        let panning = self.camera.pan.is_some();
+        if let Some(mut pan) = self.camera.pan.take() {
+            pan.elapsed = pan.elapsed.saturating_add(1);
+            let t = if pan.total == 0 {
+                1.0
+            } else {
+                (pan.elapsed as f32 / pan.total as f32).clamp(0.0, 1.0)
+            };
+            let smooth = t * t * (3.0 - 2.0 * t);
+            self.camera.x = pan.from_x + (pan.to_x - pan.from_x) * smooth;
+            self.camera.y = pan.from_y + (pan.to_y - pan.from_y) * smooth;
+            if t < 1.0 {
+                self.camera.pan = Some(pan);
+            }
+        }
+
+        if !panning && settings.follow {
+            let target_id = self.camera.follow_override.or(self.player_id);
+            if let Some(id) = target_id {
+                if let Some(entity) = self.sim.entities().iter().find(|entity| entity.id == id) {
+                    let width = entity.body.map_or(32.0, |body| body.width);
+                    let height = entity.body.map_or(32.0, |body| body.height);
+                    let cx = entity.x
+                        + entity.body.map_or(0.0, |body| body.offset_x)
+                        + width * 0.5;
+                    let cy = entity.y
+                        + entity.body.map_or(0.0, |body| body.offset_y)
+                        + height * 0.5;
+                    let lookahead = (entity.vx * 0.18)
+                        .clamp(-settings.lookahead, settings.lookahead);
+                    let desired_cx = cx + lookahead;
+                    let desired_cy = cy;
+                    let cam_cx = self.camera.x + view_w * 0.5;
+                    let cam_cy = self.camera.y + view_h * 0.5;
+                    let dz_x = view_w * settings.deadzone_x;
+                    let dz_y = view_h * settings.deadzone_y;
+                    let mut goal_x = self.camera.x;
+                    let mut goal_y = self.camera.y;
+                    let dx = desired_cx - cam_cx;
+                    if dx > dz_x {
+                        goal_x += dx - dz_x;
+                    } else if dx < -dz_x {
+                        goal_x += dx + dz_x;
+                    }
+                    let dy = desired_cy - cam_cy;
+                    if dy > dz_y {
+                        goal_y += dy - dz_y;
+                    } else if dy < -dz_y {
+                        goal_y += dy + dz_y;
+                    }
+                    let k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
+                    self.camera.x += (goal_x - self.camera.x) * k;
+                    self.camera.y += (goal_y - self.camera.y) * k;
+                }
+            }
+        }
+
+        if settings.bounds {
+            let max_x = (scene_w - view_w).max(0.0);
+            let max_y = (scene_h - view_h).max(0.0);
+            self.camera.x = self.camera.x.clamp(0.0, max_x);
+            self.camera.y = self.camera.y.clamp(0.0, max_y);
+        }
+
+        // Trauma-based shake decays linearly and is seeded by the fixed tick.
+        if self.camera.trauma > 0.0 {
+            let decay = self
+                .camera
+                .shake_decay_override
+                .unwrap_or(settings.shake_decay)
+                .max(0.0);
+            self.camera.trauma = (self.camera.trauma - decay * FIXED_DT).max(0.0);
+            if self.camera.trauma <= 0.0 {
+                self.camera.shake_decay_override = None;
+            }
+        }
+        if self.camera.trauma > 0.0 {
+            let amplitude = 10.0 * self.camera.trauma * self.camera.trauma;
+            let phase = self.tick_count() as f32 * 1.7;
+            self.camera.shake_x = phase.sin() * amplitude;
+            self.camera.shake_y = (phase * 1.31 + 0.7).cos() * amplitude;
+        } else {
+            self.camera.shake_x = 0.0;
+            self.camera.shake_y = 0.0;
+        }
+    }
+
+    pub fn camera_x(&self) -> f32 {
+        if self
+            .data
+            .scenes
+            .get(self.active_scene)
+            .map_or(true, |scene| scene.camera.pixel_perfect)
+        {
+            self.camera.x.round()
+        } else {
+            self.camera.x
+        }
+    }
+
+    pub fn camera_y(&self) -> f32 {
+        if self
+            .data
+            .scenes
+            .get(self.active_scene)
+            .map_or(true, |scene| scene.camera.pixel_perfect)
+        {
+            self.camera.y.round()
+        } else {
+            self.camera.y
+        }
+    }
+
+    pub fn camera_zoom(&self) -> f32 {
+        self.camera.zoom
+    }
+
+    pub fn camera_shake_x(&self) -> f32 {
+        if self
+            .data
+            .scenes
+            .get(self.active_scene)
+            .map_or(true, |scene| scene.camera.pixel_perfect)
+        {
+            self.camera.shake_x.round()
+        } else {
+            self.camera.shake_x
+        }
+    }
+
+    pub fn camera_shake_y(&self) -> f32 {
+        if self
+            .data
+            .scenes
+            .get(self.active_scene)
+            .map_or(true, |scene| scene.camera.pixel_perfect)
+        {
+            self.camera.shake_y.round()
+        } else {
+            self.camera.shake_y
+        }
     }
 
     fn reverse_patrol(&mut self, id: Id) {
@@ -898,6 +1182,35 @@ impl RuntimeEngine {
                     self.patrol_directions.push((id, direction));
                 }
                 self.sim.set_velocity_x(id, direction * speed.max(0.0));
+            }
+            BehaviourAction::CameraShake { strength, duration } => {
+                self.camera.trauma = self.camera.trauma.max(strength.clamp(0.0, 1.0));
+                if *duration > 0.0 {
+                    self.camera.shake_decay_override = Some(
+                        (self.camera.trauma / duration.max(0.05)).max(0.01),
+                    );
+                }
+            }
+            BehaviourAction::CameraPan { x, y, duration } => {
+                let view_w = CAMERA_VIEW_WIDTH / self.camera.zoom.max(0.01);
+                let view_h = CAMERA_VIEW_HEIGHT / self.camera.zoom.max(0.01);
+                let total = (*duration * 60.0).round().max(1.0) as u32;
+                self.camera.pan = Some(PanRuntime {
+                    from_x: self.camera.x,
+                    from_y: self.camera.y,
+                    to_x: *x - view_w * 0.5,
+                    to_y: *y - view_h * 0.5,
+                    elapsed: 0,
+                    total,
+                });
+            }
+            BehaviourAction::CameraZoom { zoom, .. } => {
+                self.camera.zoom_override = Some(zoom.clamp(0.25, 4.0));
+            }
+            BehaviourAction::CameraFollow { target } => {
+                if let Some(resolved) = self.resolve_follow_target(target) {
+                    self.camera.follow_override = resolved;
+                }
             }
         }
     }

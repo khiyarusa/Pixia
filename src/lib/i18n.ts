@@ -21,7 +21,11 @@ export type BehaviourActionId =
   | 'reachGoal'
   | 'playSound'
   | 'destroySelf'
-  | 'patrol';
+  | 'patrol'
+  | 'cameraShake'
+  | 'cameraPan'
+  | 'cameraZoom'
+  | 'cameraFollow';
 
 export interface BehaviourUiCopy {
   targetGlobal: string;
@@ -44,6 +48,12 @@ export interface BehaviourUiCopy {
   scene: string;
   clip: string;
   volume: string;
+  strength: string;
+  duration: string;
+  panX: string;
+  panY: string;
+  zoom: string;
+  followTarget: string;
   triggers: Record<BehaviourTriggerId, string>;
   actions: Record<BehaviourActionId, string>;
 }
@@ -197,6 +207,27 @@ export interface EditorCopy {
     remove: string;
     warnings: string;
     needAnimation: string;
+  };
+  cameraUi: {
+    title: string;
+    follow: string;
+    stiffness: string;
+    lookahead: string;
+    deadzoneX: string;
+    deadzoneY: string;
+    bounds: string;
+    zoom: string;
+    pixelPerfect: string;
+    shakeDecay: string;
+    zoomZones: string;
+    addZone: string;
+    removeZone: string;
+    zoneX: string;
+    zoneY: string;
+    zoneWidth: string;
+    zoneHeight: string;
+    zoneZoom: string;
+    previewLabel: string;
   };
   tilemapUi: {
     layerSettings: string;
@@ -636,6 +667,27 @@ export const COPY: Record<Lang, Copy> = {
         warnings: 'هشدار',
         needAnimation: 'اول یه انیمیشن بساز.',
       },
+      cameraUi: {
+        title: 'دوربین',
+        follow: 'دنبال بازیکن بره',
+        stiffness: 'نرمی حرکت',
+        lookahead: 'نگاه به جلو',
+        deadzoneX: 'حاشیهٔ افقی',
+        deadzoneY: 'حاشیهٔ عمودی',
+        bounds: 'محدود به صحنه',
+        zoom: 'زوم پایه',
+        pixelPerfect: 'پیکسل‌کامل (بدون لرزش تصویر)',
+        shakeDecay: 'افت لرزش',
+        zoomZones: 'نواحی زوم',
+        addZone: 'ناحیهٔ زوم تازه',
+        removeZone: 'برداشتن ناحیه',
+        zoneX: 'افق ناحیه',
+        zoneY: 'عمق ناحیه',
+        zoneWidth: 'پهنای ناحیه',
+        zoneHeight: 'بلندی ناحیه',
+        zoneZoom: 'زوم ناحیه',
+        previewLabel: 'کادر دوربین',
+      },
       tilemapUi: {
         layerSettings: 'تنظیمات لایه',
         tileProperties: 'ویژگی کاشی',
@@ -873,6 +925,12 @@ export const COPY: Record<Lang, Copy> = {
         scene: 'صحنه',
         clip: 'صدا',
         volume: 'بلندی',
+        strength: 'شدت لرزش',
+        duration: 'مدت (ثانیه)',
+        panX: 'افق هدف',
+        panY: 'عمق هدف',
+        zoom: 'زوم',
+        followTarget: 'دنبال‌کننده',
         triggers: {
           onStart: 'بازی شروع بشه',
           onUpdate: 'هر لحظه',
@@ -893,6 +951,10 @@ export const COPY: Record<Lang, Copy> = {
           playSound: 'صدا پخش کن',
           destroySelf: 'خودش رو بردار',
           patrol: 'گشت بزن',
+          cameraShake: 'دوربین بلرزه',
+          cameraPan: 'دوربین بره اون‌جا',
+          cameraZoom: 'زوم دوربین عوض بشه',
+          cameraFollow: 'دوربین دنبالش کنه',
         },
       },
     },
@@ -1110,6 +1172,27 @@ export const COPY: Record<Lang, Copy> = {
         remove: 'Remove',
         warnings: 'Warnings',
         needAnimation: 'Create an animation first.',
+      },
+      cameraUi: {
+        title: 'Camera',
+        follow: 'Follow the player',
+        stiffness: 'Follow softness',
+        lookahead: 'Look ahead',
+        deadzoneX: 'Deadzone X',
+        deadzoneY: 'Deadzone Y',
+        bounds: 'Clamp to scene',
+        zoom: 'Base zoom',
+        pixelPerfect: 'Pixel-perfect (no shimmer)',
+        shakeDecay: 'Shake decay',
+        zoomZones: 'Zoom zones',
+        addZone: 'Add zoom zone',
+        removeZone: 'Remove zone',
+        zoneX: 'Zone X',
+        zoneY: 'Zone Y',
+        zoneWidth: 'Zone width',
+        zoneHeight: 'Zone height',
+        zoneZoom: 'Zone zoom',
+        previewLabel: 'Camera frame',
       },
       tilemapUi: {
         layerSettings: 'Layer settings',
@@ -1348,6 +1431,12 @@ export const COPY: Record<Lang, Copy> = {
         scene: 'Scene',
         clip: 'Sound',
         volume: 'Volume',
+        strength: 'Shake strength',
+        duration: 'Duration (s)',
+        panX: 'Target X',
+        panY: 'Target Y',
+        zoom: 'Zoom',
+        followTarget: 'Follow target',
         triggers: {
           onStart: 'the game starts',
           onUpdate: 'every tick',
@@ -1368,6 +1457,10 @@ export const COPY: Record<Lang, Copy> = {
           playSound: 'play a sound',
           destroySelf: 'remove itself',
           patrol: 'patrol back and forth',
+          cameraShake: 'shake the camera',
+          cameraPan: 'pan the camera there',
+          cameraZoom: 'zoom the camera',
+          cameraFollow: 'follow that target',
         },
       },
     },
