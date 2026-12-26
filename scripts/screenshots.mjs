@@ -604,9 +604,92 @@ try {
       );
     }
 
+    // ---- Stage 05: platformer motor/body components + feel sliders ----
+    await page.locator('[data-testid="tile-1"]').click();
+    await page.locator('[data-testid="layer-ground"]').click();
+    await page.locator('[data-testid="tool-brush"]').click();
+    const beforeFloor = await undoDepth(page);
+    await dragWorld(page, viewport, { x: 0.5 * 32, y: 13.5 * 32 }, { x: 20.5 * 32, y: 13.5 * 32 }, 20);
+    await waitForAttr(page, 'data-undo-depth', beforeFloor + 1);
+    await page.locator('[data-testid="tool-select"]').click();
+    await page.locator('[data-testid="layer-ground"]').click();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+    );
+    await clickWorld(page, viewport, 800, 80);
+    await waitForAttr(page, 'data-selected-count', 0);
+    const heroCenterX = viewport.tag === '1280x800' ? 123 : 240;
+    await clickWorld(page, viewport, heroCenterX, 208);
+    await waitForAttr(page, 'data-selected-count', 1);
+    await page.locator('[data-section="scene"]').click();
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="inspector"]')?.classList.contains('open'),
+    );
+    const beforePhysics = await undoDepth(page);
+    await page.locator('[data-testid="add-motor"]').click();
+    await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="motor-card"]')));
+    check(
+      (await undoDepth(page)) === beforePhysics + 1,
+      `${viewport.tag} adding platformer motor is one transaction`,
+    );
+    await page.locator('[data-testid="add-body"]').click();
+    await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="body-card"]')));
+    check(
+      (await undoDepth(page)) === beforePhysics + 2,
+      `${viewport.tag} adding collision body is one transaction`,
+    );
+    const defaultCoyote = await page.locator('[data-testid="motor-coyoteTime"]').inputValue();
+    check(defaultCoyote === '0.1', `${viewport.tag} default coyote time is 0.1s (${defaultCoyote})`);
+    await page.locator('[data-testid="motor-coyoteTime"]').evaluate((el) => {
+      const input = el;
+      input.value = '0.15';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForAttr(page, 'data-undo-depth', beforePhysics + 3);
+    await page.locator('[data-testid="motor-fallMultiplier"]').evaluate((el) => {
+      const input = el;
+      input.value = '1.8';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForAttr(page, 'data-undo-depth', beforePhysics + 4);
+    await page.locator('[data-testid="motor-apexHang"]').evaluate((el) => {
+      const input = el;
+      input.value = '0.6';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await waitForAttr(page, 'data-undo-depth', beforePhysics + 5);
+    check(
+      /apex|اوج/i.test(
+        (await page.locator('[data-testid="undo-btn"]').getAttribute('title')) ?? '',
+      ),
+      `${viewport.tag} motor slider edit has human fa/en history label`,
+    );
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
+    await waitForPaint(page);
+    check(
+      await page.locator('[data-testid="motor-card"]').isVisible(),
+      `${viewport.tag} motor sliders visible in inspector`,
+    );
+    check(
+      await page.locator('[data-testid="body-card"]').isVisible(),
+      `${viewport.tag} body component visible in inspector`,
+    );
+    captureAndCompare(`physics-en-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+    captureAndCompare(`physics-fa-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+
     // ---- Stage 04: Play runs the compiled IR on the real WASM runtime ----
     await page.waitForFunction(() => !document.querySelector('.toast.show'));
     const undoBeforePlay = await undoDepth(page);
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+    });
     await page.locator('[data-testid="play-btn"]').click();
     await page.waitForFunction(
       () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'true',
@@ -626,9 +709,6 @@ try {
         'webgl2',
       `${viewport.tag} runtime uses WebGL2 batched renderer`,
     );
-    await page.waitForFunction(
-      () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-count')) >= 5,
-    );
     await waitForPaint(page);
     const runtimeShot = await page.screenshot();
     check(
@@ -645,6 +725,25 @@ try {
     await waitForPaint(page);
 
     if (viewport.tag === '1280x800') {
+      // Live runtime run for F9 performance probe + input + physics checks.
+      await page.evaluate(() => {
+        window.__PIXIA_FREEZE_RUNTIME__ = false;
+      });
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(
+        () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+      );
+      await page.locator('[data-testid="play-btn"]').click();
+      await page.waitForFunction(
+        () =>
+          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+          'true',
+      );
+      await page.waitForFunction(
+        () =>
+          Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-count')) >=
+          5,
+      );
       // F9 performance overlay: FPS, tick ms, draw calls within budgets.
       await page.keyboard.press('F9');
       await page.waitForFunction(
@@ -710,6 +809,26 @@ try {
         await page.locator('[data-testid="runtime-shell"]').getAttribute('data-player-x'),
       );
       check(afterX > beforeX + 20, `player moved right (${beforeX.toFixed(1)} -> ${afterX.toFixed(1)})`);
+
+      // Grounded body + motor live in the WASM simulation: Space jumps.
+      await page.waitForFunction(
+        () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-player-y')) > 380,
+        undefined,
+        { timeout: 4000 },
+      );
+      const groundY = Number(
+        await page.locator('[data-testid="runtime-shell"]').getAttribute('data-player-y'),
+      );
+      await page.keyboard.down('Space');
+      await page.waitForFunction(
+        (ground) =>
+          Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-player-y')) <
+          ground - 15,
+        groundY,
+        { timeout: 2000 },
+      );
+      await page.keyboard.up('Space');
+      check(true, 'Space jumps the grounded player through the Rust platformer motor');
 
       await page.keyboard.press('Escape');
       await page.waitForFunction(

@@ -446,6 +446,13 @@ fn validate_component(
             non_negative(entity, "platformerMotor.coyoteTime", c.coyote_time)?;
             non_negative(entity, "platformerMotor.jumpBuffer", c.jump_buffer)?;
             non_negative(entity, "platformerMotor.maxFall", c.max_fall)?;
+            non_negative(entity, "platformerMotor.gravity", c.gravity)?;
+            positive(entity, "platformerMotor.fallMultiplier", c.fall_multiplier)?;
+            positive(entity, "platformerMotor.apexHang", c.apex_hang)?;
+            non_negative(entity, "platformerMotor.apexThreshold", c.apex_threshold)?;
+            non_negative(entity, "platformerMotor.groundAccel", c.ground_accel)?;
+            non_negative(entity, "platformerMotor.airAccel", c.air_accel)?;
+            non_negative(entity, "platformerMotor.friction", c.friction)?;
         }
         Component::Health(c) => {
             positive(entity, "health.max", c.max)?;

@@ -23,9 +23,11 @@
   import type { RendererKind } from './renderer';
   import type {
     AssetDto,
+    BodyDto,
     ChangeEventDto,
     CommandDto,
     EntityDto,
+    PlatformerMotorDto,
     ProjectDto,
     SessionSnapshotDto,
     SpriteDto,
@@ -69,6 +71,61 @@
     { id: 'eraser', icon: 'eraser', testId: 'tool-eraser' },
     { id: 'eyedropper', icon: 'eyedropper', testId: 'tool-eyedropper' },
   ];
+
+  type MotorField =
+    | 'moveSpeed'
+    | 'jumpPower'
+    | 'coyoteTime'
+    | 'jumpBuffer'
+    | 'maxFall'
+    | 'gravity'
+    | 'fallMultiplier'
+    | 'apexHang';
+
+  const MOTOR_SLIDERS: ReadonlyArray<{
+    field: MotorField;
+    min: number;
+    max: number;
+    step: number;
+  }> = [
+    { field: 'moveSpeed', min: 0, max: 600, step: 10 },
+    { field: 'jumpPower', min: 0, max: 900, step: 10 },
+    { field: 'coyoteTime', min: 0, max: 0.3, step: 0.01 },
+    { field: 'jumpBuffer', min: 0, max: 0.3, step: 0.01 },
+    { field: 'maxFall', min: 100, max: 1600, step: 10 },
+    { field: 'gravity', min: 200, max: 4000, step: 50 },
+    { field: 'fallMultiplier', min: 1, max: 3, step: 0.05 },
+    { field: 'apexHang', min: 0.1, max: 1, step: 0.05 },
+  ];
+
+  const DEFAULT_MOTOR: PlatformerMotorDto = {
+    type: 'platformerMotor',
+    moveSpeed: 180,
+    jumpPower: 420,
+    coyoteTime: 0.1,
+    jumpBuffer: 0.12,
+    maxFall: 900,
+    gravity: 1800,
+    fallMultiplier: 1.6,
+    apexHang: 0.5,
+    apexThreshold: 60,
+    groundAccel: 4000,
+    airAccel: 2600,
+    friction: 2600,
+  };
+
+  const DEFAULT_BODY: BodyDto = {
+    type: 'body',
+    kind: 'dynamic',
+    shape: 'aabb',
+    width: 32,
+    height: 32,
+    offsetX: 0,
+    offsetY: 0,
+    layer: 1,
+    mask: 4294967295,
+    trigger: false,
+  };
 
   let canvasApi = $state<EditorCanvasApi | null>(null);
   let activePanel = $state<RailSection | null>(null);
@@ -158,6 +215,21 @@
     selectedEntity
       ? (selectedEntity.components.find(
           (component): component is SpriteDto => component.type === 'sprite',
+        ) ?? null)
+      : null,
+  );
+  const selectedMotor = $derived<PlatformerMotorDto | null>(
+    selectedEntity
+      ? (selectedEntity.components.find(
+          (component): component is PlatformerMotorDto =>
+            component.type === 'platformerMotor',
+        ) ?? null)
+      : null,
+  );
+  const selectedBody = $derived<BodyDto | null>(
+    selectedEntity
+      ? (selectedEntity.components.find(
+          (component): component is BodyDto => component.type === 'body',
         ) ?? null)
       : null,
   );
@@ -376,6 +448,94 @@
       ],
       `تغییر ${labelFa}`,
       `Edit ${labelFa}`,
+    );
+  }
+
+  function formatMotorValue(field: MotorField, value: number): string {
+    if (field === 'coyoteTime' || field === 'jumpBuffer') {
+      return `${Math.round(value * 1000)} ms`;
+    }
+    return String(Math.round(value * 100) / 100);
+  }
+
+  function addPhysicsComponent(kind: 'motor' | 'body'): void {
+    if (!selectedEntity) return;
+    const component = kind === 'motor' ? { ...DEFAULT_MOTOR } : { ...DEFAULT_BODY };
+    const labelFa = kind === 'motor' ? t.addMotor : t.addBody;
+    void applyCommands(
+      [{ type: 'addComponent', entity: selectedEntity.id, component }],
+      labelFa,
+      labelFa,
+    );
+  }
+
+  function editMotorField(
+    field: MotorField,
+    value: number,
+    input: HTMLInputElement,
+  ): void {
+    if (!selectedEntity || !selectedMotor || !Number.isFinite(value)) {
+      input.value = String(selectedMotor?.[field] ?? 0);
+      return;
+    }
+    if (Math.abs(selectedMotor[field] - value) < 1e-6) return;
+    const label = t.motor[field];
+    void applyCommands(
+      [
+        {
+          type: 'setComponentField',
+          entity: selectedEntity.id,
+          kind: 'platformerMotor',
+          field,
+          value: { type: 'number', value },
+        },
+      ],
+      `تغییر ${label}`,
+      `Edit ${label}`,
+    );
+  }
+
+  function editBodyField(
+    field: 'width' | 'height',
+    value: number,
+    input: HTMLInputElement,
+  ): void {
+    if (!selectedEntity || !selectedBody || !Number.isFinite(value) || value <= 0) {
+      input.value = String(selectedBody?.[field] ?? 32);
+      return;
+    }
+    if (Math.abs(selectedBody[field] - value) < 1e-6) return;
+    const label = t.body[field];
+    void applyCommands(
+      [
+        {
+          type: 'setComponentField',
+          entity: selectedEntity.id,
+          kind: 'body',
+          field,
+          value: { type: 'number', value },
+        },
+      ],
+      `تغییر ${label}`,
+      `Edit ${label}`,
+    );
+  }
+
+  function editBodyTrigger(checked: boolean): void {
+    if (!selectedEntity || !selectedBody || selectedBody.trigger === checked) return;
+    const label = t.body.trigger;
+    void applyCommands(
+      [
+        {
+          type: 'setComponentField',
+          entity: selectedEntity.id,
+          kind: 'body',
+          field: 'trigger',
+          value: { type: 'bool', value: checked },
+        },
+      ],
+      `تغییر ${label}`,
+      `Edit ${label}`,
     );
   }
 
@@ -916,6 +1076,94 @@
                 </label>
               {/if}
             </div>
+            {#if selectedMotor}
+              <section class="component-card" data-testid="motor-card">
+                <h3>{t.motorTitle}</h3>
+                {#each MOTOR_SLIDERS as slider (slider.field)}
+                  <label class="slider-field">
+                    <span class="slider-head">
+                      <span>{t.motor[slider.field]}</span>
+                      <em dir="ltr">{formatMotorValue(slider.field, selectedMotor[slider.field])}</em>
+                    </span>
+                    <input
+                      type="range"
+                      min={slider.min}
+                      max={slider.max}
+                      step={slider.step}
+                      value={selectedMotor[slider.field]}
+                      data-testid="motor-{slider.field}"
+                      aria-label={t.motor[slider.field]}
+                      onchange={(event) =>
+                        editMotorField(
+                          slider.field,
+                          Number(event.currentTarget.value),
+                          event.currentTarget,
+                        )}
+                    />
+                  </label>
+                {/each}
+              </section>
+            {:else}
+              <button
+                type="button"
+                class="component-add"
+                data-testid="add-motor"
+                onclick={() => addPhysicsComponent('motor')}
+              >
+                <Icon name="plus" size={15} />
+                <span>{t.addMotor}</span>
+              </button>
+            {/if}
+            {#if selectedBody}
+              <section class="component-card" data-testid="body-card">
+                <h3>{t.bodyTitle}</h3>
+                <div class="field-grid">
+                  <label class="field">
+                    <span>{t.body.width}</span>
+                    <input
+                      type="number"
+                      step="1"
+                      min="1"
+                      value={selectedBody.width}
+                      data-testid="body-width"
+                      onchange={(event) =>
+                        editBodyField('width', Number(event.currentTarget.value), event.currentTarget)}
+                    />
+                  </label>
+                  <label class="field">
+                    <span>{t.body.height}</span>
+                    <input
+                      type="number"
+                      step="1"
+                      min="1"
+                      value={selectedBody.height}
+                      data-testid="body-height"
+                      onchange={(event) =>
+                        editBodyField('height', Number(event.currentTarget.value), event.currentTarget)}
+                    />
+                  </label>
+                </div>
+                <label class="check-field">
+                  <input
+                    type="checkbox"
+                    checked={selectedBody.trigger}
+                    data-testid="body-trigger"
+                    onchange={(event) => editBodyTrigger(event.currentTarget.checked)}
+                  />
+                  <span>{t.body.trigger}</span>
+                </label>
+              </section>
+            {:else}
+              <button
+                type="button"
+                class="component-add"
+                data-testid="add-body"
+                onclick={() => addPhysicsComponent('body')}
+              >
+                <Icon name="plus" size={15} />
+                <span>{t.addBody}</span>
+              </button>
+            {/if}
           </section>
         {:else if selection.length > 1}
           <div class="stat-card">
@@ -1577,6 +1825,86 @@
   .field input:focus-visible {
     outline: 2px solid var(--info);
     outline-offset: 1px;
+  }
+
+  .component-card {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgb(20 22 29 / 0.55);
+  }
+
+  .component-card h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .slider-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .slider-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .slider-head em {
+    font-style: normal;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .slider-field input[type='range'] {
+    width: 100%;
+    accent-color: var(--accent);
+  }
+
+  .check-field {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .check-field input {
+    accent-color: var(--accent);
+  }
+
+  .component-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding-inline: 10px;
+    border-radius: 8px;
+    border: 1px dashed var(--border);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition:
+      border-color var(--dur-hover) ease-out,
+      background var(--dur-hover) ease-out;
+  }
+
+  .component-add:hover {
+    border-color: var(--info);
+    background: rgb(77 163 255 / 0.08);
   }
 
   .asset-tray {

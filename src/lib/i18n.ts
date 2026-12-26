@@ -87,6 +87,22 @@ export interface EditorCopy {
   cmdFill: string;
   cmdPlace: string;
   cmdDelete: string;
+  motorTitle: string;
+  addMotor: string;
+  addBody: string;
+  bodyTitle: string;
+  motor: Record<
+    | 'moveSpeed'
+    | 'jumpPower'
+    | 'coyoteTime'
+    | 'jumpBuffer'
+    | 'maxFall'
+    | 'gravity'
+    | 'fallMultiplier'
+    | 'apexHang',
+    string
+  >;
+  body: Record<'width' | 'height' | 'trigger', string>;
 }
 
 export interface Copy {
@@ -240,6 +256,25 @@ export const COPY: Record<Lang, Copy> = {
       cmdFill: 'پر کردن محدوده',
       cmdPlace: 'گذاشتن روی صحنه',
       cmdDelete: 'حذف',
+      motorTitle: 'حرکت پلتفرمر',
+      addMotor: 'افزودن حرکت پلتفرمر',
+      addBody: 'افزودن بدنهٔ برخورد',
+      bodyTitle: 'بدنهٔ برخورد',
+      motor: {
+        moveSpeed: 'سرعت دویدن',
+        jumpPower: 'قدرت پرش',
+        coyoteTime: 'فرصت لبه',
+        jumpBuffer: 'صبر پرش',
+        maxFall: 'حداکثر سقوط',
+        gravity: 'گرانش',
+        fallMultiplier: 'ضریب سقوط',
+        apexHang: 'مکث اوج',
+      },
+      body: {
+        width: 'عرض',
+        height: 'ارتفاع',
+        trigger: 'ناحیهٔ محرک (فقط رویداد)',
+      },
     },
   },
   en: {
@@ -376,6 +411,25 @@ export const COPY: Record<Lang, Copy> = {
       cmdFill: 'Fill area',
       cmdPlace: 'Place on scene',
       cmdDelete: 'Delete',
+      motorTitle: 'Platformer motor',
+      addMotor: 'Add platformer motor',
+      addBody: 'Add collision body',
+      bodyTitle: 'Collision body',
+      motor: {
+        moveSpeed: 'Run speed',
+        jumpPower: 'Jump power',
+        coyoteTime: 'Coyote time',
+        jumpBuffer: 'Jump buffer',
+        maxFall: 'Max fall speed',
+        gravity: 'Gravity',
+        fallMultiplier: 'Fall multiplier',
+        apexHang: 'Apex hang',
+      },
+      body: {
+        width: 'Width',
+        height: 'Height',
+        trigger: 'Trigger zone (events only)',
+      },
     },
   },
 };

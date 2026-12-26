@@ -1,5 +1,11 @@
-//! Stage 04 deterministic simulation skeleton shared by native tests and WASM.
-//! Stage 05 replaces the movement stub with the platformer motor + collision.
+//! Deterministic fixed-step platformer simulation shared by native tests and
+//! browser/export WASM (docs/01, docs/05, docs/09).
+//!
+//! - Fixed 60 Hz timestep; inputs are an action bitmask.
+//! - Axis-separated swept AABB movement (X then Y), resolution ordered by Id.
+//! - Tile collision from tile properties (ground/collision layers baked by the
+//!   runtime engine); spatial hash broadphase for entity AABBs.
+//! - Pooled buffers: after construction, `step` performs no heap allocation.
 
 use pixia_ir::Id;
 
@@ -16,8 +22,182 @@ pub const ALL_ACTIONS: u32 =
 
 pub const STATE_FLOATS_PER_ENTITY: usize = 8;
 pub const DEFAULT_SEED: u64 = 0x5049_5849_4121_0001;
+pub const SPATIAL_CELL_SIZE: f32 = 128.0;
 
-/// One simulated entity (Transform + optional motor flags in later stages).
+/// Named collision layers (bit flags). Templates assign sensible defaults.
+pub const LAYER_WORLD: u32 = 1 << 0;
+pub const LAYER_PLAYER: u32 = 1 << 1;
+pub const LAYER_ENEMY: u32 = 1 << 2;
+pub const LAYER_PICKUP: u32 = 1 << 3;
+pub const LAYER_TRIGGER: u32 = 1 << 4;
+
+pub const TEMPLATE_MASK_PLAYER: u32 = LAYER_WORLD | LAYER_ENEMY | LAYER_PICKUP | LAYER_TRIGGER;
+pub const TEMPLATE_MASK_ENEMY: u32 = LAYER_WORLD | LAYER_PLAYER | LAYER_TRIGGER;
+pub const TEMPLATE_MASK_WORLD: u32 = LAYER_PLAYER | LAYER_ENEMY;
+pub const TEMPLATE_MASK_PICKUP: u32 = LAYER_PLAYER;
+
+/// Tile property flags (docs/03, docs/05).
+pub const TILE_SOLID: u8 = 1 << 0;
+pub const TILE_ONE_WAY: u8 = 1 << 1;
+pub const TILE_HAZARD: u8 = 1 << 2;
+pub const TILE_TRIGGER: u8 = 1 << 3;
+
+/// Basic palette properties: 1 grass solid, 2 spikes hazard, 3 gem trigger,
+/// 4 one-way platform; unknown non-zero tiles are solid.
+pub fn tile_flags(tile: u16) -> u8 {
+    match tile {
+        0 => 0,
+        1 => TILE_SOLID,
+        2 => TILE_HAZARD,
+        3 => TILE_TRIGGER,
+        4 => TILE_ONE_WAY,
+        _ => TILE_SOLID,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SimBodyKind {
+    Static,
+    Kinematic,
+    Dynamic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BodyConfig {
+    pub kind: SimBodyKind,
+    pub width: f32,
+    pub height: f32,
+    pub offset_x: f32,
+    pub offset_y: f32,
+    pub layer: u32,
+    pub mask: u32,
+    pub trigger: bool,
+}
+
+impl Default for BodyConfig {
+    fn default() -> Self {
+        Self {
+            kind: SimBodyKind::Dynamic,
+            width: 32.0,
+            height: 32.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            layer: LAYER_WORLD,
+            mask: u32::MAX,
+            trigger: false,
+        }
+    }
+}
+
+/// Platformer feel parameters baked from the IR `PlatformerMotor` component.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MotorConfig {
+    pub move_speed: f32,
+    pub jump_power: f32,
+    pub coyote_time: f32,
+    pub jump_buffer: f32,
+    pub max_fall: f32,
+    pub gravity: f32,
+    pub fall_multiplier: f32,
+    pub apex_hang: f32,
+    pub apex_threshold: f32,
+    pub ground_accel: f32,
+    pub air_accel: f32,
+    pub friction: f32,
+}
+
+impl Default for MotorConfig {
+    fn default() -> Self {
+        Self {
+            move_speed: 180.0,
+            jump_power: 420.0,
+            coyote_time: 0.1,
+            jump_buffer: 0.12,
+            max_fall: 900.0,
+            gravity: 1800.0,
+            fall_multiplier: 1.6,
+            apex_hang: 0.5,
+            apex_threshold: 60.0,
+            ground_accel: 4000.0,
+            air_accel: 2600.0,
+            friction: 2600.0,
+        }
+    }
+}
+
+/// Layer/mask matrix check: both sides must accept the other's layer.
+pub fn layers_collide(a_layer: u32, a_mask: u32, b_layer: u32, b_mask: u32) -> bool {
+    (a_layer & b_mask) != 0 && (b_layer & a_mask) != 0
+}
+
+/// Sparse/dense tile collision map with tile property flags.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TileMapCollision {
+    tile_size: u32,
+    cols: u32,
+    rows: u32,
+    props: Vec<u8>,
+}
+
+impl TileMapCollision {
+    pub fn new(width: u32, height: u32, tile_size: u32) -> Self {
+        let tile_size = tile_size.max(1);
+        let cols = width.div_ceil(tile_size).max(1);
+        let rows = height.div_ceil(tile_size).max(1);
+        Self {
+            tile_size,
+            cols,
+            rows,
+            props: vec![0; (cols * rows) as usize],
+        }
+    }
+
+    pub fn tile_size(&self) -> u32 {
+        self.tile_size
+    }
+
+    pub fn set_flags(&mut self, tile_x: u32, tile_y: u32, flags: u8) {
+        if tile_x < self.cols && tile_y < self.rows {
+            self.props[(tile_y * self.cols + tile_x) as usize] = flags;
+        }
+    }
+
+    pub fn set_tile(&mut self, tile_x: u32, tile_y: u32, tile: u16) {
+        self.set_flags(tile_x, tile_y, tile_flags(tile));
+    }
+
+    pub fn flags_at(&self, tile_x: i32, tile_y: i32) -> u8 {
+        if tile_x < 0 || tile_y < 0 {
+            return 0;
+        }
+        let (x, y) = (tile_x as u32, tile_y as u32);
+        if x >= self.cols || y >= self.rows {
+            return 0;
+        }
+        self.props[(y * self.cols + x) as usize]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SimEventKind {
+    Grounded,
+    LeftGround,
+    Wall,
+    Ceiling,
+    Collision,
+    TriggerEnter,
+    TriggerExit,
+    Hazard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SimEvent {
+    pub kind: SimEventKind,
+    pub entity: Id,
+    pub other: Id,
+}
+
+/// One simulated entity (Transform + optional Body / PlatformerMotor).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimEntity {
     pub id: Id,
@@ -29,11 +209,16 @@ pub struct SimEntity {
     pub scale_x: f32,
     pub scale_y: f32,
     pub is_player: bool,
-    pub move_speed: f32,
+    pub body: Option<BodyConfig>,
+    pub motor: Option<MotorConfig>,
+    grounded: bool,
+    coyote: f32,
+    jump_buffer: f32,
+    jumping: bool,
 }
 
 impl SimEntity {
-    pub const fn new(id: Id, x: f32, y: f32, rotation: f32, scale_x: f32, scale_y: f32) -> Self {
+    pub fn new(id: Id, x: f32, y: f32, rotation: f32, scale_x: f32, scale_y: f32) -> Self {
         Self {
             id,
             x,
@@ -44,43 +229,245 @@ impl SimEntity {
             scale_x,
             scale_y,
             is_player: false,
-            move_speed: 200.0,
+            body: None,
+            motor: None,
+            grounded: false,
+            coyote: 0.0,
+            jump_buffer: 0.0,
+            jumping: false,
         }
     }
+
+    pub fn with_body(mut self, body: BodyConfig) -> Self {
+        self.body = Some(body);
+        self
+    }
+
+    pub fn with_motor(mut self, motor: MotorConfig) -> Self {
+        self.motor = Some(motor);
+        self
+    }
+
+    pub fn as_player(mut self) -> Self {
+        self.is_player = true;
+        self
+    }
+
+    pub fn is_grounded(&self) -> bool {
+        self.grounded
+    }
+
+    pub fn aabb(&self) -> (f32, f32, f32, f32) {
+        let b = self.body.unwrap_or_default();
+        (self.x + b.offset_x, self.y + b.offset_y, b.width, b.height)
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Rect {
+    left: f32,
+    top: f32,
+    right: f32,
+    bottom: f32,
+}
+
+impl Rect {
+    fn from_entity(entity: &SimEntity) -> Self {
+        let b = entity.body.unwrap_or_default();
+        let left = entity.x + b.offset_x;
+        let top = entity.y + b.offset_y;
+        Self {
+            left,
+            top,
+            right: left + b.width,
+            bottom: top + b.height,
+        }
+    }
+
+    fn overlaps(&self, other: &Rect) -> bool {
+        self.left < other.right
+            && other.left < self.right
+            && self.top < other.bottom
+            && other.top < self.bottom
+    }
+}
+
+#[derive(Debug, Clone)]
+struct SpatialHash {
+    cell_size: f32,
+    cols: usize,
+    rows: usize,
+    buckets: Vec<Vec<usize>>,
+    marks: Vec<u32>,
+    epoch: u32,
+}
+
+impl SpatialHash {
+    fn new(width: f32, height: f32, entity_capacity: usize) -> Self {
+        let cols = ((width / SPATIAL_CELL_SIZE).ceil() as usize).max(1);
+        let rows = ((height / SPATIAL_CELL_SIZE).ceil() as usize).max(1);
+        let mut buckets = Vec::with_capacity(cols * rows);
+        for _ in 0..cols * rows {
+            // Preallocate so the tick hot loop never reallocates.
+            buckets.push(Vec::with_capacity(entity_capacity.max(1)));
+        }
+        Self {
+            cell_size: SPATIAL_CELL_SIZE,
+            cols,
+            rows,
+            buckets,
+            marks: vec![0; entity_capacity],
+            epoch: 0,
+        }
+    }
+
+    fn clear(&mut self) {
+        for bucket in &mut self.buckets {
+            bucket.clear();
+        }
+    }
+
+    fn cell_x(&self, x: f32) -> usize {
+        ((x / self.cell_size).floor() as i32).clamp(0, self.cols as i32 - 1) as usize
+    }
+
+    fn cell_y(&self, y: f32) -> usize {
+        ((y / self.cell_size).floor() as i32).clamp(0, self.rows as i32 - 1) as usize
+    }
+
+    fn insert(&mut self, index: usize, rect: Rect) {
+        let x0 = self.cell_x(rect.left);
+        let x1 = self.cell_x(rect.right.max(rect.left));
+        let y0 = self.cell_y(rect.top);
+        let y1 = self.cell_y(rect.bottom.max(rect.top));
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                self.buckets[cy * self.cols + cx].push(index);
+            }
+        }
+    }
+
+    fn query(&mut self, rect: Rect, out: &mut Vec<usize>) {
+        out.clear();
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.marks.fill(0);
+            self.epoch = 1;
+        }
+        let x0 = self.cell_x(rect.left);
+        let x1 = self.cell_x(rect.right.max(rect.left));
+        let y0 = self.cell_y(rect.top);
+        let y1 = self.cell_y(rect.bottom.max(rect.top));
+        for cy in y0..=y1 {
+            for cx in x0..=x1 {
+                let bucket_index = cy * self.cols + cx;
+                for bucket_i in 0..self.buckets[bucket_index].len() {
+                    let index = self.buckets[bucket_index][bucket_i];
+                    if index < self.marks.len() && self.marks[index] != self.epoch {
+                        self.marks[index] = self.epoch;
+                        out.push(index);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SweepHit {
+    blocked: bool,
+    other: Id,
+    down: bool,
+    up: bool,
+}
+
+impl SweepHit {
+    const NONE: Self = Self {
+        blocked: false,
+        other: Id(0),
+        down: false,
+        up: false,
+    };
 }
 
 /// Fixed-step world simulation. No allocation inside [`Simulation::step`].
 #[derive(Debug, Clone)]
 pub struct Simulation {
     entities: Vec<SimEntity>,
+    order: Vec<usize>,
     bounds_width: f32,
     bounds_height: f32,
     tick: u64,
     input: u32,
+    prev_jump_down: bool,
     rng: Pcg32,
     state_buffer: Vec<f32>,
     tick_hash: u32,
+    tilemap: TileMapCollision,
+    spatial: SpatialHash,
+    candidates: Vec<usize>,
+    events: Vec<SimEvent>,
+    prev_triggers: Vec<(u64, u64)>,
+    next_triggers: Vec<(u64, u64)>,
 }
 
 impl Simulation {
-    /// Requires: positive finite bounds. Ensures: state buffer preallocated.
+    /// Requires: positive finite bounds. Ensures: pooled buffers preallocated.
     pub fn new(bounds_width: f32, bounds_height: f32, entities: Vec<SimEntity>, seed: u64) -> Self {
+        let width = bounds_width.max(1.0);
+        let height = bounds_height.max(1.0);
+        let tilemap = TileMapCollision::new(
+            width.ceil() as u32,
+            height.ceil() as u32,
+            pixia_ir::DEFAULT_TILE_SIZE,
+        );
+        Self::new_with_tiles(width, height, entities, seed, tilemap)
+    }
+
+    /// Creates a simulation backed by baked tile collision properties.
+    pub fn new_with_tiles(
+        bounds_width: f32,
+        bounds_height: f32,
+        mut entities: Vec<SimEntity>,
+        seed: u64,
+        tilemap: TileMapCollision,
+    ) -> Self {
+        let width = bounds_width.max(1.0);
+        let height = bounds_height.max(1.0);
+        let count = entities.len();
+        let mut order: Vec<usize> = (0..count).collect();
+        order.sort_by_key(|&index| entities[index].id.raw());
+        let mut state_buffer = vec![0.0; count * STATE_FLOATS_PER_ENTITY];
+        for (index, entity) in entities.iter().enumerate() {
+            let o = index * STATE_FLOATS_PER_ENTITY;
+            state_buffer[o] = entity.id.0 as f32;
+            state_buffer[o + 1] = entity.x;
+            state_buffer[o + 2] = entity.y;
+            state_buffer[o + 3] = entity.vx;
+            state_buffer[o + 4] = entity.vy;
+            state_buffer[o + 5] = entity.rotation;
+            state_buffer[o + 6] = entity.scale_x;
+            state_buffer[o + 7] = entity.scale_y;
+        }
         let mut sim = Self {
-            entities,
-            bounds_width: bounds_width.max(1.0),
-            bounds_height: bounds_height.max(1.0),
+            entities: std::mem::take(&mut entities),
+            order,
+            bounds_width: width,
+            bounds_height: height,
             tick: 0,
             input: 0,
+            prev_jump_down: false,
             rng: Pcg32::new(seed, 0x5049_5849),
-            state_buffer: Vec::with_capacity(
-                // Filled once, never reallocated during tick.
-                0,
-            ),
+            state_buffer,
             tick_hash: 0,
+            tilemap,
+            spatial: SpatialHash::new(width, height, count),
+            candidates: Vec::with_capacity(count * 4 + 4),
+            events: Vec::with_capacity(count * 4 + 8),
+            prev_triggers: Vec::with_capacity(count * 4 + 4),
+            next_triggers: Vec::with_capacity(count * 4 + 4),
         };
-        sim.state_buffer
-            .resize(sim.entities.len() * STATE_FLOATS_PER_ENTITY, 0.0);
-        sim.write_state_buffer();
+        sim.rebuild_spatial();
         sim.tick_hash = sim.compute_hash();
         sim
     }
@@ -101,6 +488,14 @@ impl Simulation {
         &self.entities
     }
 
+    pub fn events(&self) -> &[SimEvent] {
+        &self.events
+    }
+
+    pub fn tilemap(&self) -> &TileMapCollision {
+        &self.tilemap
+    }
+
     pub fn rng(&self) -> Pcg32 {
         self.rng
     }
@@ -116,50 +511,585 @@ impl Simulation {
 
     /// Advances exactly one fixed 60 Hz tick.
     ///
-    /// Requires: state_buffer was preallocated in `new`.
-    /// Ensures: deterministic hash, positions clamped to scene bounds.
+    /// Requires: state buffers were preallocated in `new`.
+    /// Ensures: deterministic hash; solid bodies never tunnel through tiles.
     pub fn step(&mut self) {
         self.tick = self.tick.wrapping_add(1);
-        // Draw from the seeded RNG each tick so determinism covers PCG state.
         let _noise = self.rng.next_u32();
-
-        let mut axis_x = 0_i32;
-        let mut axis_y = 0_i32;
-        if self.input & ACTION_LEFT != 0 {
-            axis_x -= 1;
-        }
-        if self.input & ACTION_RIGHT != 0 {
-            axis_x += 1;
-        }
-        if self.input & ACTION_UP != 0 {
-            axis_y -= 1;
-        }
-        if self.input & ACTION_DOWN != 0 {
-            axis_y += 1;
-        }
+        self.events.clear();
+        let jump_down = self.input & ACTION_JUMP != 0;
+        let jump_pressed = jump_down && !self.prev_jump_down;
+        self.prev_jump_down = jump_down;
+        let axis = {
+            let mut value = 0.0_f32;
+            if self.input & ACTION_LEFT != 0 {
+                value -= 1.0;
+            }
+            if self.input & ACTION_RIGHT != 0 {
+                value += 1.0;
+            }
+            value
+        };
         let speed_scale = if self.input & ACTION_RUN != 0 {
             1.5_f32
         } else {
             1.0_f32
         };
-        let max_x = self.bounds_width - 1.0;
-        let max_y = self.bounds_height - 1.0;
 
-        for entity in &mut self.entities {
-            if !entity.is_player {
-                entity.vx = 0.0;
-                entity.vy = 0.0;
+        self.rebuild_spatial();
+
+        for order_index in 0..self.order.len() {
+            let index = self.order[order_index];
+            let entity = self.entities[index];
+            let Some(body) = entity.body else {
+                continue;
+            };
+            if body.kind != SimBodyKind::Dynamic {
                 continue;
             }
-            let speed = entity.move_speed * speed_scale;
-            entity.vx = axis_x as f32 * speed;
-            entity.vy = axis_y as f32 * speed;
-            entity.x = clamp(entity.x + entity.vx * FIXED_DT, 0.0, max_x);
-            entity.y = clamp(entity.y + entity.vy * FIXED_DT, 0.0, max_y);
+            let mut x = entity.x;
+            let mut y = entity.y;
+            let mut vx = entity.vx;
+            let mut vy = entity.vy;
+            let grounded_before = entity.grounded;
+            let mut grounded = grounded_before;
+            let mut coyote = entity.coyote;
+            let mut buffer = entity.jump_buffer;
+            let mut jumping = entity.jumping;
+
+            if let Some(motor) = entity.motor {
+                if entity.is_player {
+                    let target = axis * motor.move_speed * speed_scale;
+                    if axis != 0.0 {
+                        let accel = if grounded {
+                            motor.ground_accel
+                        } else {
+                            motor.air_accel
+                        };
+                        vx = move_towards(vx, target, accel * FIXED_DT);
+                    } else {
+                        let decel = if grounded {
+                            motor.friction
+                        } else {
+                            motor.air_accel * 0.2
+                        };
+                        vx = move_towards(vx, 0.0, decel * FIXED_DT);
+                    }
+                    if grounded {
+                        coyote = motor.coyote_time;
+                    } else {
+                        coyote = (coyote - FIXED_DT).max(0.0);
+                    }
+                    if jump_pressed {
+                        buffer = motor.jump_buffer;
+                    } else {
+                        buffer = (buffer - FIXED_DT).max(0.0);
+                    }
+                    if buffer > 0.0 && (grounded || coyote > 0.0) {
+                        vy = -motor.jump_power;
+                        grounded = false;
+                        coyote = 0.0;
+                        buffer = 0.0;
+                        jumping = true;
+                    }
+                } else {
+                    vx = move_towards(vx, 0.0, motor.friction * FIXED_DT);
+                }
+                let mut gravity = motor.gravity;
+                if vy > 0.0 {
+                    gravity *= motor.fall_multiplier;
+                }
+                if vy.abs() <= motor.apex_threshold {
+                    gravity *= motor.apex_hang;
+                }
+                if jumping && !jump_down && vy < 0.0 {
+                    gravity *= 2.4;
+                }
+                vy = (vy + gravity * FIXED_DT).min(motor.max_fall);
+            } else {
+                let gravity = if vy > 0.0 { 1800.0 * 1.6 } else { 1800.0 };
+                vy = (vy + gravity * FIXED_DT).min(900.0);
+            }
+
+            let dx = vx * FIXED_DT;
+            let hit_x = self.sweep_x(index, body, &mut x, y, dx);
+            if hit_x.blocked {
+                vx = 0.0;
+            }
+            let dy = vy * FIXED_DT;
+            let hit_y = self.sweep_y(index, body, x, &mut y, dy);
+            if hit_y.down {
+                vy = 0.0;
+                grounded = true;
+                jumping = false;
+            } else if hit_y.up {
+                vy = 0.0;
+                grounded = false;
+            } else if dy > 0.0 {
+                grounded = false;
+            }
+            if hit_x.blocked {
+                let kind = if hit_x.other.0 == 0 {
+                    SimEventKind::Wall
+                } else {
+                    SimEventKind::Collision
+                };
+                self.events.push(SimEvent {
+                    kind,
+                    entity: entity.id,
+                    other: hit_x.other,
+                });
+            }
+            if hit_y.other.0 != 0 && (hit_y.down || hit_y.up) {
+                self.events.push(SimEvent {
+                    kind: SimEventKind::Collision,
+                    entity: entity.id,
+                    other: hit_y.other,
+                });
+            }
+            if hit_y.up {
+                self.events.push(SimEvent {
+                    kind: SimEventKind::Ceiling,
+                    entity: entity.id,
+                    other: Id(0),
+                });
+            }
+
+            let updated = &mut self.entities[index];
+            updated.x = x;
+            updated.y = y;
+            updated.vx = vx;
+            updated.vy = vy;
+            updated.grounded = grounded;
+            updated.coyote = coyote;
+            updated.jump_buffer = buffer;
+            updated.jumping = jumping;
+
+            if !grounded_before && grounded {
+                self.events.push(SimEvent {
+                    kind: SimEventKind::Grounded,
+                    entity: entity.id,
+                    other: Id(0),
+                });
+            } else if grounded_before && !grounded {
+                self.events.push(SimEvent {
+                    kind: SimEventKind::LeftGround,
+                    entity: entity.id,
+                    other: Id(0),
+                });
+            }
         }
 
+        self.update_triggers_and_hazards();
         self.write_state_buffer();
         self.tick_hash = self.compute_hash();
+    }
+
+    fn rebuild_spatial(&mut self) {
+        self.spatial.clear();
+        for index in 0..self.entities.len() {
+            if self.entities[index].body.is_some() {
+                let rect = Rect::from_entity(&self.entities[index]);
+                self.spatial.insert(index, rect);
+            }
+        }
+    }
+
+    fn sweep_x(
+        &mut self,
+        index: usize,
+        body: BodyConfig,
+        x: &mut f32,
+        y: f32,
+        dx: f32,
+    ) -> SweepHit {
+        if dx == 0.0 {
+            return SweepHit::NONE;
+        }
+        let tile_size = self.tilemap.tile_size() as f32;
+        let left = *x + body.offset_x;
+        let top = y + body.offset_y;
+        let right = left + body.width;
+        let bottom = top + body.height;
+        let min_x = -body.offset_x;
+        let max_x = self.bounds_width - body.offset_x - body.width;
+        let mut allowed = dx.abs();
+        let sign = if dx > 0.0 { 1.0 } else { -1.0 };
+        let mut other = Id(0);
+
+        let row_start = ((top + 0.001) / tile_size).floor() as i32;
+        let row_end = ((bottom - 0.001) / tile_size).floor() as i32;
+        if dx > 0.0 {
+            let new_right = right + dx;
+            let col_start = ((right - 0.001) / tile_size).floor() as i32;
+            let col_end = (new_right / tile_size).floor() as i32;
+            for col in col_start..=col_end {
+                for row in row_start..=row_end {
+                    let flags = self.tilemap.flags_at(col, row);
+                    if flags & TILE_SOLID == 0 {
+                        continue;
+                    }
+                    let boundary = col as f32 * tile_size;
+                    if boundary >= right - 0.001 && boundary <= new_right + 0.001 {
+                        let candidate = (boundary - right).max(0.0);
+                        if candidate < allowed {
+                            allowed = candidate;
+                        }
+                    }
+                }
+            }
+            if max_x < *x + allowed {
+                let candidate = (max_x - *x).max(0.0);
+                if candidate < allowed {
+                    allowed = candidate;
+                }
+            }
+        } else {
+            let new_left = left + dx;
+            let col_start = (new_left / tile_size).floor() as i32;
+            let col_end = ((left - 0.001) / tile_size).floor() as i32;
+            for col in col_start..=col_end {
+                for row in row_start..=row_end {
+                    let flags = self.tilemap.flags_at(col, row);
+                    if flags & TILE_SOLID == 0 {
+                        continue;
+                    }
+                    let boundary = (col + 1) as f32 * tile_size;
+                    if boundary <= left + 0.001 && boundary >= new_left - 0.001 {
+                        let candidate = (left - boundary).max(0.0);
+                        if candidate < allowed {
+                            allowed = candidate;
+                        }
+                    }
+                }
+            }
+            if min_x > *x - allowed {
+                let candidate = (*x - min_x).max(0.0);
+                if candidate < allowed {
+                    allowed = candidate;
+                }
+            }
+        }
+
+        let sweep_rect = if dx > 0.0 {
+            Rect {
+                left,
+                top,
+                right: right + dx,
+                bottom,
+            }
+        } else {
+            Rect {
+                left: left + dx,
+                top,
+                right,
+                bottom,
+            }
+        };
+        self.spatial.query(sweep_rect, &mut self.candidates);
+        for candidate_index in 0..self.candidates.len() {
+            let other_index = self.candidates[candidate_index];
+            if other_index == index {
+                continue;
+            }
+            let other_entity = &self.entities[other_index];
+            let Some(other_body) = other_entity.body else {
+                continue;
+            };
+            if other_body.trigger {
+                continue;
+            }
+            if !layers_collide(body.layer, body.mask, other_body.layer, other_body.mask) {
+                continue;
+            }
+            let rect = Rect::from_entity(other_entity);
+            if rect.top >= bottom - 0.001 || rect.bottom <= top + 0.001 {
+                continue;
+            }
+            let candidate = if dx > 0.0 {
+                if rect.left >= right - 0.001 && rect.left <= right + dx + 0.001 {
+                    Some((rect.left - right).max(0.0))
+                } else {
+                    None
+                }
+            } else if rect.right <= left + 0.001 && rect.right >= left + dx - 0.001 {
+                Some((left - rect.right).max(0.0))
+            } else {
+                None
+            };
+            if let Some(candidate) = candidate {
+                if candidate < allowed {
+                    allowed = candidate;
+                    other = other_entity.id;
+                }
+            }
+        }
+
+        *x += sign * allowed;
+        SweepHit {
+            blocked: allowed < dx.abs() - 0.0001,
+            other,
+            down: false,
+            up: false,
+        }
+    }
+
+    fn sweep_y(
+        &mut self,
+        index: usize,
+        body: BodyConfig,
+        x: f32,
+        y: &mut f32,
+        dy: f32,
+    ) -> SweepHit {
+        if dy == 0.0 {
+            return SweepHit::NONE;
+        }
+        let tile_size = self.tilemap.tile_size() as f32;
+        let left = x + body.offset_x;
+        let top = *y + body.offset_y;
+        let right = left + body.width;
+        let bottom = top + body.height;
+        let min_y = -body.offset_y;
+        let max_y = self.bounds_height - body.offset_y - body.height;
+        let prev_bottom = bottom;
+        let mut allowed = dy.abs();
+        let mut other = Id(0);
+
+        let col_start = ((left + 0.001) / tile_size).floor() as i32;
+        let col_end = ((right - 0.001) / tile_size).floor() as i32;
+        if dy > 0.0 {
+            let new_bottom = bottom + dy;
+            let row_start = ((bottom - 0.001) / tile_size).floor() as i32;
+            let row_end = (new_bottom / tile_size).floor() as i32;
+            for row in row_start..=row_end {
+                for col in col_start..=col_end {
+                    let flags = self.tilemap.flags_at(col, row);
+                    let solid = flags & TILE_SOLID != 0;
+                    let one_way =
+                        flags & TILE_ONE_WAY != 0 && prev_bottom <= row as f32 * tile_size + 0.001;
+                    if !solid && !one_way {
+                        continue;
+                    }
+                    let boundary = row as f32 * tile_size;
+                    if boundary >= bottom - 0.001 && boundary <= new_bottom + 0.001 {
+                        let candidate = (boundary - bottom).max(0.0);
+                        if candidate < allowed {
+                            allowed = candidate;
+                        }
+                    }
+                }
+            }
+            if max_y < *y + allowed {
+                let candidate = (max_y - *y).max(0.0);
+                if candidate < allowed {
+                    allowed = candidate;
+                }
+            }
+        } else {
+            let new_top = top + dy;
+            let row_start = (new_top / tile_size).floor() as i32;
+            let row_end = ((top - 0.001) / tile_size).floor() as i32;
+            for row in row_start..=row_end {
+                for col in col_start..=col_end {
+                    let flags = self.tilemap.flags_at(col, row);
+                    if flags & TILE_SOLID == 0 {
+                        continue;
+                    }
+                    let boundary = (row + 1) as f32 * tile_size;
+                    if boundary <= top + 0.001 && boundary >= new_top - 0.001 {
+                        let candidate = (top - boundary).max(0.0);
+                        if candidate < allowed {
+                            allowed = candidate;
+                        }
+                    }
+                }
+            }
+            if min_y > *y - allowed {
+                let candidate = (*y - min_y).max(0.0);
+                if candidate < allowed {
+                    allowed = candidate;
+                }
+            }
+        }
+
+        let sweep_rect = if dy > 0.0 {
+            Rect {
+                left,
+                top,
+                right,
+                bottom: bottom + dy,
+            }
+        } else {
+            Rect {
+                left,
+                top: top + dy,
+                right,
+                bottom,
+            }
+        };
+        self.spatial.query(sweep_rect, &mut self.candidates);
+        for candidate_index in 0..self.candidates.len() {
+            let other_index = self.candidates[candidate_index];
+            if other_index == index {
+                continue;
+            }
+            let other_entity = &self.entities[other_index];
+            let Some(other_body) = other_entity.body else {
+                continue;
+            };
+            if other_body.trigger {
+                continue;
+            }
+            if !layers_collide(body.layer, body.mask, other_body.layer, other_body.mask) {
+                continue;
+            }
+            let rect = Rect::from_entity(other_entity);
+            if rect.left >= right - 0.001 || rect.right <= left + 0.001 {
+                continue;
+            }
+            let candidate = if dy > 0.0 {
+                if rect.top >= bottom - 0.001 && rect.top <= bottom + dy + 0.001 {
+                    Some((rect.top - bottom).max(0.0))
+                } else {
+                    None
+                }
+            } else if rect.bottom <= top + 0.001 && rect.bottom >= top + dy - 0.001 {
+                Some((top - rect.bottom).max(0.0))
+            } else {
+                None
+            };
+            if let Some(candidate) = candidate {
+                if candidate < allowed {
+                    allowed = candidate;
+                    other = other_entity.id;
+                }
+            }
+        }
+
+        if dy > 0.0 {
+            *y += allowed;
+            SweepHit {
+                blocked: allowed < dy.abs() - 0.0001,
+                other,
+                down: allowed < dy.abs() - 0.0001,
+                up: false,
+            }
+        } else {
+            *y -= allowed;
+            SweepHit {
+                blocked: allowed < dy.abs() - 0.0001,
+                other,
+                down: false,
+                up: allowed < dy.abs() - 0.0001,
+            }
+        }
+    }
+
+    fn update_triggers_and_hazards(&mut self) {
+        self.next_triggers.clear();
+        for order_index in 0..self.order.len() {
+            let index = self.order[order_index];
+            let entity = self.entities[index];
+            let Some(body) = entity.body else {
+                continue;
+            };
+            let rect = Rect::from_entity(&entity);
+            self.spatial.query(rect, &mut self.candidates);
+            for candidate_index in 0..self.candidates.len() {
+                let other_index = self.candidates[candidate_index];
+                if other_index == index {
+                    continue;
+                }
+                let other = &self.entities[other_index];
+                let Some(other_body) = other.body else {
+                    continue;
+                };
+                if !(body.trigger || other_body.trigger) {
+                    continue;
+                }
+                if !layers_collide(body.layer, body.mask, other_body.layer, other_body.mask) {
+                    continue;
+                }
+                if !rect.overlaps(&Rect::from_entity(other)) {
+                    continue;
+                }
+                let a = entity.id.raw();
+                let b = other.id.raw();
+                let pair = if a <= b { (a, b) } else { (b, a) };
+                self.next_triggers.push(pair);
+            }
+            if !body.trigger {
+                self.check_tile_hazards(entity.id, &rect);
+            }
+        }
+        self.next_triggers.sort_unstable();
+        self.next_triggers.dedup();
+
+        let mut prev_index = 0;
+        let mut next_index = 0;
+        while prev_index < self.prev_triggers.len() && next_index < self.next_triggers.len() {
+            let prev = self.prev_triggers[prev_index];
+            let next = self.next_triggers[next_index];
+            if prev < next {
+                self.events.push(SimEvent {
+                    kind: SimEventKind::TriggerExit,
+                    entity: Id(prev.0),
+                    other: Id(prev.1),
+                });
+                prev_index += 1;
+            } else if next < prev {
+                self.events.push(SimEvent {
+                    kind: SimEventKind::TriggerEnter,
+                    entity: Id(next.0),
+                    other: Id(next.1),
+                });
+                next_index += 1;
+            } else {
+                prev_index += 1;
+                next_index += 1;
+            }
+        }
+        while prev_index < self.prev_triggers.len() {
+            let prev = self.prev_triggers[prev_index];
+            self.events.push(SimEvent {
+                kind: SimEventKind::TriggerExit,
+                entity: Id(prev.0),
+                other: Id(prev.1),
+            });
+            prev_index += 1;
+        }
+        while next_index < self.next_triggers.len() {
+            let next = self.next_triggers[next_index];
+            self.events.push(SimEvent {
+                kind: SimEventKind::TriggerEnter,
+                entity: Id(next.0),
+                other: Id(next.1),
+            });
+            next_index += 1;
+        }
+        std::mem::swap(&mut self.prev_triggers, &mut self.next_triggers);
+    }
+
+    fn check_tile_hazards(&mut self, entity: Id, rect: &Rect) {
+        let tile_size = self.tilemap.tile_size() as f32;
+        let col_start = (rect.left / tile_size).floor() as i32;
+        let col_end = ((rect.right - 0.001) / tile_size).floor() as i32;
+        let row_start = (rect.top / tile_size).floor() as i32;
+        let row_end = ((rect.bottom - 0.001) / tile_size).floor() as i32;
+        for row in row_start..=row_end {
+            for col in col_start..=col_end {
+                let flags = self.tilemap.flags_at(col, row);
+                if flags & TILE_HAZARD != 0 {
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::Hazard,
+                        entity,
+                        other: Id(0),
+                    });
+                    return;
+                }
+            }
+        }
     }
 
     fn write_state_buffer(&mut self) {
@@ -193,38 +1123,72 @@ impl Simulation {
             mix(&mut hash, entity.y.to_bits());
             mix(&mut hash, entity.vx.to_bits());
             mix(&mut hash, entity.vy.to_bits());
+            mix(&mut hash, u32::from(entity.grounded));
         }
         hash
     }
 }
 
-fn clamp(value: f32, min: f32, max: f32) -> f32 {
-    if value < min {
-        min
-    } else if value > max {
-        max.max(min)
+fn move_towards(current: f32, target: f32, max_delta: f32) -> f32 {
+    let delta = target - current;
+    if delta.abs() <= max_delta {
+        target
+    } else if delta > 0.0 {
+        current + max_delta
     } else {
-        value
+        current - max_delta
     }
+}
+
+#[cfg(test)]
+fn tile_map_with_floor(height_tiles: u32, width_tiles: u32, tile: u16) -> TileMapCollision {
+    let mut map = TileMapCollision::new(width_tiles * 32, height_tiles * 32, 32);
+    for x in 0..width_tiles {
+        map.set_tile(x, height_tiles - 1, tile);
+    }
+    map
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn demo_sim(seed: u64) -> Simulation {
-        let mut hero = SimEntity::new(Id(2), 120.0, 240.5, 0.0, 1.0, 1.0);
-        hero.is_player = true;
-        hero.move_speed = 180.0;
-        let coin = SimEntity::new(Id(3), 320.0, 180.0, 0.0, 1.0, 1.0);
-        Simulation::new(960.0, 540.0, vec![hero, coin], seed)
+    fn player(x: f32, y: f32) -> SimEntity {
+        SimEntity::new(Id(1), x, y, 0.0, 1.0, 1.0)
+            .with_body(BodyConfig::default())
+            .with_motor(MotorConfig::default())
+            .as_player()
+    }
+
+    fn flat_world_seed(motor: MotorConfig, seed: u64) -> Simulation {
+        let mut hero = player(64.0, 13.0 * 32.0 - 32.0);
+        hero.motor = Some(motor);
+        let map = tile_map_with_floor(14, 30, 1);
+        Simulation::new_with_tiles(960.0, 448.0, vec![hero], seed, map)
+    }
+
+    fn flat_world(motor: MotorConfig) -> Simulation {
+        flat_world_seed(motor, 7)
+    }
+
+    fn settle(sim: &mut Simulation, ticks: usize) {
+        sim.set_input(0);
+        for _ in 0..ticks {
+            sim.step();
+        }
     }
 
     #[test]
     fn simulation_is_deterministic_for_same_input_stream() {
+        let motor = MotorConfig::default();
         let run = |seed: u64| {
-            let mut sim = demo_sim(seed);
-            let inputs = [ACTION_RIGHT, ACTION_RIGHT | ACTION_LEFT, ACTION_UP, 0];
+            let mut sim = flat_world_seed(motor, seed);
+            let inputs = [
+                ACTION_RIGHT,
+                ACTION_RIGHT | ACTION_JUMP,
+                ACTION_LEFT,
+                ACTION_RUN | ACTION_LEFT,
+            ];
             for i in 0..120_u32 {
                 sim.set_input(inputs[(i / 15) as usize % inputs.len()]);
                 sim.step();
@@ -236,37 +1200,299 @@ mod tests {
     }
 
     #[test]
-    fn player_moves_with_input_and_clamps_to_scene_bounds() {
-        let mut sim = demo_sim(1);
+    fn player_runs_with_acceleration_and_friction_stops() {
+        let mut sim = flat_world(MotorConfig::default());
+        settle(&mut sim, 5);
         sim.set_input(ACTION_RIGHT);
-        for _ in 0..60 {
+        for _ in 0..30 {
             sim.step();
         }
         let hero = sim.entities()[0];
-        assert!(hero.x > 120.0 && hero.x < 420.0);
-        assert!((hero.vx - 180.0).abs() < 0.01);
-        sim.set_input(ACTION_LEFT);
-        for _ in 0..600 {
+        assert!(hero.vx > 100.0, "hero should accelerate right: {}", hero.vx);
+        assert!(hero.x > 90.0);
+        sim.set_input(0);
+        for _ in 0..12 {
             sim.step();
         }
-        assert_eq!(sim.entities()[0].x, 0.0);
+        assert!(
+            sim.entities()[0].vx.abs() < 1.0,
+            "friction should stop hero"
+        );
+    }
+
+    #[test]
+    fn jump_height_feel_is_pinned_within_one_pixel() {
+        let motor = MotorConfig {
+            jump_power: 560.0,
+            ..MotorConfig::default()
+        };
+        let mut sim = flat_world(motor);
+        settle(&mut sim, 5);
+        let ground_y = sim.entities()[0].y;
+        sim.set_input(ACTION_JUMP);
+        let mut min_y = ground_y;
+        for _ in 0..90 {
+            sim.step();
+            min_y = min_y.min(sim.entities()[0].y);
+        }
+        let height = ground_y - min_y;
+        assert!((height - 83.17).abs() <= 1.0, "jump height was {height}px");
+    }
+
+    #[test]
+    fn variable_jump_height_tap_is_shorter_than_hold() {
+        let held = {
+            let mut sim = flat_world(MotorConfig::default());
+            settle(&mut sim, 5);
+            let ground = sim.entities()[0].y;
+            sim.set_input(ACTION_JUMP);
+            let mut min_y = ground;
+            for _ in 0..70 {
+                sim.step();
+                min_y = min_y.min(sim.entities()[0].y);
+            }
+            ground - min_y
+        };
+        let tapped = {
+            let mut sim = flat_world(MotorConfig::default());
+            settle(&mut sim, 5);
+            let ground = sim.entities()[0].y;
+            sim.set_input(ACTION_JUMP);
+            for _ in 0..5 {
+                sim.step();
+            }
+            sim.set_input(0);
+            let mut min_y = ground;
+            for _ in 0..65 {
+                sim.step();
+                min_y = min_y.min(sim.entities()[0].y);
+            }
+            ground - min_y
+        };
+        assert!(tapped + 8.0 < held, "tapped {tapped} vs held {held}");
+    }
+
+    #[test]
+    fn coyote_jump_succeeds_at_90ms_and_fails_at_130ms() {
+        // Ledge at x = 0..32, floor row 13; hero walks off to the right.
+        let run = |wait_ticks: usize| -> bool {
+            let mut map = TileMapCollision::new(30 * 32, 14 * 32, 32);
+            map.set_tile(0, 13, 1);
+            let mut hero = player(4.0, 13.0 * 32.0 - 32.0);
+            let m = MotorConfig {
+                move_speed: 180.0,
+                ..MotorConfig::default()
+            };
+            hero.motor = Some(m);
+            let mut sim = Simulation::new_with_tiles(30.0 * 32.0, 14.0 * 32.0, vec![hero], 3, map);
+            sim.set_input(ACTION_RIGHT);
+            let mut left_ticks = None;
+            for tick in 0..120 {
+                sim.step();
+                if !sim.entities()[0].is_grounded() {
+                    left_ticks = Some(tick);
+                    break;
+                }
+            }
+            assert!(left_ticks.is_some(), "hero should walk off the ledge");
+            for _ in 0..wait_ticks {
+                sim.set_input(0);
+                sim.step();
+            }
+            sim.set_input(ACTION_JUMP);
+            sim.step();
+            sim.entities()[0].vy < -100.0
+        };
+        assert!(run(5), "coyote jump should fire at ~90ms");
+        assert!(!run(8), "coyote jump should fail at ~130ms");
+    }
+
+    #[test]
+    fn buffered_jump_fires_on_landing() {
+        // Near landing: press jump in the last few ticks before floor contact.
+        let mut near = {
+            let map = tile_map_with_floor(14, 30, 1);
+            let hero = player(64.0, 13.0 * 32.0 - 32.0 - 8.0);
+            Simulation::new_with_tiles(960.0, 448.0, vec![hero], 9, map)
+        };
+        near.set_input(0);
+        near.step();
+        near.set_input(ACTION_JUMP);
+        near.step();
+        near.set_input(0);
+        let mut fired = false;
+        for _ in 0..12 {
+            near.step();
+            if near.entities()[0].vy < -100.0 {
+                fired = true;
+                break;
+            }
+        }
+        assert!(fired, "buffered jump should fire when pressed near landing");
+
+        // Stale press 100px above the floor must expire before landing.
+        let mut stale = {
+            let map = tile_map_with_floor(14, 30, 1);
+            let hero = player(64.0, 13.0 * 32.0 - 32.0 - 100.0);
+            Simulation::new_with_tiles(960.0, 448.0, vec![hero], 9, map)
+        };
+        stale.set_input(ACTION_JUMP);
+        stale.step();
+        stale.set_input(0);
+        let mut stale_fired = false;
+        for _ in 0..90 {
+            stale.step();
+            if stale.entities()[0].vy < -100.0 {
+                stale_fired = true;
+                break;
+            }
+        }
+        assert!(
+            !stale_fired,
+            "stale jump press should expire before landing"
+        );
+    }
+
+    #[test]
+    fn one_way_platform_allows_jump_through_and_landing_from_above() {
+        let mut map = TileMapCollision::new(30 * 32, 14 * 32, 32);
+        for x in 0..30 {
+            map.set_tile(x, 13, 1);
+        }
+        // One-way platform row 10 above hero.
+        for x in 4..8 {
+            map.set_tile(x, 10, 4);
+        }
+        let mut hero = player(5.0 * 32.0, 13.0 * 32.0 - 32.0);
+        let motor = MotorConfig {
+            jump_power: 620.0,
+            ..MotorConfig::default()
+        };
+        hero.motor = Some(motor);
+        let mut sim = Simulation::new_with_tiles(960.0, 448.0, vec![hero], 5, map);
+        settle(&mut sim, 3);
+        sim.set_input(ACTION_JUMP);
+        let mut passed_through = false;
+        for _ in 0..90 {
+            sim.step();
+            if sim.entities()[0].y + 32.0 <= 10.0 * 32.0 - 0.5 {
+                passed_through = true;
+                break;
+            }
+        }
+        assert!(
+            passed_through,
+            "hero should jump up through one-way platform"
+        );
+        sim.set_input(0);
+        let mut landed_row = None;
+        for _ in 0..90 {
+            sim.step();
+            if sim.entities()[0].is_grounded() {
+                landed_row = Some((sim.entities()[0].y / 32.0).round() as i32);
+                break;
+            }
+        }
+        assert_eq!(landed_row, Some(9), "hero should land on top of row 10");
+    }
+
+    #[test]
+    fn entity_entity_layers_and_triggers_emit_events() {
+        let map = tile_map_with_floor(14, 30, 1);
+        let mut hero = player(64.0, 13.0 * 32.0 - 32.0);
+        hero.body = Some(BodyConfig {
+            layer: LAYER_PLAYER,
+            mask: TEMPLATE_MASK_PLAYER,
+            ..BodyConfig::default()
+        });
+        let trigger =
+            SimEntity::new(Id(2), 64.0, 13.0 * 32.0 - 32.0, 0.0, 1.0, 1.0).with_body(BodyConfig {
+                kind: SimBodyKind::Static,
+                trigger: true,
+                layer: LAYER_TRIGGER,
+                mask: TEMPLATE_MASK_PICKUP,
+                ..BodyConfig::default()
+            });
+        let solid =
+            SimEntity::new(Id(3), 200.0, 13.0 * 32.0 - 32.0, 0.0, 1.0, 1.0).with_body(BodyConfig {
+                kind: SimBodyKind::Static,
+                layer: LAYER_WORLD,
+                mask: TEMPLATE_MASK_WORLD,
+                ..BodyConfig::default()
+            });
+        let mut sim = Simulation::new_with_tiles(960.0, 448.0, vec![hero, trigger, solid], 11, map);
+        sim.step();
+        let enter = sim
+            .events()
+            .iter()
+            .any(|event| event.kind == SimEventKind::TriggerEnter);
+        assert!(enter, "trigger enter event expected: {:?}", sim.events());
+        sim.set_input(ACTION_RIGHT);
+        let mut hit_solid = false;
+        for _ in 0..120 {
+            sim.step();
+            if sim
+                .events()
+                .iter()
+                .any(|event| event.kind == SimEventKind::Collision && event.other == Id(3))
+            {
+                hit_solid = true;
+                break;
+            }
+        }
+        assert!(hit_solid, "solid entity collision event expected");
+        assert!(sim.entities()[0].x + 32.0 <= 200.001);
     }
 
     #[test]
     fn state_buffer_matches_entity_records_without_reallocating() {
-        let mut sim = demo_sim(5);
+        let mut sim = flat_world(MotorConfig::default());
         let ptr = sim.state_floats().as_ptr();
-        sim.set_input(ACTION_DOWN | ACTION_RUN);
-        for _ in 0..10 {
+        let events_cap = sim.events.capacity();
+        let bucket_caps: Vec<usize> = sim.spatial.buckets.iter().map(|b| b.capacity()).collect();
+        sim.set_input(ACTION_RIGHT | ACTION_DOWN);
+        for _ in 0..120 {
             sim.step();
         }
         assert_eq!(ptr, sim.state_floats().as_ptr());
-        assert_eq!(sim.state_floats().len(), 2 * STATE_FLOATS_PER_ENTITY);
+        assert_eq!(sim.events.capacity(), events_cap);
+        let after: Vec<usize> = sim.spatial.buckets.iter().map(|b| b.capacity()).collect();
+        assert_eq!(after, bucket_caps, "spatial hash buckets should be pooled");
+        assert_eq!(sim.state_floats().len(), STATE_FLOATS_PER_ENTITY);
         let hero = sim.entities()[0];
         assert_eq!(sim.state_floats()[0], hero.id.0 as f32);
         assert_eq!(sim.state_floats()[1], hero.x);
         assert_eq!(sim.state_floats()[2], hero.y);
-        assert_eq!(sim.state_floats()[3], hero.vx);
-        assert_eq!(sim.state_floats()[4], hero.vy);
+    }
+
+    #[test]
+    fn fast_mover_does_not_tunnel_through_thin_wall() {
+        // 8px thin wall built from tile at column 10, body 4px wide moving 4000px/s.
+        let mut map = TileMapCollision::new(30 * 32, 14 * 32, 32);
+        for row in 0..14 {
+            map.set_tile(10, row, 1);
+        }
+        let body = BodyConfig {
+            kind: SimBodyKind::Dynamic,
+            width: 4.0,
+            height: 4.0,
+            offset_x: 0.0,
+            offset_y: 0.0,
+            layer: LAYER_WORLD,
+            mask: TEMPLATE_MASK_PLAYER,
+            trigger: false,
+        };
+        let mut bullet = SimEntity::new(Id(1), 8.0, 64.0, 0.0, 1.0, 1.0).with_body(body);
+        bullet.motor = None;
+        bullet.vx = 4000.0;
+        let mut sim = Simulation::new_with_tiles(960.0, 448.0, vec![bullet], 2, map);
+        for _ in 0..30 {
+            sim.step();
+        }
+        assert!(
+            sim.entities()[0].x + 4.0 <= 10.0 * 32.0 + 0.01,
+            "bullet tunneled through wall: x={}",
+            sim.entities()[0].x
+        );
     }
 }

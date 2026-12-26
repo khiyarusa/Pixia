@@ -828,6 +828,25 @@ export class RuntimeShell {
     window.removeEventListener('blur', this.clearKeys);
   }
 
+  renderStill(): void {
+    if (this.disposed) return;
+    this.readState(this.current);
+    this.prev.set(this.current);
+    this.renderer.render(this.prev, this.current, 0);
+    this.onStats({
+      fps: 0,
+      frameMs: 0,
+      tickMs: 0,
+      drawCalls: this.renderer.lastDrawCalls,
+      tickCount: this.engine.tickCount(),
+      tickHash: this.engine.tickHash(),
+      entityCount: Math.floor(this.current.length / 8),
+      playerX: this.current[1] ?? 0,
+      playerY: this.current[2] ?? 0,
+      renderer: this.renderer.kind,
+    });
+  }
+
   start(): void {
     if (this.raf !== 0) return;
     this.lastTime = performance.now();

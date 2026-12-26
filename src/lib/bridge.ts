@@ -52,6 +52,7 @@ export interface BodyDto {
   offsetY: number;
   layer: number;
   mask: number;
+  trigger: boolean;
 }
 
 export interface PlatformerMotorDto {
@@ -61,6 +62,13 @@ export interface PlatformerMotorDto {
   coyoteTime: number;
   jumpBuffer: number;
   maxFall: number;
+  gravity: number;
+  fallMultiplier: number;
+  apexHang: number;
+  apexThreshold: number;
+  groundAccel: number;
+  airAccel: number;
+  friction: number;
 }
 
 export interface HealthDto {
@@ -382,7 +390,8 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isFiniteNumber(value.offsetX) &&
         isFiniteNumber(value.offsetY) &&
         isFiniteNumber(value.layer) &&
-        isFiniteNumber(value.mask)
+        isFiniteNumber(value.mask) &&
+        isBool(value.trigger)
       );
     case 'platformerMotor':
       return (
@@ -390,7 +399,14 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isFiniteNumber(value.jumpPower) &&
         isFiniteNumber(value.coyoteTime) &&
         isFiniteNumber(value.jumpBuffer) &&
-        isFiniteNumber(value.maxFall)
+        isFiniteNumber(value.maxFall) &&
+        isFiniteNumber(value.gravity) &&
+        isFiniteNumber(value.fallMultiplier) &&
+        isFiniteNumber(value.apexHang) &&
+        isFiniteNumber(value.apexThreshold) &&
+        isFiniteNumber(value.groundAccel) &&
+        isFiniteNumber(value.airAccel) &&
+        isFiniteNumber(value.friction)
       );
     case 'health':
       return (

@@ -152,6 +152,8 @@ pub struct Body {
     pub offset_y: f32,
     pub layer: u32,
     pub mask: u32,
+    #[serde(default)]
+    pub trigger: bool,
 }
 
 impl Default for Body {
@@ -165,8 +167,37 @@ impl Default for Body {
             offset_y: 0.0,
             layer: 1,
             mask: u32::MAX,
+            trigger: false,
         }
     }
+}
+
+fn default_gravity() -> f32 {
+    1800.0
+}
+
+fn default_fall_multiplier() -> f32 {
+    1.6
+}
+
+fn default_apex_hang() -> f32 {
+    0.5
+}
+
+fn default_apex_threshold() -> f32 {
+    60.0
+}
+
+fn default_ground_accel() -> f32 {
+    4000.0
+}
+
+fn default_air_accel() -> f32 {
+    2600.0
+}
+
+fn default_friction() -> f32 {
+    2600.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -177,6 +208,20 @@ pub struct PlatformerMotor {
     pub coyote_time: f32,
     pub jump_buffer: f32,
     pub max_fall: f32,
+    #[serde(default = "default_gravity")]
+    pub gravity: f32,
+    #[serde(default = "default_fall_multiplier")]
+    pub fall_multiplier: f32,
+    #[serde(default = "default_apex_hang")]
+    pub apex_hang: f32,
+    #[serde(default = "default_apex_threshold")]
+    pub apex_threshold: f32,
+    #[serde(default = "default_ground_accel")]
+    pub ground_accel: f32,
+    #[serde(default = "default_air_accel")]
+    pub air_accel: f32,
+    #[serde(default = "default_friction")]
+    pub friction: f32,
 }
 
 impl Default for PlatformerMotor {
@@ -187,6 +232,13 @@ impl Default for PlatformerMotor {
             coyote_time: 0.1,
             jump_buffer: 0.12,
             max_fall: 900.0,
+            gravity: default_gravity(),
+            fall_multiplier: default_fall_multiplier(),
+            apex_hang: default_apex_hang(),
+            apex_threshold: default_apex_threshold(),
+            ground_accel: default_ground_accel(),
+            air_accel: default_air_accel(),
+            friction: default_friction(),
         }
     }
 }
@@ -449,6 +501,7 @@ impl Component {
                 "offsetY" => Ok(Number(c.offset_y)),
                 "layer" => Ok(Int(i64::from(c.layer))),
                 "mask" => Ok(Int(i64::from(c.mask))),
+                "trigger" => Ok(Bool(c.trigger)),
                 _ => Err(unknown()),
             },
             Self::PlatformerMotor(c) => match field {
@@ -457,6 +510,13 @@ impl Component {
                 "coyoteTime" => Ok(Number(c.coyote_time)),
                 "jumpBuffer" => Ok(Number(c.jump_buffer)),
                 "maxFall" => Ok(Number(c.max_fall)),
+                "gravity" => Ok(Number(c.gravity)),
+                "fallMultiplier" => Ok(Number(c.fall_multiplier)),
+                "apexHang" => Ok(Number(c.apex_hang)),
+                "apexThreshold" => Ok(Number(c.apex_threshold)),
+                "groundAccel" => Ok(Number(c.ground_accel)),
+                "airAccel" => Ok(Number(c.air_accel)),
+                "friction" => Ok(Number(c.friction)),
                 _ => Err(unknown()),
             },
             Self::Health(c) => match field {
@@ -539,6 +599,7 @@ impl Component {
                 "offsetY" => c.offset_y = expect_number(field, value)?,
                 "layer" => c.layer = i64_to_u32(field, expect_int(field, value)?)?,
                 "mask" => c.mask = i64_to_u32(field, expect_int(field, value)?)?,
+                "trigger" => c.trigger = expect_bool(field, value)?,
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,
@@ -552,6 +613,13 @@ impl Component {
                 "coyoteTime" => c.coyote_time = expect_number(field, value)?,
                 "jumpBuffer" => c.jump_buffer = expect_number(field, value)?,
                 "maxFall" => c.max_fall = expect_number(field, value)?,
+                "gravity" => c.gravity = expect_number(field, value)?,
+                "fallMultiplier" => c.fall_multiplier = expect_number(field, value)?,
+                "apexHang" => c.apex_hang = expect_number(field, value)?,
+                "apexThreshold" => c.apex_threshold = expect_number(field, value)?,
+                "groundAccel" => c.ground_accel = expect_number(field, value)?,
+                "airAccel" => c.air_accel = expect_number(field, value)?,
+                "friction" => c.friction = expect_number(field, value)?,
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,

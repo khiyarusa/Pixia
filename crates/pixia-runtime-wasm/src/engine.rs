@@ -4,8 +4,10 @@
 //! browser-preview / exported-game WASM ABI.
 
 use pixia_compiler::{compile_with_sizes, AssetSize, AtlasLayout, BakedData, CompileError};
-use pixia_ir::{Component, Project};
-use pixia_physics::{SimEntity, Simulation, DEFAULT_SEED};
+use pixia_ir::{BodyKind, Component, Project, TileLayerKind};
+use pixia_physics::{
+    BodyConfig, MotorConfig, SimBodyKind, SimEntity, Simulation, TileMapCollision, DEFAULT_SEED,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,7 +42,7 @@ impl RuntimeEngine {
 
     /// Builds a simulation from already-baked data.
     pub fn from_baked(data: BakedData, seed: u64) -> Self {
-        let (width, height, entities) = match data.scenes.first() {
+        let (width, height, entities, tilemap) = match data.scenes.first() {
             Some(scene) => {
                 let has_motor = scene.entities.iter().any(|entity| {
                     entity
@@ -63,7 +65,40 @@ impl RuntimeEngine {
                     };
                     let motor = entity.components.iter().find_map(|component| {
                         if let Component::PlatformerMotor(motor) = component {
-                            Some(motor)
+                            Some(MotorConfig {
+                                move_speed: motor.move_speed,
+                                jump_power: motor.jump_power,
+                                coyote_time: motor.coyote_time,
+                                jump_buffer: motor.jump_buffer,
+                                max_fall: motor.max_fall,
+                                gravity: motor.gravity,
+                                fall_multiplier: motor.fall_multiplier,
+                                apex_hang: motor.apex_hang,
+                                apex_threshold: motor.apex_threshold,
+                                ground_accel: motor.ground_accel,
+                                air_accel: motor.air_accel,
+                                friction: motor.friction,
+                            })
+                        } else {
+                            None
+                        }
+                    });
+                    let body = entity.components.iter().find_map(|component| {
+                        if let Component::Body(body) = component {
+                            Some(BodyConfig {
+                                kind: match body.kind {
+                                    BodyKind::Static => SimBodyKind::Static,
+                                    BodyKind::Kinematic => SimBodyKind::Kinematic,
+                                    BodyKind::Dynamic => SimBodyKind::Dynamic,
+                                },
+                                width: body.width,
+                                height: body.height,
+                                offset_x: body.offset_x,
+                                offset_y: body.offset_y,
+                                layer: body.layer,
+                                mask: body.mask,
+                                trigger: body.trigger,
+                            })
                         } else {
                             None
                         }
@@ -80,21 +115,46 @@ impl RuntimeEngine {
                         transform.scale_x,
                         transform.scale_y,
                     );
-                    if let Some(motor) = motor {
-                        sim_entity.move_speed = motor.move_speed;
+                    sim_entity.body = body;
+                    sim_entity.motor = motor;
+                    if motor.is_some() {
                         sim_entity.is_player = true;
+                        if sim_entity.body.is_none() {
+                            sim_entity.body = Some(BodyConfig::default());
+                        }
                     } else if !has_motor && has_sprite && !has_sprite_player {
                         has_sprite_player = true;
                         sim_entity.is_player = true;
+                        sim_entity.motor = Some(MotorConfig::default());
+                        if sim_entity.body.is_none() {
+                            sim_entity.body = Some(BodyConfig::default());
+                        }
                     }
                     sim_entities.push(sim_entity);
                 }
-                (scene.width, scene.height, sim_entities)
+                let mut tilemap = TileMapCollision::new(
+                    scene.width.ceil() as u32,
+                    scene.height.ceil() as u32,
+                    pixia_ir::DEFAULT_TILE_SIZE,
+                );
+                for layer in &scene.layers {
+                    if matches!(layer.kind, TileLayerKind::Ground | TileLayerKind::Collision) {
+                        for cell in &layer.cells {
+                            tilemap.set_tile(cell.x, cell.y, cell.tile);
+                        }
+                    }
+                }
+                (scene.width, scene.height, sim_entities, tilemap)
             }
-            None => (960.0, 540.0, Vec::new()),
+            None => (
+                960.0,
+                540.0,
+                Vec::new(),
+                TileMapCollision::new(960, 540, pixia_ir::DEFAULT_TILE_SIZE),
+            ),
         };
         Self {
-            sim: Simulation::new(width, height, entities, seed),
+            sim: Simulation::new_with_tiles(width, height, entities, seed, tilemap),
             data,
         }
     }

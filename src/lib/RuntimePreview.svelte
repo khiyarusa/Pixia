@@ -75,7 +75,12 @@
         observer.observe(wrapper);
         loading = false;
         ready = true;
-        runtime.start();
+        const freeze =
+          params.get('freeze') === '1' ||
+          (window as Window & { __PIXIA_FREEZE_RUNTIME__?: boolean })
+            .__PIXIA_FREEZE_RUNTIME__ === true;
+        if (freeze) runtime.renderStill();
+        else runtime.start();
       } catch {
         if (!cancelled) {
           loading = false;
