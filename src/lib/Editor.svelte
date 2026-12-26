@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
   import RuntimePreview from './RuntimePreview.svelte';
+  import BehaviourPanel from './BehaviourPanel.svelte';
   import {
     COPY,
     type ChoiceId,
@@ -1208,11 +1209,15 @@
         </div>
         <p class="panel-note">{t.assetsPreviewNote}</p>
       {:else if lastPanel === 'behaviour'}
-        <div class="sentence-preview">
-          <Icon name="behaviour" size={18} />
-          <span>{t.behaviourPreview}</span>
-        </div>
-        <span class="coming-badge">{t.comingSoon}</span>
+        {#if project}
+          <BehaviourPanel
+            {lang}
+            {project}
+            selectedEntityId={selectedEntity?.id ?? null}
+            selectedEntityName={selectedEntity?.name ?? null}
+            onApply={applyCommands}
+          />
+        {/if}
       {:else if lastPanel === 'sound'}
         <span class="coming-badge">{t.comingSoon}</span>
       {:else if lastPanel === 'ai'}

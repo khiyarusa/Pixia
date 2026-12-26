@@ -97,6 +97,8 @@ impl From<CommandError> for BridgeErrorInfo {
             CommandError::EmptyTileCells => "emptyTileCells",
             CommandError::TileOutOfBounds { .. } => "tileOutOfBounds",
             CommandError::NoChange => "noChange",
+            CommandError::BehaviourNotFound(_) => "behaviourNotFound",
+            CommandError::BehaviourAlreadyExists(_) => "behaviourAlreadyExists",
         };
         Self {
             code: code.to_string(),

@@ -6,7 +6,10 @@
 //!   data JSON and atlas layout on every machine.
 //! - The editor preview and HTML5 export consume the same compiled bundle.
 
-use pixia_ir::{Component, Entity, Id, Project, Scene, TileCell, TileLayerKind, ValidationError};
+use pixia_ir::{
+    BehaviourAction, BehaviourTrigger, Component, Entity, Id, Project, Scene, TileCell,
+    TileLayerKind, ValidationError, VariableValue,
+};
 use serde::{Deserialize, Serialize};
 
 pub const COMPILED_SCHEMA_VERSION: u32 = 1;
@@ -103,6 +106,29 @@ pub struct BakedScene {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BakedVariable {
+    pub id: Id,
+    pub name: String,
+    pub value: VariableValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedRule {
+    pub trigger: BehaviourTrigger,
+    pub action: BehaviourAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BakedBehaviour {
+    pub name: String,
+    pub owner: Option<Id>,
+    pub rules: Vec<BakedRule>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BakedData {
     pub schema_version: u32,
     pub project_name: String,
@@ -111,6 +137,10 @@ pub struct BakedData {
     pub scenes: Vec<BakedScene>,
     pub assets: Vec<BakedAsset>,
     pub tile_assets: Vec<BakedTileAsset>,
+    #[serde(default)]
+    pub variables: Vec<BakedVariable>,
+    #[serde(default)]
+    pub behaviours: Vec<BakedBehaviour>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -275,6 +305,34 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
             })
             .collect(),
         tile_assets,
+        variables: project
+            .variables
+            .iter()
+            .map(|variable| BakedVariable {
+                id: variable.id,
+                name: variable.name.clone(),
+                value: variable.value.clone(),
+            })
+            .collect(),
+        behaviours: {
+            let mut sorted: Vec<_> = project.behaviours.iter().collect();
+            sorted.sort_by_key(|behaviour| behaviour.id.raw());
+            sorted
+                .into_iter()
+                .map(|behaviour| BakedBehaviour {
+                    name: behaviour.name.clone(),
+                    owner: behaviour.owner,
+                    rules: behaviour
+                        .cards
+                        .iter()
+                        .map(|card| BakedRule {
+                            trigger: card.trigger.clone(),
+                            action: card.action.clone(),
+                        })
+                        .collect(),
+                })
+                .collect()
+        },
     }
 }
 
@@ -406,5 +464,50 @@ mod tests {
         let bundle_rev = compile_with_sizes(&project, &reversed).unwrap();
         assert_eq!(bundle.atlas, bundle_rev.atlas);
         assert_eq!(bundle.data_json, bundle_rev.data_json);
+    }
+
+    #[test]
+    fn compiles_behaviour_cards_into_instruction_list_and_variables() {
+        use pixia_ir::{Behaviour, BehaviourAction, BehaviourCard, BehaviourTrigger};
+        let mut project = sample_project();
+        let var_id = project.allocate_id();
+        project.variables.push(pixia_ir::Variable::global(
+            var_id,
+            "coins",
+            pixia_ir::VariableValue::Number(0.0),
+        ));
+        let behaviour_id = project.allocate_id();
+        project.behaviours.push(Behaviour {
+            id: behaviour_id,
+            name: "Collect coins".into(),
+            owner: None,
+            cards: vec![
+                BehaviourCard {
+                    trigger: BehaviourTrigger::OnCollect,
+                    action: BehaviourAction::AddToVariable {
+                        variable: var_id,
+                        amount: 1.0,
+                    },
+                },
+                BehaviourCard {
+                    trigger: BehaviourTrigger::OnTriggerEnter { tag: "goal".into() },
+                    action: BehaviourAction::ReachGoal,
+                },
+            ],
+        });
+        let bundle = compile(&project).unwrap();
+        let parsed: BakedData = serde_json::from_str(&bundle.data_json).unwrap();
+        assert_eq!(parsed.variables.len(), 1);
+        assert_eq!(parsed.variables[0].name, "coins");
+        assert_eq!(parsed.behaviours.len(), 1);
+        assert_eq!(parsed.behaviours[0].rules.len(), 2);
+        assert!(matches!(
+            parsed.behaviours[0].rules[0].trigger,
+            BehaviourTrigger::OnCollect
+        ));
+        assert!(matches!(
+            parsed.behaviours[0].rules[1].action,
+            BehaviourAction::ReachGoal
+        ));
     }
 }

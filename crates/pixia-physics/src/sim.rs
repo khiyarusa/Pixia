@@ -509,6 +509,32 @@ impl Simulation {
         self.input = mask & ALL_ACTIONS;
     }
 
+    /// Behaviour action: change an entity's platformer run speed.
+    pub fn set_motor_speed(&mut self, id: Id, speed: f32) {
+        if !speed.is_finite() {
+            return;
+        }
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            if let Some(motor) = &mut entity.motor {
+                motor.move_speed = speed.max(0.0);
+            }
+        }
+    }
+
+    /// Behaviour action: launch an entity upward with a fixed jump velocity.
+    pub fn apply_jump(&mut self, id: Id, power: f32) {
+        if !power.is_finite() {
+            return;
+        }
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            if entity.body.is_some() {
+                entity.vy = -power.max(0.0);
+                entity.grounded = false;
+                entity.jumping = true;
+            }
+        }
+    }
+
     /// Advances exactly one fixed 60 Hz tick.
     ///
     /// Requires: state buffers were preallocated in `new`.

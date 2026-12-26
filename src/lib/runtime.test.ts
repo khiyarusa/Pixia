@@ -25,6 +25,11 @@ interface RuntimeExports {
   pixia_runtime_tick_hash: () => number;
   pixia_runtime_state_ptr: () => number;
   pixia_runtime_state_len: () => number;
+  pixia_runtime_variable_count: () => number;
+  pixia_runtime_variable_value: (index: number) => number;
+  pixia_runtime_goal_reached: () => number;
+  pixia_runtime_sound_serial: () => number;
+  pixia_runtime_player_health: () => number;
 }
 
 interface TickFixture {
@@ -100,5 +105,124 @@ describe('browser WASM runtime core', () => {
     const state = new Float32Array(wasm.memory.buffer, statePtr, stateLen);
     expect(state[1]).toBeCloseTo(fixture.expectedHeroX, 3);
     expect(state[2]).toBeCloseTo(fixture.expectedHeroY, 3);
+  });
+
+  it('runs behaviour cards in the browser WASM core (collect coin + goal)', async () => {
+    const bytes = readFileSync(join(process.cwd(), 'src/lib/wasm/pixia_runtime.wasm'));
+    const { instance } = await WebAssembly.instantiate(bytes, {});
+    const wasm = instance.exports as unknown as RuntimeExports;
+    const transform = (x: number, y: number) => ({
+      type: 'transform',
+      x,
+      y,
+      rotation: 0,
+      scaleX: 1,
+      scaleY: 1,
+      flipX: false,
+      flipY: false,
+    });
+    const project = {
+      schemaVersion: 1,
+      pixiaVersion: '0.1.0',
+      name: 'Card WASM',
+      nextId: 7,
+      scenes: [
+        {
+          id: 1,
+          name: 'Level',
+          size: { width: 960, height: 540 },
+          background: null,
+          entities: [
+            {
+              id: 2,
+              name: 'Hero',
+              components: [
+                transform(100, 100),
+                {
+                  type: 'body',
+                  kind: 'dynamic',
+                  shape: 'aabb',
+                  width: 32,
+                  height: 32,
+                  offsetX: 0,
+                  offsetY: 0,
+                  layer: 1,
+                  mask: 4294967295,
+                  trigger: false,
+                },
+                {
+                  type: 'platformerMotor',
+                  moveSpeed: 180,
+                  jumpPower: 420,
+                  coyoteTime: 0.1,
+                  jumpBuffer: 0.12,
+                  maxFall: 900,
+                  gravity: 1800,
+                  fallMultiplier: 1.6,
+                  apexHang: 0.5,
+                  apexThreshold: 60,
+                  groundAccel: 4000,
+                  airAccel: 2600,
+                  friction: 2600,
+                },
+              ],
+            },
+            {
+              id: 3,
+              name: 'Coin',
+              components: [
+                transform(100, 100),
+                { type: 'collectible', variable: 5, amount: 1, respawn: false },
+                { type: 'tag', tags: ['coin'] },
+              ],
+            },
+            {
+              id: 4,
+              name: 'Goal',
+              components: [transform(100, 100), { type: 'tag', tags: ['goal'] }],
+            },
+          ],
+          layers: [],
+        },
+      ],
+      assets: [],
+      variables: [
+        { id: 5, name: 'coins', scope: { kind: 'global' }, value: { type: 'number', value: 0 } },
+      ],
+      behaviours: [
+        {
+          id: 6,
+          name: 'Rules',
+          owner: null,
+          cards: [
+            {
+              trigger: { type: 'onCollect' },
+              action: { type: 'addToVariable', variable: 5, amount: 1 },
+            },
+            {
+              trigger: { type: 'onTriggerEnter', tag: 'goal' },
+              action: { type: 'reachGoal' },
+            },
+          ],
+        },
+      ],
+    };
+    const request = new TextEncoder().encode(JSON.stringify({ project, sizes: [] }));
+    const inPtr = wasm.pixia_alloc(request.length);
+    new Uint8Array(wasm.memory.buffer, inPtr, request.length).set(request);
+    const outPtr = wasm.pixia_runtime_compile(inPtr, request.length);
+    const view = new DataView(wasm.memory.buffer);
+    const length = view.getUint32(outPtr, true);
+    const response = JSON.parse(
+      new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, outPtr + 4, length)),
+    ) as { ok: boolean; error?: { message: string } };
+    wasm.pixia_free(outPtr, 4 + length);
+    expect(response.ok, response.error?.message ?? 'compile failed').toBe(true);
+    wasm.pixia_runtime_set_input(0);
+    wasm.pixia_runtime_step();
+    wasm.pixia_runtime_step();
+    expect(wasm.pixia_runtime_variable_count()).toBe(1);
+    expect(wasm.pixia_runtime_variable_value(0)).toBe(1);
+    expect(wasm.pixia_runtime_goal_reached()).toBe(1);
   });
 });

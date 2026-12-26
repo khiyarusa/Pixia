@@ -13,7 +13,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 2;
+export const RUNTIME_ABI_VERSION = 3;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -75,6 +75,23 @@ export interface BakedScene {
   entities: BakedEntity[];
 }
 
+export interface BakedVariable {
+  id: number;
+  name: string;
+  value: { type: 'number'; value: number } | { type: 'bool'; value: boolean } | { type: 'text'; value: string };
+}
+
+export interface BakedBakedCard {
+  trigger: { type: string } & Record<string, unknown>;
+  action: { type: string } & Record<string, unknown>;
+}
+
+export interface BakedBehaviour {
+  name: string;
+  owner: number | null;
+  rules: BakedBakedCard[];
+}
+
 export interface BakedData {
   schemaVersion: number;
   projectName: string;
@@ -83,6 +100,8 @@ export interface BakedData {
   scenes: BakedScene[];
   assets: BakedAsset[];
   tileAssets: BakedTileAsset[];
+  variables: BakedVariable[];
+  behaviours: BakedBehaviour[];
 }
 
 interface RuntimeWasmExports {
@@ -98,6 +117,11 @@ interface RuntimeWasmExports {
   pixia_runtime_tick_hash: () => number;
   pixia_runtime_state_ptr: () => number;
   pixia_runtime_state_len: () => number;
+  pixia_runtime_variable_count: () => number;
+  pixia_runtime_variable_value: (index: number) => number;
+  pixia_runtime_goal_reached: () => number;
+  pixia_runtime_sound_serial: () => number;
+  pixia_runtime_player_health: () => number;
 }
 
 interface RuntimeCompileResponse {
@@ -177,6 +201,11 @@ export interface RuntimeEngine {
   statePtr(): number;
   stateLen(): number;
   memoryBuffer(): ArrayBuffer;
+  variableCount(): number;
+  variableValue(index: number): number;
+  goalReached(): boolean;
+  soundSerial(): number;
+  playerHealth(): number;
 }
 
 /** Compiles a project through the Rust compiler and loads the WASM sim. */
@@ -220,6 +249,11 @@ export async function compileRuntime(
     step: () => wasm.pixia_runtime_step(),
     tickCount: () => wasm.pixia_runtime_tick_count(),
     tickHash: () => wasm.pixia_runtime_tick_hash(),
+    variableCount: () => wasm.pixia_runtime_variable_count(),
+    variableValue: (index: number) => wasm.pixia_runtime_variable_value(index),
+    goalReached: () => wasm.pixia_runtime_goal_reached() !== 0,
+    soundSerial: () => wasm.pixia_runtime_sound_serial(),
+    playerHealth: () => wasm.pixia_runtime_player_health(),
   };
 }
 
@@ -293,6 +327,10 @@ export interface RuntimeStats {
   playerX: number;
   playerY: number;
   renderer: 'webgl2' | 'canvas2d';
+  variables: number[];
+  goalReached: boolean;
+  soundSerial: number;
+  playerHealth: number;
 }
 
 interface EntityVisual {
@@ -828,15 +866,16 @@ export class RuntimeShell {
     window.removeEventListener('blur', this.clearKeys);
   }
 
-  renderStill(): void {
-    if (this.disposed) return;
-    this.readState(this.current);
-    this.prev.set(this.current);
-    this.renderer.render(this.prev, this.current, 0);
-    this.onStats({
-      fps: 0,
-      frameMs: 0,
-      tickMs: 0,
+  private collectStats(fps: number, frameMs: number, tickMs: number): RuntimeStats {
+    const count = this.engine.variableCount();
+    const variables: number[] = [];
+    for (let i = 0; i < count; i += 1) {
+      variables.push(this.engine.variableValue(i));
+    }
+    return {
+      fps,
+      frameMs,
+      tickMs,
       drawCalls: this.renderer.lastDrawCalls,
       tickCount: this.engine.tickCount(),
       tickHash: this.engine.tickHash(),
@@ -844,7 +883,19 @@ export class RuntimeShell {
       playerX: this.current[1] ?? 0,
       playerY: this.current[2] ?? 0,
       renderer: this.renderer.kind,
-    });
+      variables,
+      goalReached: this.engine.goalReached(),
+      soundSerial: this.engine.soundSerial(),
+      playerHealth: this.engine.playerHealth(),
+    };
+  }
+
+  renderStill(): void {
+    if (this.disposed) return;
+    this.readState(this.current);
+    this.prev.set(this.current);
+    this.renderer.render(this.prev, this.current, 0);
+    this.onStats(this.collectStats(0, 0, 0));
   }
 
   start(): void {
@@ -883,18 +934,7 @@ export class RuntimeShell {
         this.fpsElapsed = 0;
         this.frameWorkTotal = 0;
         this.statsLast = now;
-        this.onStats({
-          fps: this.fps,
-          frameMs: this.frameMs,
-          tickMs: this.tickMs,
-          drawCalls: this.renderer.lastDrawCalls,
-          tickCount: this.engine.tickCount(),
-          tickHash: this.engine.tickHash(),
-          entityCount: Math.floor(this.current.length / 8),
-          playerX: this.current[1] ?? 0,
-          playerY: this.current[2] ?? 0,
-          renderer: this.renderer.kind,
-        });
+        this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
       }
       this.raf = requestAnimationFrame(frame);
     };

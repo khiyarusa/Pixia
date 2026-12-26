@@ -27,6 +27,12 @@
   let overlayVisible = $state(false);
   let stats = $state<RuntimeStats | null>(null);
   let rendererKind = $state<'webgl2' | 'canvas2d'>('canvas2d');
+  let variableNames = $state<string[]>([]);
+
+  function formatVariable(value: number | undefined): string {
+    if (value === undefined || !Number.isFinite(value)) return '0';
+    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  }
 
   onMount(() => {
     let cancelled = false;
@@ -58,9 +64,36 @@
           params.get('renderer') === '2d' || params.get('renderer') === 'canvas2d';
         const renderer = new RuntimeRenderer(canvas, engine.data, atlas, force2d);
         rendererKind = renderer.kind;
+        variableNames = engine.data.variables.map((variable) => variable.name);
+        let lastSoundSerial = 0;
+        const playCue = (): void => {
+          try {
+            const Ctor = window.AudioContext;
+            if (!Ctor) return;
+            const ctx = new Ctor();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = 660;
+            gain.gain.value = 0.06;
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start();
+            osc.stop(ctx.currentTime + 0.07);
+            window.setTimeout(() => {
+              void ctx.close().catch(() => undefined);
+            }, 140);
+          } catch {
+            // Audio is best-effort in the preview; the deterministic action ran.
+          }
+        };
         runtime = new RuntimeShell(canvas, engine, renderer, (next) => {
           stats = next;
           rendererKind = next.renderer;
+          if (next.soundSerial !== lastSoundSerial) {
+            lastSoundSerial = next.soundSerial;
+            if (next.soundSerial > 0) playCue();
+          }
         });
         const resize = (): void => {
           const rect = wrapper.getBoundingClientRect();
@@ -122,6 +155,10 @@
   data-entity-count={stats ? String(stats.entityCount) : '0'}
   data-player-x={stats ? stats.playerX.toFixed(3) : '0'}
   data-player-y={stats ? stats.playerY.toFixed(3) : '0'}
+  data-variables={stats ? stats.variables.join(',') : ''}
+  data-goal={stats ? String(stats.goalReached) : 'false'}
+  data-player-health={stats ? stats.playerHealth.toFixed(1) : '0'}
+  data-sound-serial={stats ? String(stats.soundSerial) : '0'}
   data-overlay={overlayVisible ? 'true' : 'false'}
 >
   <canvas class="runtime-canvas" bind:this={canvasEl}></canvas>
@@ -143,6 +180,19 @@
   {/if}
 
   {#if ready}
+    {#if variableNames.length > 0 || stats?.goalReached}
+      <div class="runtime-hud" data-testid="runtime-hud" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+        {#each variableNames as name, index (index)}
+          <span class="hud-chip" data-testid="hud-var-{index}">
+            <span class="hud-name">{name}</span>
+            <strong>{formatVariable(stats?.variables[index])}</strong>
+          </span>
+        {/each}
+        {#if stats?.goalReached}
+          <span class="hud-chip goal" data-testid="hud-goal">{t.runtimeGoal}</span>
+        {/if}
+      </div>
+    {/if}
     <div class="runtime-hint" dir={lang === 'fa' ? 'rtl' : 'ltr'}>{t.runtimeHint}</div>
     <div
       class="runtime-overlay {overlayVisible ? 'show' : ''}"
@@ -256,6 +306,40 @@
     100% {
       transform: translateX(260%);
     }
+  }
+
+  .runtime-hud {
+    position: absolute;
+    top: 54px;
+    inset-inline-end: 12px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+
+  .hud-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: rgb(20 22 29 / 0.82);
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .hud-chip strong {
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hud-chip.goal {
+    border-color: rgb(62 207 110 / 0.55);
+    color: var(--good);
+    font-weight: 700;
   }
 
   .runtime-hint {

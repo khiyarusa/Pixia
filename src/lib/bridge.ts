@@ -168,6 +168,38 @@ export interface VariableDto {
   value: VariableValueDto;
 }
 
+export type BehaviourTriggerDto =
+  | { type: 'onStart' }
+  | { type: 'onUpdate' }
+  | { type: 'onKeyPressed'; action: string }
+  | { type: 'onCollide'; tag: string }
+  | { type: 'onTriggerEnter'; tag: string }
+  | { type: 'onTriggerExit'; tag: string }
+  | { type: 'onCollect' }
+  | { type: 'onHealthZero' };
+
+export type BehaviourActionDto =
+  | { type: 'moveWithKeys'; speed: number }
+  | { type: 'jump'; power: number }
+  | { type: 'addToVariable'; variable: IdDto; amount: number }
+  | { type: 'takeDamage'; amount: number }
+  | { type: 'changeScene'; scene: IdDto }
+  | { type: 'reachGoal' }
+  | { type: 'playSound'; clip: string; volume: number }
+  | { type: 'destroySelf' };
+
+export interface BehaviourCardDto {
+  trigger: BehaviourTriggerDto;
+  action: BehaviourActionDto;
+}
+
+export interface BehaviourDto {
+  id: IdDto;
+  name: string;
+  owner: IdDto | null;
+  cards: BehaviourCardDto[];
+}
+
 export interface ProjectDto {
   schemaVersion: number;
   pixiaVersion: string;
@@ -176,6 +208,7 @@ export interface ProjectDto {
   scenes: SceneDto[];
   assets: AssetDto[];
   variables: VariableDto[];
+  behaviours: BehaviourDto[];
 }
 
 export type FieldValueDto =
@@ -213,7 +246,10 @@ export type CommandDto =
       startX: number;
       startY: number;
       tile: number;
-    };
+    }
+  | { type: 'attachBehaviour'; behaviour: BehaviourDto }
+  | { type: 'detachBehaviour'; behaviour: BehaviourDto }
+  | { type: 'editBehaviourGraph'; behaviour: IdDto; cards: BehaviourCardDto[] };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -224,7 +260,10 @@ export type ChangeKindDto =
   | 'componentAdded'
   | 'componentRemoved'
   | 'fieldSet'
-  | 'tilesPainted';
+  | 'tilesPainted'
+  | 'behaviourAttached'
+  | 'behaviourDetached'
+  | 'behaviourEdited';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -233,6 +272,7 @@ export interface ChangeEventDto {
   componentKind?: ComponentKindDto;
   field?: string;
   layerId?: IdDto;
+  behaviourId?: IdDto;
   tiles?: TileCellDto[];
 }
 
@@ -518,6 +558,67 @@ export function isVariableDto(value: unknown): value is VariableDto {
   return valueOk;
 }
 
+export function isBehaviourTriggerDto(value: unknown): value is BehaviourTriggerDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'onStart':
+    case 'onUpdate':
+    case 'onCollect':
+    case 'onHealthZero':
+      return true;
+    case 'onKeyPressed':
+      return isString(value.action);
+    case 'onCollide':
+    case 'onTriggerEnter':
+    case 'onTriggerExit':
+      return isString(value.tag);
+    default:
+      return false;
+  }
+}
+
+export function isBehaviourActionDto(value: unknown): value is BehaviourActionDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'moveWithKeys':
+      return isFiniteNumber(value.speed);
+    case 'jump':
+      return isFiniteNumber(value.power);
+    case 'addToVariable':
+      return isFiniteNumber(value.variable) && isFiniteNumber(value.amount);
+    case 'takeDamage':
+      return isFiniteNumber(value.amount);
+    case 'changeScene':
+      return isFiniteNumber(value.scene);
+    case 'reachGoal':
+    case 'destroySelf':
+      return true;
+    case 'playSound':
+      return isString(value.clip) && isFiniteNumber(value.volume);
+    default:
+      return false;
+  }
+}
+
+export function isBehaviourCardDto(value: unknown): value is BehaviourCardDto {
+  return (
+    isRecord(value) &&
+    isBehaviourTriggerDto(value.trigger) &&
+    isBehaviourActionDto(value.action)
+  );
+}
+
+export function isBehaviourDto(value: unknown): value is BehaviourDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    (value.owner === null || isFiniteNumber(value.owner)) &&
+    Array.isArray(value.cards) &&
+    value.cards.every(isBehaviourCardDto)
+  );
+}
+
 export function isProjectDto(value: unknown): value is ProjectDto {
   return (
     isRecord(value) &&
@@ -530,7 +631,9 @@ export function isProjectDto(value: unknown): value is ProjectDto {
     Array.isArray(value.assets) &&
     value.assets.every(isAssetDto) &&
     Array.isArray(value.variables) &&
-    value.variables.every(isVariableDto)
+    value.variables.every(isVariableDto) &&
+    Array.isArray(value.behaviours) &&
+    value.behaviours.every(isBehaviourDto)
   );
 }
 
@@ -599,6 +702,16 @@ export function isCommandDto(value: unknown): value is CommandDto {
         isFiniteNumber(value.startX) &&
         isFiniteNumber(value.startY) &&
         isFiniteNumber(value.tile)
+      );
+    case 'attachBehaviour':
+      return isBehaviourDto(value.behaviour);
+    case 'detachBehaviour':
+      return isBehaviourDto(value.behaviour);
+    case 'editBehaviourGraph':
+      return (
+        isFiniteNumber(value.behaviour) &&
+        Array.isArray(value.cards) &&
+        value.cards.every(isBehaviourCardDto)
       );
     default:
       return false;

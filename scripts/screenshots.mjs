@@ -684,6 +684,89 @@ try {
     await page.waitForFunction(() => document.documentElement.lang === 'en');
     await waitForPaint(page);
 
+    // ---- Stage 06: behaviour cards + sentence builder ----
+    await page.locator('[data-section="behaviour"]').click();
+    await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="behaviour-panel"]')));
+    const beforeBehaviour = await undoDepth(page);
+    await page.locator('[data-testid="create-behaviour"]').click();
+    await page.waitForFunction(() =>
+      Boolean(document.querySelector('[data-testid="behaviour-builder"]')),
+    );
+    check(
+      (await undoDepth(page)) === beforeBehaviour + 1,
+      `${viewport.tag} creating a behaviour is one transaction`,
+    );
+    // Impossible builder choices are absent, not greyed out.
+    await page.locator('[data-testid="builder-trigger-onStart"]').click();
+    check(
+      (await page.locator('[data-testid="builder-action-jump"]').count()) === 0,
+      `${viewport.tag} impossible Jump action is absent for OnStart`,
+    );
+    check(
+      await page.locator('[data-testid="builder-action-addToVariable"]').isVisible(),
+      `${viewport.tag} AddToVariable chip present for OnStart`,
+    );
+    // Empty tag gives a plain error pointing at the exact card.
+    await page.locator('[data-testid="builder-trigger-onCollide"]').click();
+    await page.locator('[data-testid="builder-tag"]').fill('');
+    await page.locator('[data-testid="add-card"]').click();
+    await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="behaviour-error"]')));
+    const cardError = await page.locator('[data-testid="behaviour-error"]').textContent();
+    check(
+      /Card 1|کارت ۱/.test(cardError ?? ''),
+      `${viewport.tag} behaviour error points at card 1 (${cardError})`,
+    );
+    check(
+      (await undoDepth(page)) === beforeBehaviour + 1,
+      `${viewport.tag} invalid card did not create a transaction`,
+    );
+    // Card 1: when the game starts, add 1 to coins.
+    await page.locator('[data-testid="builder-trigger-onStart"]').click();
+    await page.locator('[data-testid="builder-action-addToVariable"]').click();
+    await page.locator('[data-testid="builder-amount"]').fill('1');
+    await page.locator('[data-testid="add-card"]').click();
+    await page.waitForSelector('[data-testid="behaviour-card-0"]');
+    await waitForAttr(page, 'data-undo-depth', beforeBehaviour + 2);
+    check(
+      (await page.locator('[data-testid="card-0-trigger"]').inputValue()) === 'onStart' &&
+        (await page.locator('[data-testid="card-0-action"]').inputValue()) === 'addToVariable',
+      `${viewport.tag} card 1 compiles From sentence builder (OnStart → AddToVariable)`,
+    );
+    // Card 2: when jump is pressed, jump.
+    await page.locator('[data-testid="builder-trigger-onKeyPressed"]').click();
+    check(
+      (await page.locator('[data-testid="builder-action-addToVariable"]').count()) === 0,
+      `${viewport.tag} impossible AddToVariable action absent for OnKeyPressed`,
+    );
+    check(
+      await page.locator('[data-testid="builder-action-jump"]').isVisible(),
+      `${viewport.tag} Jump chip offered for OnKeyPressed`,
+    );
+    await page.locator('[data-testid="builder-power"]').fill('520');
+    await page.locator('[data-testid="add-card"]').click();
+    await page.waitForSelector('[data-testid="behaviour-card-1"]');
+    await waitForAttr(page, 'data-undo-depth', beforeBehaviour + 3);
+    // Drag reorder = one transaction.
+    await page
+      .locator('[data-testid="card-drag-1"]')
+      .dragTo(page.locator('[data-testid="behaviour-card-0"]'));
+    await waitForAttr(page, 'data-undo-depth', beforeBehaviour + 4);
+    check(
+      (await page.locator('[data-testid="card-0-trigger"]').inputValue()) === 'onKeyPressed' &&
+        (await page.locator('[data-testid="card-1-trigger"]').inputValue()) === 'onStart',
+      `${viewport.tag} dragging cards reorders them as one transaction`,
+    );
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
+    await waitForPaint(page);
+    captureAndCompare(`behaviour-en-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+    captureAndCompare(`behaviour-fa-${viewport.tag}.png`, await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+
     // ---- Stage 04: Play runs the compiled IR on the real WASM runtime ----
     await page.waitForFunction(() => !document.querySelector('.toast.show'));
     const undoBeforePlay = await undoDepth(page);
@@ -710,6 +793,14 @@ try {
       `${viewport.tag} runtime uses WebGL2 batched renderer`,
     );
     await waitForPaint(page);
+    const runtimeVarsFrozen = await page
+      .locator('[data-testid="runtime-shell"]')
+      .getAttribute('data-variables');
+    check(
+      runtimeVarsFrozen === '1' &&
+        (await page.locator('[data-testid="runtime-hud"]').isVisible()),
+      `${viewport.tag} OnStart behaviour runs in WASM and HUD shows coins=1 (${runtimeVarsFrozen})`,
+    );
     const runtimeShot = await page.screenshot();
     check(
       nonBackgroundPixels(runtimeShot) > 5000,

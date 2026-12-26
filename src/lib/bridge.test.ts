@@ -107,6 +107,7 @@ describe('Rust <-> TS typed bridge projection', () => {
       scenes: array(scene, { maxLength: 3 }),
       assets: constant([]),
       variables: constant([]),
+      behaviours: constant([]),
     });
 
     assert(

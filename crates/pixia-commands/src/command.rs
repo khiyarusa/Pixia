@@ -1,6 +1,6 @@
 use pixia_ir::{
-    Component, ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene, TileCell,
-    TileLayer, Transform, ValidationError,
+    Behaviour, BehaviourCard, Component, ComponentKind, Entity, FieldError, FieldValue, Id,
+    Project, Scene, TileCell, TileLayer, Transform, ValidationError,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -61,6 +61,10 @@ pub enum CommandError {
     TileOutOfBounds { x: u32, y: u32 },
     #[error("command would not change anything")]
     NoChange,
+    #[error("behaviour {0} was not found")]
+    BehaviourNotFound(Id),
+    #[error("behaviour {0} already exists")]
+    BehaviourAlreadyExists(Id),
 }
 
 impl From<FieldError> for CommandError {
@@ -87,6 +91,8 @@ pub struct ChangeEvent {
     pub field: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub behaviour_id: Option<Id>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<TileCell>,
 }
@@ -100,6 +106,7 @@ impl ChangeEvent {
             component_kind: None,
             field: None,
             layer_id: None,
+            behaviour_id: None,
             tiles: Vec::new(),
         }
     }
@@ -133,6 +140,11 @@ impl ChangeEvent {
         self.field = Some(field.into());
         self
     }
+
+    fn on_behaviour(mut self, behaviour: Id) -> Self {
+        self.behaviour_id = Some(behaviour);
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +159,9 @@ pub enum ChangeKind {
     ComponentRemoved,
     FieldSet,
     TilesPainted,
+    BehaviourAttached,
+    BehaviourDetached,
+    BehaviourEdited,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -207,6 +222,16 @@ pub enum Command {
         start_x: u32,
         start_y: u32,
         tile: u16,
+    },
+    AttachBehaviour {
+        behaviour: Behaviour,
+    },
+    DetachBehaviour {
+        behaviour: Behaviour,
+    },
+    EditBehaviourGraph {
+        behaviour: Id,
+        cards: Vec<BehaviourCard>,
     },
 }
 
@@ -528,6 +553,43 @@ impl Command {
                     layer_mut.set_tile(x, y, *tile);
                 }
             }
+            Self::AttachBehaviour { behaviour } => {
+                if behaviour.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        behaviour.id,
+                    )));
+                }
+                if project
+                    .behaviours
+                    .iter()
+                    .any(|existing| existing.id == behaviour.id)
+                {
+                    return Err(CommandError::BehaviourAlreadyExists(behaviour.id));
+                }
+                project.behaviours.push(behaviour.clone());
+                project.behaviours.sort_by_key(|b| b.id.raw());
+                if behaviour.id.raw() >= project.next_id {
+                    project.next_id = behaviour.id.raw() + 1;
+                }
+            }
+            Self::DetachBehaviour { behaviour } => {
+                let before_len = project.behaviours.len();
+                project.behaviours.retain(|item| item.id != behaviour.id);
+                if project.behaviours.len() == before_len {
+                    return Err(CommandError::BehaviourNotFound(behaviour.id));
+                }
+            }
+            Self::EditBehaviourGraph { behaviour, cards } => {
+                let target = project
+                    .behaviours
+                    .iter_mut()
+                    .find(|item| item.id == *behaviour)
+                    .ok_or(CommandError::BehaviourNotFound(*behaviour))?;
+                if target.cards == *cards {
+                    return Err(CommandError::NoChange);
+                }
+                target.cards = cards.clone();
+            }
         }
         Ok(())
     }
@@ -546,6 +608,9 @@ impl IrCommand for Command {
             Self::SetComponentField { field, .. } => format!("تغییر {field}"),
             Self::PaintTiles { .. } => "نقاشی کاشی‌ها".to_string(),
             Self::FillTiles { .. } => "پر کردن محدوده".to_string(),
+            Self::AttachBehaviour { behaviour } => format!("ساختن رفتار «{}»", behaviour.name),
+            Self::DetachBehaviour { behaviour } => format!("برداشتن رفتار «{}»", behaviour.name),
+            Self::EditBehaviourGraph { .. } => "ویرایش کارت‌های رفتار".to_string(),
         }
     }
 
@@ -561,6 +626,13 @@ impl IrCommand for Command {
             Self::SetComponentField { field, .. } => format!("Set {field}"),
             Self::PaintTiles { .. } => "Paint tiles".to_string(),
             Self::FillTiles { .. } => "Fill tiles".to_string(),
+            Self::AttachBehaviour { behaviour } => {
+                format!("Create behaviour \"{}\"", behaviour.name)
+            }
+            Self::DetachBehaviour { behaviour } => {
+                format!("Remove behaviour \"{}\"", behaviour.name)
+            }
+            Self::EditBehaviourGraph { .. } => "Edit behaviour cards".to_string(),
         }
     }
 
@@ -706,6 +778,25 @@ impl IrCommand for Command {
                     cells: old_cells,
                 })
             }
+            Self::AttachBehaviour { behaviour } => Ok(Self::DetachBehaviour {
+                behaviour: behaviour.clone(),
+            }),
+            Self::DetachBehaviour { behaviour } => Ok(Self::AttachBehaviour {
+                behaviour: behaviour.clone(),
+            }),
+            Self::EditBehaviourGraph { behaviour, .. } => {
+                let old = before
+                    .behaviours
+                    .iter()
+                    .find(|item| item.id == *behaviour)
+                    .ok_or(CommandError::BehaviourNotFound(*behaviour))?
+                    .cards
+                    .clone();
+                Ok(Self::EditBehaviourGraph {
+                    behaviour: *behaviour,
+                    cards: old,
+                })
+            }
         }
     }
 
@@ -800,6 +891,15 @@ impl IrCommand for Command {
                     .in_scene(*scene)
                     .in_layer(*layer)
                     .with_tiles(changed)]
+            }
+            Self::AttachBehaviour { behaviour } => {
+                vec![ChangeEvent::new(ChangeKind::BehaviourAttached).on_behaviour(behaviour.id)]
+            }
+            Self::DetachBehaviour { behaviour } => {
+                vec![ChangeEvent::new(ChangeKind::BehaviourDetached).on_behaviour(behaviour.id)]
+            }
+            Self::EditBehaviourGraph { behaviour, .. } => {
+                vec![ChangeEvent::new(ChangeKind::BehaviourEdited).on_behaviour(*behaviour)]
             }
         }
     }

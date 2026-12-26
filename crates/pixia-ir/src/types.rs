@@ -982,3 +982,96 @@ impl Variable {
         }
     }
 }
+
+/// Card-based behaviour graph (docs/14): reads as «وقتی … آن‌وقت …».
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Behaviour {
+    pub id: Id,
+    pub name: String,
+    /// `None` = global rules (any entity), `Some(entity)` = attached to entity.
+    pub owner: Option<Id>,
+    pub cards: Vec<BehaviourCard>,
+}
+
+impl Behaviour {
+    pub fn new(id: Id, name: impl Into<String>, owner: Option<Id>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            owner,
+            cards: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BehaviourCard {
+    pub trigger: BehaviourTrigger,
+    pub action: BehaviourAction,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum BehaviourTrigger {
+    OnStart,
+    OnUpdate,
+    OnKeyPressed { action: String },
+    OnCollide { tag: String },
+    OnTriggerEnter { tag: String },
+    OnTriggerExit { tag: String },
+    OnCollect,
+    OnHealthZero,
+}
+
+impl BehaviourTrigger {
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::OnStart => "onStart",
+            Self::OnUpdate => "onUpdate",
+            Self::OnKeyPressed { .. } => "onKeyPressed",
+            Self::OnCollide { .. } => "onCollide",
+            Self::OnTriggerEnter { .. } => "onTriggerEnter",
+            Self::OnTriggerExit { .. } => "onTriggerExit",
+            Self::OnCollect => "onCollect",
+            Self::OnHealthZero => "onHealthZero",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum BehaviourAction {
+    MoveWithKeys { speed: f32 },
+    Jump { power: f32 },
+    AddToVariable { variable: Id, amount: f32 },
+    TakeDamage { amount: f32 },
+    ChangeScene { scene: Id },
+    ReachGoal,
+    PlaySound { clip: String, volume: f32 },
+    DestroySelf,
+}
+
+impl BehaviourAction {
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Self::MoveWithKeys { .. } => "moveWithKeys",
+            Self::Jump { .. } => "jump",
+            Self::AddToVariable { .. } => "addToVariable",
+            Self::TakeDamage { .. } => "takeDamage",
+            Self::ChangeScene { .. } => "changeScene",
+            Self::ReachGoal => "reachGoal",
+            Self::PlaySound { .. } => "playSound",
+            Self::DestroySelf => "destroySelf",
+        }
+    }
+}

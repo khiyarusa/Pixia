@@ -3,6 +3,49 @@ export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
 export type RailSection = 'scene' | 'assets' | 'behaviour' | 'sound' | 'ai';
 export type ToolId = 'select' | 'brush' | 'fill' | 'rect' | 'eraser' | 'eyedropper';
+export type BehaviourTriggerId =
+  | 'onStart'
+  | 'onUpdate'
+  | 'onKeyPressed'
+  | 'onCollide'
+  | 'onTriggerEnter'
+  | 'onTriggerExit'
+  | 'onCollect'
+  | 'onHealthZero';
+export type BehaviourActionId =
+  | 'moveWithKeys'
+  | 'jump'
+  | 'addToVariable'
+  | 'takeDamage'
+  | 'changeScene'
+  | 'reachGoal'
+  | 'playSound'
+  | 'destroySelf';
+
+export interface BehaviourUiCopy {
+  targetGlobal: string;
+  globalName: string;
+  rulesSuffix: string;
+  create: string;
+  builderTitle: string;
+  noCards: string;
+  addCard: string;
+  when: string;
+  then: string;
+  cardError: string;
+  dragHint: string;
+  keyAction: string;
+  tag: string;
+  speed: string;
+  power: string;
+  variable: string;
+  amount: string;
+  scene: string;
+  clip: string;
+  volume: string;
+  triggers: Record<BehaviourTriggerId, string>;
+  actions: Record<BehaviourActionId, string>;
+}
 
 export interface ChoiceCopy {
   badge: string;
@@ -52,6 +95,7 @@ export interface EditorCopy {
   tickMsLabel: string;
   drawCallsLabel: string;
   tickLabel: string;
+  runtimeGoal: string;
   templateName: string;
   emptyName: string;
   tools: Record<ToolId, string>;
@@ -103,6 +147,7 @@ export interface EditorCopy {
     string
   >;
   body: Record<'width' | 'height' | 'trigger', string>;
+  behaviourUi: BehaviourUiCopy;
 }
 
 export interface Copy {
@@ -177,7 +222,7 @@ export const COPY: Record<Lang, Copy> = {
       panels: {
         scene: 'اندازهٔ صحنه و تنظیمات چیزی که انتخاب کردی این‌جاست.',
         assets: 'اسپرایت‌ها رو از این‌جا بکش و بذار روی صحنه؛ یا روشون کلیک کن تا وسط صحنه بیان.',
-        behaviour: 'کارت‌های رفتاری «وقتی … آن‌وقت …» توی مرحلهٔ بعد میان تا بدون کد بازیت رو زنده کنی.',
+        behaviour: 'با کارت‌های «وقتی … آن‌وقت» بدون کد به بازی‌ت منطق بده.',
         sound: 'افکت‌های صوتی و موسیقی بازی به‌زودی این‌جا جمع می‌شن.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
       },
@@ -209,6 +254,7 @@ export const COPY: Record<Lang, Copy> = {
       tickMsLabel: 'میلی‌ثانیهٔ شبیه‌سازی',
       drawCallsLabel: 'فراخوان رسم',
       tickLabel: 'تیک',
+      runtimeGoal: 'به هدف رسیدی!',
       templateName: 'پلتفرمر کوچولو',
       emptyName: 'بازی خالی',
       tools: {
@@ -275,6 +321,48 @@ export const COPY: Record<Lang, Copy> = {
         height: 'ارتفاع',
         trigger: 'ناحیهٔ محرک (فقط رویداد)',
       },
+      behaviourUi: {
+        targetGlobal: 'رفتار همه‌جا',
+        globalName: 'قوانین همه‌جا',
+        rulesSuffix: 'رفتار',
+        create: 'ساختن رفتار',
+        builderTitle: 'سازندهٔ جمله',
+        noCards: 'هنوز کارتی نداری؛ از سازندهٔ جمله یکی بساز.',
+        addCard: 'افزودن کارت',
+        when: 'وقتی',
+        then: 'آن‌وقت',
+        cardError: 'کارت {n} مشکل داره؛ جای خالی‌ها رو پر کن.',
+        dragHint: 'بکش تا جابه‌جا بشه',
+        keyAction: 'کلید',
+        tag: 'برچسب',
+        speed: 'سرعت',
+        power: 'قدرت',
+        variable: 'متغیر',
+        amount: 'مقدار',
+        scene: 'صحنه',
+        clip: 'صدا',
+        volume: 'بلندی',
+        triggers: {
+          onStart: 'بازی شروع بشه',
+          onUpdate: 'هر لحظه',
+          onKeyPressed: 'دکمه زده بشه',
+          onCollide: 'به چیزی بخوره',
+          onTriggerEnter: 'وارد محدوده بشه',
+          onTriggerExit: 'از محدوده بیاد بیرون',
+          onCollect: 'سکه رو بگیره',
+          onHealthZero: 'جونش تموم بشه',
+        },
+        actions: {
+          moveWithKeys: 'با کلیدها حرکت کن',
+          jump: 'بپر',
+          addToVariable: 'به متغیر اضافه کن',
+          takeDamage: 'آسیب ببین',
+          changeScene: 'برو به صحنهٔ بعد',
+          reachGoal: 'به هدف برس',
+          playSound: 'صدا پخش کن',
+          destroySelf: 'خودش رو بردار',
+        },
+      },
     },
   },
   en: {
@@ -332,7 +420,7 @@ export const COPY: Record<Lang, Copy> = {
       panels: {
         scene: 'Scene size and the settings for whatever you select live here.',
         assets: 'Drag sprites from here onto the scene, or click one to drop it in the middle.',
-        behaviour: 'When/then behaviour cards arrive in the next stage to bring your game to life — no code.',
+        behaviour: 'Give your game logic with When/Then cards — no code.',
         sound: 'Sound effects and game music will gather here soon.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
       },
@@ -364,6 +452,7 @@ export const COPY: Record<Lang, Copy> = {
       tickMsLabel: 'Sim ms',
       drawCallsLabel: 'Draw calls',
       tickLabel: 'Tick',
+      runtimeGoal: 'Goal reached!',
       templateName: 'Tiny Platformer',
       emptyName: 'Empty game',
       tools: {
@@ -429,6 +518,48 @@ export const COPY: Record<Lang, Copy> = {
         width: 'Width',
         height: 'Height',
         trigger: 'Trigger zone (events only)',
+      },
+      behaviourUi: {
+        targetGlobal: 'Global behaviour',
+        globalName: 'Global rules',
+        rulesSuffix: 'rules',
+        create: 'Create behaviour',
+        builderTitle: 'Sentence builder',
+        noCards: 'No cards yet — build one with the sentence builder.',
+        addCard: 'Add card',
+        when: 'When',
+        then: 'Then',
+        cardError: 'Card {n} has a problem — fill in the missing slots.',
+        dragHint: 'Drag to reorder',
+        keyAction: 'Key',
+        tag: 'Tag',
+        speed: 'Speed',
+        power: 'Power',
+        variable: 'Variable',
+        amount: 'Amount',
+        scene: 'Scene',
+        clip: 'Sound',
+        volume: 'Volume',
+        triggers: {
+          onStart: 'the game starts',
+          onUpdate: 'every tick',
+          onKeyPressed: 'a key is pressed',
+          onCollide: 'it hits something',
+          onTriggerEnter: 'it enters a zone',
+          onTriggerExit: 'it leaves a zone',
+          onCollect: 'a coin is collected',
+          onHealthZero: 'health reaches zero',
+        },
+        actions: {
+          moveWithKeys: 'move with the keys',
+          jump: 'jump',
+          addToVariable: 'add to a variable',
+          takeDamage: 'take damage',
+          changeScene: 'go to a scene',
+          reachGoal: 'reach the goal',
+          playSound: 'play a sound',
+          destroySelf: 'remove itself',
+        },
       },
     },
   },

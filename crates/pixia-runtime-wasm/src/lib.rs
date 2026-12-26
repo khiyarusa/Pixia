@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 3;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -138,6 +138,36 @@ pub extern "C" fn pixia_runtime_state_ptr() -> *const f32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_state_len() -> u32 {
     with_engine(|| 0, |engine| engine.state_len() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_variable_count() -> u32 {
+    with_engine(|| 0, |engine| engine.variable_count() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_variable_value(index: u32) -> f64 {
+    with_engine(|| 0.0, |engine| engine.variable_value(index as usize))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_goal_reached() -> u32 {
+    with_engine(|| 0, |engine| u32::from(engine.goal_reached()))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_serial() -> u32 {
+    with_engine(|| 0, |engine| engine.sound_serial())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_player_health() -> f32 {
+    with_engine(|| 0.0, |engine| engine.player_health())
 }
 
 #[cfg(test)]

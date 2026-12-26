@@ -64,6 +64,12 @@ pub enum ValidationError {
         path: String,
         reason: String,
     },
+    #[error("behaviour {behaviour} card {card}: {reason}")]
+    InvalidBehaviour {
+        behaviour: Id,
+        card: usize,
+        reason: String,
+    },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -77,6 +83,8 @@ pub struct Project {
     pub scenes: Vec<Scene>,
     pub assets: Vec<Asset>,
     pub variables: Vec<Variable>,
+    #[serde(default)]
+    pub behaviours: Vec<Behaviour>,
 }
 
 impl Default for Project {
@@ -96,6 +104,7 @@ impl Project {
             scenes: Vec::new(),
             assets: Vec::new(),
             variables: Vec::new(),
+            behaviours: Vec::new(),
         }
     }
 
@@ -150,8 +159,13 @@ impl Project {
                 register(layer.id, &mut seen_ids, &mut max_id)?;
             }
         }
+        let mut entity_ids = BTreeSet::new();
         for entity in self.scenes.iter().flat_map(|s| s.entities.iter()) {
             register(entity.id, &mut seen_ids, &mut max_id)?;
+            entity_ids.insert(entity.id);
+        }
+        for behaviour in &self.behaviours {
+            register(behaviour.id, &mut seen_ids, &mut max_id)?;
         }
         for asset in &self.assets {
             register(asset.id, &mut seen_ids, &mut max_id)?;
@@ -232,6 +246,27 @@ impl Project {
                         reason: "must be finite".to_string(),
                     });
                 }
+            }
+        }
+
+        for behaviour in &self.behaviours {
+            if behaviour.name.trim().is_empty() {
+                return Err(ValidationError::EmptyName {
+                    kind: "behaviour",
+                    id: behaviour.id,
+                });
+            }
+            if let Some(owner) = behaviour.owner {
+                if !entity_ids.contains(&owner) {
+                    return Err(ValidationError::InvalidBehaviour {
+                        behaviour: behaviour.id,
+                        card: 0,
+                        reason: format!("owner entity {owner} does not exist"),
+                    });
+                }
+            }
+            for (index, card) in behaviour.cards.iter().enumerate() {
+                validate_behaviour_card(behaviour.id, index, card, &scene_ids, &variable_ids)?;
             }
         }
 
@@ -390,6 +425,85 @@ fn positive(owner: Id, path: &str, value: f32) -> Result<(), ValidationError> {
             path: path.to_string(),
             reason: "must be positive".to_string(),
         });
+    }
+    Ok(())
+}
+
+fn validate_behaviour_card(
+    behaviour: Id,
+    card: usize,
+    entry: &BehaviourCard,
+    scene_ids: &BTreeSet<Id>,
+    variable_ids: &BTreeSet<Id>,
+) -> Result<(), ValidationError> {
+    let fail = |reason: String| ValidationError::InvalidBehaviour {
+        behaviour,
+        card,
+        reason,
+    };
+    match &entry.trigger {
+        BehaviourTrigger::OnKeyPressed { action } => {
+            const ACTIONS: [&str; 6] = ["left", "right", "up", "down", "jump", "run"];
+            if !ACTIONS.contains(&action.as_str()) {
+                return Err(fail(format!("unknown key action '{action}'")));
+            }
+        }
+        BehaviourTrigger::OnCollide { tag }
+        | BehaviourTrigger::OnTriggerEnter { tag }
+        | BehaviourTrigger::OnTriggerExit { tag } => {
+            if tag.trim().is_empty() {
+                return Err(fail("trigger tag must not be empty".to_string()));
+            }
+        }
+        BehaviourTrigger::OnStart
+        | BehaviourTrigger::OnUpdate
+        | BehaviourTrigger::OnCollect
+        | BehaviourTrigger::OnHealthZero => {}
+    }
+    match &entry.action {
+        BehaviourAction::MoveWithKeys { speed } => {
+            if !speed.is_finite() || *speed < 0.0 {
+                return Err(fail(
+                    "move speed must be finite and non-negative".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::Jump { power } => {
+            if !power.is_finite() || *power < 0.0 {
+                return Err(fail(
+                    "jump power must be finite and non-negative".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::AddToVariable { variable, amount } => {
+            if !variable_ids.contains(variable) {
+                return Err(fail(format!("variable {variable} does not exist")));
+            }
+            if !amount.is_finite() {
+                return Err(fail("variable amount must be finite".to_string()));
+            }
+        }
+        BehaviourAction::TakeDamage { amount } => {
+            if !amount.is_finite() || *amount <= 0.0 {
+                return Err(fail(
+                    "damage amount must be positive and finite".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::ChangeScene { scene } => {
+            if !scene_ids.contains(scene) {
+                return Err(fail(format!("scene {scene} does not exist")));
+            }
+        }
+        BehaviourAction::ReachGoal | BehaviourAction::DestroySelf => {}
+        BehaviourAction::PlaySound { clip, volume } => {
+            if clip.trim().is_empty() {
+                return Err(fail("sound clip must not be empty".to_string()));
+            }
+            if !volume.is_finite() || !(0.0..=1.0).contains(volume) {
+                return Err(fail("sound volume must be between 0 and 1".to_string()));
+            }
+        }
     }
     Ok(())
 }

@@ -2,7 +2,7 @@
 //! the browser-preview WASM build. All mutations still ride the Command Bus.
 use pixia_ir::{
     Asset, AssetKind, Component, Entity, Id, Project, Scene, Sprite, TileLayer, TileLayerKind,
-    Transform, ValidationError,
+    Transform, ValidationError, Variable, VariableValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -198,6 +198,13 @@ pub fn starter_project(name: impl Into<String>) -> Project {
             licence: CC0_LICENCE.to_string(),
         });
     }
+
+    let coins_id = project.allocate_id();
+    project.variables.push(Variable::global(
+        coins_id,
+        "coins",
+        VariableValue::Number(0.0),
+    ));
 
     let mut scene = Scene::new(scene_id, "Level 1");
     scene
