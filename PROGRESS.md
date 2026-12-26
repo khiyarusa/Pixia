@@ -3,6 +3,74 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 12 — Pixel-art editor inside Pixia (2026-12-26)
+
+- Code commit `3d630113`; CI run `51937907888` green.
+- `PixelEditor.svelte`: in-app Canvas2D pixel editor with integer nearest-neighbour
+  scaling (100%–3200% zoom ladder) and grid; pencil, eraser, flood fill, line,
+  rectangle outline, eyedropper; mirror X/Y drawing in the same stroke; built-in
+  palettes + extract palette from the current image; frame strip with add /
+  duplicate / delete, onion skin, FPS slider with live preview and loop; fa/en
+  tooltips and live language switch; keyboard shortcuts and basic touch drawing.
+- Save writes one PNG sprite sheet plus IR animation asset through a single
+  Command Bus transaction (one Undo restores the project); drawn sprites appear
+  in the library tray with their real sheet image and can be placed in the scene.
+- Tests: `pixia-assets` PNG round-trip pixel-exact test plus existing slicing
+  goldens; Playwright draws with pencil/mirror/fill/rect/line/eyedropper, checks
+  one-undo-per-stroke and redo, frame strip operations, onion skin, live FPS
+  preview, 3200% zoom, saves the drawn sprite and verifies decoded PNG pixels
+  (drawn + mirrored exact, 96×32 three frames), placed entity, English copy and
+  zero console errors. Goldens `pixel-editor-fa-1280x800.png`,
+  `pixel-editor-en-1280x800.png`, plus refreshed tray/import goldens.
+
+## Stage 11 — Asset import and spritesheet slicing (2026-12-26)
+
+- Code commit `ef05c65f`; CI run `51936181748` green.
+- `pixia-assets::import` Rust pipeline (`image` 0.25.10 + `rayon` 1.12.0 pinned
+  in docs/08): decode PNG/JPG/WebP/GIF with frame timings; grid slicing;
+  alpha-gap auto-slice; Aseprite and TexturePacker JSON frame/tag parsing into
+  tagged animations; trim with recorded offsets; explicit resize offer for
+  oversized images (never a silent downscale); SHA-256 content-addressed dedupe;
+  parallel batch import; user-vs-library licence record creation; exported via
+  `pixia_store.wasm` bridge.
+- `AssetImportDialog.svelte`: import dialog with per-file report and listed
+  failures, slice preview, resize offer, licence reminder, one undoable Command
+  Bus transaction for the whole import. Library tray gains fa/en search,
+  category/style chips with honest empty state, real thumbnails, and placing
+  imported sprites in the scene.
+- Tests: 6 Rust golden tests in `crates/pixia-assets/tests/import_pipeline.rs`
+  (pixel-exact grid slice with trim offsets, auto alpha gaps, Aseprite +
+  TexturePacker JSON tags, oversized resize offer, GIF timing + 200-file batch,
+  PNG round-trip). Playwright: search/chip filtering, auto-slice 4 frames in
+  one undo, content-addressed stored bytes, imported thumbnails, JSON-tagged
+  animation, oversized offer, 200-file batch completes and one Undo restores
+  the project, zero console errors. Goldens
+  `assets-import-fa-1280x800.png`, `assets-tray-fa-1280x800.png`.
+
+## Stage 10 — Project format hardening: save, autosave, recovery (2026-12-26)
+
+- Code commit `147b01fd`; CI run `51932140955` green.
+- New `pixia-store` crate: schema migration framework with golden
+  `project.v0.json` → v1 fixture, typed future-schema/broken-JSON errors,
+  canonical pretty serialization, project diff summary, atomic temp+rename
+  incremental folder save (skips unchanged SHA-256 slices, recovers backup),
+  deterministic stored ZIP project export/import with path sanitisation, size
+  caps, duplicate-entry rejection and traversal rejection, Rust-resized PNG
+  thumbnail base64, `pixia_store.wasm` bridge.
+- UI: Ctrl+S save with real Rust thumbnail, 20s dirty + transaction-burst
+  autosave with pending/count indicators, recovery banner with diff summary and
+  restore, recent projects with thumbnails, duplicate/rename/confirmed delete,
+  plain-language repair screen for invalid IR, project zip export/import in the
+  export dialog (import starts clean history).
+- Tests: `pixia-store` unit tests (migration golden, schema errors, diff, zip
+  determinism/sanitisation, traversal reject, limits/duplicates, thumbnail caps,
+  incremental skip+recovery); `crash_and_fuzz.rs` kill -9 during autosave loop
+  ×50 always opens valid project, proptest malformed zips/arbitrary project
+  text never panic and random zip names sanitize. Playwright exercises save,
+  autosave, recovery diff/restore, duplicate/rename/delete confirm, corrupt
+  project repair, zip round trip and clean history; golden
+  `home-recent-fa-1280x800.png` plus refreshed home/editor goldens.
+
 ## Stage 09 — In-tool AI live action (slice) + HARD STOP gate (2026-12-26)
 
 - Code commit `dc5ea19`; CI run pending (updated after push). Amin's later
