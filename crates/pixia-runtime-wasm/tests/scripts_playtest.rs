@@ -86,8 +86,8 @@ fn script_behaviour_receives_start_then_update_and_event_triggers() {
     assert!((coins_value - 2.0).abs() < 1e-6, "coins={coins_value}");
 
     // Draining script actions runs queued triggers: variable change + event.
-    let triggered: serde_json::Value =
-        serde_json::from_str(&engine.take_script_events_json()).unwrap();
+    let triggered_json = engine.take_script_events_json();
+    let triggered: serde_json::Value = serde_json::from_str(&triggered_json).unwrap();
     let events = triggered.as_array().unwrap();
     assert!(events.iter().any(|event| {
         event["trigger"]["type"] == "onVariableChanged"
@@ -105,10 +105,7 @@ fn script_behaviour_receives_start_then_update_and_event_triggers() {
     let _ = other.take_script_events_json();
     assert_eq!(other.apply_script_actions(&actions.to_string()), 2);
     assert_eq!(other.tick_hash(), engine.tick_hash());
-    assert_eq!(
-        other.take_script_events_json(),
-        engine.take_script_events_json()
-    );
+    assert_eq!(other.take_script_events_json(), triggered_json);
 }
 
 #[test]
@@ -185,7 +182,8 @@ fn compiling_ts_script_bakes_stripped_js_and_rejects_enum() {
     assert_eq!(script.api_version, pixia_ir::GAME_API_VERSION);
     assert!(!script.code.contains(": number"));
     assert!(!script.code.contains("EventCtx"));
-    assert!(script.code.contains("const gain  = 2;"));
+    let tight: String = script.code.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(tight.contains("constgain=2;"), "{}", script.code);
     assert_eq!(bundle.data.game_api_version, pixia_ir::GAME_API_VERSION);
 
     let mut bad = bus.project().clone();
