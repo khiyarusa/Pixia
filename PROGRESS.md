@@ -699,7 +699,7 @@ here (+ screenshots for visual stages). Newest first.
 | 13 Animation timeline and state machines | done | commit ed49d28, CI 51961380809 green; IR v2 animations/state machines, Rust condition catalogue, compiler bake, runtime ABI 6 deterministic animation state + frame events, AnimationPanel with onion preview, animation fa/en goldens |
 | 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v2 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens |
 | 15 Camera system | done | commit 31c53bc, CI 52071008768 green; deterministic camera follow/lookahead/deadzone/bounds/shake/zoom zones, CameraTarget component, camera behaviour cards + inspector, preview frame overlay, interpolated camera runtime+export, 4 Rust camera playtests + camera proptests, Playwright bounds/zoom/shake + exported camera, camera fa/en goldens |
-| 16 Audio engine, SFX synth, music | not started | — |
+| 16 Audio engine, SFX synth, music | done | commit 35c0ac5, CI 52084528859 green; WebAudio buses/limiter/32-voice pool/crossfade/loops/blur-mute, spatial SoundEmitter + PlayMusic/StopSound cards, Rust pixia-audio synth WASM + hash goldens, SoundPanel CC0 library/waveforms/synth, level2 music crossfade, autoplay hint, sound fa/en goldens, dist 5.65 MB |
 | 17 HUD and UI builder for games | not started | — |
 | 18 Variables, events, sentence builder depth | not started | — |
 | 19 Direct code mode (JS/TS scripting) | not started | — |
