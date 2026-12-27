@@ -589,7 +589,7 @@ here (+ screenshots for visual stages). Newest first.
 | 11 Asset import and spritesheet slicing | done | commit ef05c65, CI 51936181748 green; Rust import pipeline grid/auto/JSON slicing, trim, dedupe, resize offer, licence records, batch 200 one undo, search/chips tray, import goldens |
 | 12 Pixel-art editor inside Pixia | done | commit 3d63011, CI 51937907888 green; Canvas2D pixel editor tools/mirror/fill/line/rect/eyedropper, frames/onion/palettes/3200% zoom, PNG round-trip via one transaction, pixel-editor fa/en goldens |
 | 13 Animation timeline and state machines | done | commit ed49d28, CI 51961380809 green; IR v2 animations/state machines, Rust condition catalogue, compiler bake, runtime ABI 6 deterministic animation state + frame events, AnimationPanel with onion preview, animation fa/en goldens |
-| 14 Tilemap depth: autotile, parallax, layers | not started | — |
+| 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v2 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens |
 | 15 Camera system | not started | — |
 | 16 Audio engine, SFX synth, music | not started | — |
 | 17 HUD and UI builder for games | not started | — |

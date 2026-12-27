@@ -303,6 +303,34 @@ pub struct Tag {
     pub tags: Vec<String>,
 }
 
+fn default_camera_target_weight() -> f32 {
+    1.0
+}
+
+fn default_camera_target_lookahead() -> f32 {
+    80.0
+}
+
+/// Marks an entity as an extra camera focus point; runtime blends weighted
+/// targets into the camera centre (stage 15).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CameraTarget {
+    #[serde(default = "default_camera_target_weight")]
+    pub weight: f32,
+    #[serde(default = "default_camera_target_lookahead")]
+    pub lookahead: f32,
+}
+
+impl Default for CameraTarget {
+    fn default() -> Self {
+        Self {
+            weight: default_camera_target_weight(),
+            lookahead: default_camera_target_lookahead(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {
@@ -314,10 +342,11 @@ pub enum ComponentKind {
     Damage,
     Collectible,
     Tag,
+    CameraTarget,
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
@@ -326,6 +355,7 @@ impl ComponentKind {
         Self::Damage,
         Self::Collectible,
         Self::Tag,
+        Self::CameraTarget,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -338,6 +368,7 @@ impl ComponentKind {
             Self::Damage => "damage",
             Self::Collectible => "collectible",
             Self::Tag => "tag",
+            Self::CameraTarget => "cameraTarget",
         }
     }
 }
@@ -359,6 +390,7 @@ pub enum Component {
     Damage(Damage),
     Collectible(Collectible),
     Tag(Tag),
+    CameraTarget(CameraTarget),
 }
 
 impl Component {
@@ -372,6 +404,7 @@ impl Component {
             Self::Damage(_) => ComponentKind::Damage,
             Self::Collectible(_) => ComponentKind::Collectible,
             Self::Tag(_) => ComponentKind::Tag,
+            Self::CameraTarget(_) => ComponentKind::CameraTarget,
         }
     }
 }
@@ -537,6 +570,11 @@ impl Component {
                 "respawn" => Ok(Bool(c.respawn)),
                 _ => Err(unknown()),
             },
+            Self::CameraTarget(c) => match field {
+                "weight" => Ok(Number(c.weight)),
+                "lookahead" => Ok(Number(c.lookahead)),
+                _ => Err(unknown()),
+            },
             Self::Tag(_) => Err(unknown()),
         }
     }
@@ -653,6 +691,16 @@ impl Component {
                 "variable" => c.variable = expect_id(field, value)?,
                 "amount" => c.amount = expect_number(field, value)?,
                 "respawn" => c.respawn = expect_bool(field, value)?,
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::CameraTarget(c) => match field {
+                "weight" => c.weight = expect_number(field, value)?,
+                "lookahead" => c.lookahead = expect_number(field, value)?,
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,

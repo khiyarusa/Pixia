@@ -186,7 +186,15 @@ impl Project {
             if !camera_ok {
                 return Err(ValidationError::InvalidCamera {
                     scene: scene.id,
-                    reason: "camera stiffness/lookahead/deadzone/zoom/shake values are out of range".to_string(),
+                    reason:
+                        "camera stiffness/lookahead/deadzone/zoom/shake values are out of range"
+                            .to_string(),
+                });
+            }
+            if cam.zoom_zones.len() > 64 {
+                return Err(ValidationError::InvalidCamera {
+                    scene: scene.id,
+                    reason: "at most 64 zoom zones are allowed".to_string(),
                 });
             }
             for zone in &cam.zoom_zones {
@@ -790,10 +798,14 @@ fn validate_behaviour_card(
         }
         BehaviourAction::CameraShake { strength, duration } => {
             if !strength.is_finite() || !(0.0..=1.0).contains(strength) {
-                return Err(fail("camera shake strength must be between 0 and 1".to_string()));
+                return Err(fail(
+                    "camera shake strength must be between 0 and 1".to_string(),
+                ));
             }
             if !duration.is_finite() || *duration < 0.0 {
-                return Err(fail("camera shake duration must be non-negative".to_string()));
+                return Err(fail(
+                    "camera shake duration must be non-negative".to_string(),
+                ));
             }
         }
         BehaviourAction::CameraPan { x, y, duration } => {
@@ -809,7 +821,9 @@ fn validate_behaviour_card(
                 return Err(fail("camera zoom must be between 0.25 and 4".to_string()));
             }
             if !duration.is_finite() || *duration < 0.0 {
-                return Err(fail("camera zoom duration must be non-negative".to_string()));
+                return Err(fail(
+                    "camera zoom duration must be non-negative".to_string(),
+                ));
             }
         }
         BehaviourAction::CameraFollow { target } => {
@@ -911,6 +925,24 @@ fn validate_component(
                 }
             }
             finite(entity, "collectible.amount", c.amount)?;
+        }
+        Component::CameraTarget(c) => {
+            finite(entity, "cameraTarget.weight", c.weight)?;
+            if !(0.0..=10.0).contains(&c.weight) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "cameraTarget.weight".to_string(),
+                    reason: "must be between 0 and 10".to_string(),
+                });
+            }
+            finite(entity, "cameraTarget.lookahead", c.lookahead)?;
+            if !(0.0..=500.0).contains(&c.lookahead) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "cameraTarget.lookahead".to_string(),
+                    reason: "must be between 0 and 500".to_string(),
+                });
+            }
         }
         Component::Tag(c) => {
             for tag in &c.tags {

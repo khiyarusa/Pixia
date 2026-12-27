@@ -1772,8 +1772,14 @@ mod tests {
             ..CameraSettings::default()
         };
         let mut bus = crate::CommandBus::new(project).unwrap();
-        bus.execute_one(Actor::User, Command::SetSceneCamera { scene, camera: camera.clone() })
-            .unwrap();
+        bus.execute_one(
+            Actor::User,
+            Command::SetSceneCamera {
+                scene,
+                camera: camera.clone(),
+            },
+        )
+        .unwrap();
         assert_eq!(bus.project().scenes[0].camera, camera);
         assert_eq!(bus.project().scenes[0].camera.zoom_zones.len(), 1);
         let after = serialize_project(bus.project()).unwrap();
@@ -1782,5 +1788,4 @@ mod tests {
         assert!(bus.redo().unwrap().is_some());
         assert_eq!(serialize_project(bus.project()).unwrap(), after);
     }
-
 }

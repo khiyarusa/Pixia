@@ -1118,27 +1118,83 @@
     const scene = activeScene;
     if (!scene) return null;
     const settings = scene.camera;
-    const zoom = Math.max(0.25, Math.min(4, settings?.zoom ?? 1));
+    let zoom = Math.max(0.25, Math.min(4, settings?.zoom ?? 1));
+    const findTransform = (entity: EntityDto) =>
+      entity.components.find(
+        (component): component is TransformDto => component.type === 'transform',
+      );
+    const followed =
+      scene.entities.find((entity) =>
+        entity.components.some((component) => component.type === 'platformerMotor'),
+      ) ?? scene.entities[0];
+    let focusX: number | null = null;
+    let focusY: number | null = null;
+    let sumX = 0;
+    let sumY = 0;
+    let sumW = 0;
+    let followedHasTarget = false;
+    for (const entity of scene.entities) {
+      const target = entity.components.find(
+        (component): component is { type: 'cameraTarget'; weight: number; lookahead: number } =>
+          component.type === 'cameraTarget',
+      );
+      if (!target) continue;
+      if (entity.id === followed?.id) followedHasTarget = true;
+      if (target.weight <= 0) continue;
+      const tr = findTransform(entity);
+      if (!tr) continue;
+      sumX += (tr.x + 16) * target.weight;
+      sumY += (tr.y + 16) * target.weight;
+      sumW += target.weight;
+    }
+    const followedTransform = followed ? findTransform(followed) : undefined;
+    if (followedTransform && !followedHasTarget) {
+      sumX += followedTransform.x + 16;
+      sumY += followedTransform.y + 16;
+      sumW += 1;
+    }
+    if (sumW > 0) {
+      focusX = sumX / sumW;
+      focusY = sumY / sumW;
+    } else if (followedTransform) {
+      focusX = followedTransform.x + 16;
+      focusY = followedTransform.y + 16;
+    }
+    if (focusX !== null && focusY !== null && settings?.zoomZones) {
+      for (const zone of settings.zoomZones) {
+        if (
+          focusX >= zone.x &&
+          focusX <= zone.x + zone.width &&
+          focusY >= zone.y &&
+          focusY <= zone.y + zone.height
+        ) {
+          zoom = Math.max(0.25, Math.min(4, zone.zoom));
+          break;
+        }
+      }
+    }
     const viewW = 960 / zoom;
     const viewH = 540 / zoom;
     let camX = 0;
     let camY = 0;
-    if (settings?.follow ?? true) {
-      const target =
-        scene.entities.find((entity) =>
-          entity.components.some((component) => component.type === 'platformerMotor'),
-        ) ?? scene.entities[0];
-      const transform = target?.components.find(
-        (component): component is TransformDto => component.type === 'transform',
-      );
-      if (transform) {
-        camX = transform.x + 16 - viewW * 0.5;
-        camY = transform.y + 16 - viewH * 0.5;
-      }
+    if ((settings?.follow ?? true) && focusX !== null && focusY !== null) {
+      camX = focusX - viewW * 0.5;
+      camY = focusY - viewH * 0.5;
       if (settings?.bounds ?? true) {
-        camX = Math.max(0, Math.min(Math.max(0, scene.size.width - viewW), camX));
-        camY = Math.max(0, Math.min(Math.max(0, scene.size.height - viewH), camY));
+        const maxX = Math.max(0, scene.size.width - viewW);
+        const maxY = Math.max(0, scene.size.height - viewH);
+        if (settings?.pixelPerfect ?? true) {
+          camX = Math.max(0, Math.min(Math.floor(maxX), camX));
+          camY = Math.max(0, Math.min(Math.floor(maxY), camY));
+        } else {
+          camX = Math.max(0, Math.min(maxX, camX));
+          camY = Math.max(0, Math.min(maxY, camY));
+        }
       }
+    }
+    if (settings?.pixelPerfect ?? true) {
+      camX = Math.round(camX);
+      camY = Math.round(camY);
     }
     const dims = sceneDims();
     const a = worldToScreen(cameraState(), cssWidth, cssHeight, dims.width, dims.height, camX, camY);
@@ -1151,16 +1207,19 @@
       camX + viewW,
       camY + viewH,
     );
-    wrapperEl?.setAttribute(
-      'data-camera-preview-rect',
-      `${camX.toFixed(1)},${camY.toFixed(1)},${viewW.toFixed(1)},${viewH.toFixed(1)}`,
-    );
     return {
       left: Math.min(a.x, b.x),
       top: Math.min(a.y, b.y),
       width: Math.abs(b.x - a.x),
       height: Math.abs(b.y - a.y),
+      rect: `${camX.toFixed(1)},${camY.toFixed(1)},${viewW.toFixed(1)},${viewH.toFixed(1)}`,
     };
+  });
+
+  $effect(() => {
+    const rect = cameraPreviewBox?.rect ?? null;
+    if (rect) wrapperEl?.setAttribute('data-camera-preview-rect', rect);
+    else wrapperEl?.removeAttribute('data-camera-preview-rect');
   });
 
   function worldToCell(

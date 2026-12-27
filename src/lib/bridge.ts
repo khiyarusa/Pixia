@@ -19,7 +19,8 @@ export type ComponentKindDto =
   | 'health'
   | 'damage'
   | 'collectible'
-  | 'tag';
+  | 'tag'
+  | 'cameraTarget';
 
 export interface TransformDto {
   type: 'transform';
@@ -97,6 +98,12 @@ export interface TagDto {
   tags: string[];
 }
 
+export interface CameraTargetDto {
+  type: 'cameraTarget';
+  weight: number;
+  lookahead: number;
+}
+
 export type ComponentDto =
   | TransformDto
   | SpriteDto
@@ -105,7 +112,8 @@ export type ComponentDto =
   | HealthDto
   | DamageDto
   | CollectibleDto
-  | TagDto;
+  | TagDto
+  | CameraTargetDto;
 
 export interface EntityDto {
   id: IdDto;
@@ -556,6 +564,7 @@ const COMPONENT_KINDS: readonly string[] = [
   'damage',
   'collectible',
   'tag',
+  'cameraTarget',
 ];
 
 export function isComponentDto(value: unknown): value is ComponentDto {
@@ -627,6 +636,8 @@ export function isComponentDto(value: unknown): value is ComponentDto {
       );
     case 'tag':
       return Array.isArray(value.tags) && value.tags.every(isString);
+    case 'cameraTarget':
+      return isFiniteNumber(value.weight) && isFiniteNumber(value.lookahead);
     default:
       return false;
   }

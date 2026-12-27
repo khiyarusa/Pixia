@@ -3,9 +3,10 @@ use proptest::prelude::*;
 use pixia_commands::{Actor, Command, CommandBus};
 use pixia_ir::{
     deserialize_project, serialize_project, AnimState, AnimTransition, Animation, AnimationBlend,
-    AnimationCondition, Asset, AssetKind, Body, Collectible, Component, ComponentKind, Damage,
-    Entity, FieldValue, FrameEvent, Health, Id, LoopMode, PlatformerMotor, Project, Scene, Sprite,
-    StateMachine, Tag, Transform, Variable, VariableValue,
+    AnimationCondition, Asset, AssetKind, Body, CameraSettings, CameraTarget, Collectible,
+    Component, ComponentKind, Damage, Entity, FieldValue, FrameEvent, Health, Id, LoopMode,
+    PlatformerMotor, Project, Scene, Sprite, StateMachine, Tag, Transform, Variable, VariableValue,
+    ZoomZone,
 };
 
 fn base_project() -> Project {
@@ -133,11 +134,11 @@ fn op_strategy() -> impl Strategy<Value = Op> {
         }),
         (0usize..8, name).prop_map(|(entity_idx, name)| Op::Rename { entity_idx, name }),
         (0usize..8, name).prop_map(|(scene_idx, name)| Op::RenameScene { scene_idx, name }),
-        (0usize..8, 0usize..8).prop_map(|(entity_idx, kind_idx)| Op::AddComponent {
+        (0usize..8, 0usize..9).prop_map(|(entity_idx, kind_idx)| Op::AddComponent {
             entity_idx,
             kind_idx
         }),
-        (0usize..8, 0usize..8).prop_map(|(entity_idx, kind_idx)| Op::RemoveComponent {
+        (0usize..8, 0usize..9).prop_map(|(entity_idx, kind_idx)| Op::RemoveComponent {
             entity_idx,
             kind_idx
         }),
@@ -166,6 +167,7 @@ fn default_component(kind: ComponentKind) -> Option<Component> {
         ComponentKind::Tag => Some(Component::Tag(Tag {
             tags: vec!["enemy".into()],
         })),
+        ComponentKind::CameraTarget => Some(Component::CameraTarget(CameraTarget::default())),
     }
 }
 
@@ -635,4 +637,76 @@ proptest! {
         prop_assert!(autotile_variant(AutotileMode::Blob47, mask) < 47);
     }
 
+
+    #[test]
+    fn random_camera_settings_undo_redo_and_validation_are_total(
+        stiffness in 0.05f32..35.0,
+        lookahead in -10.0f32..600.0,
+        deadzone_x in -0.1f32..0.6,
+        zoom in 0.1f32..5.0,
+        use_zone in any::<bool>(),
+        zone_w in -5.0f32..400.0,
+        zone_zoom in 0.1f32..5.0,
+    ) {
+        let mut bus = CommandBus::new(base_project()).unwrap();
+        let scene = bus.project().scenes[0].id;
+        let before = serialize_project(bus.project()).unwrap();
+        let camera = CameraSettings {
+            stiffness,
+            lookahead,
+            deadzone_x,
+            deadzone_y: deadzone_x.clamp(0.0, 0.5),
+            zoom,
+            shake_decay: 1.8,
+            zoom_zones: if use_zone {
+                vec![ZoomZone {
+                    x: 0.0,
+                    y: 0.0,
+                    width: zone_w,
+                    height: 200.0,
+                    zoom: zone_zoom,
+                }]
+            } else {
+                Vec::new()
+            },
+            ..CameraSettings::default()
+        };
+        match bus.execute_one(Actor::User, Command::SetSceneCamera { scene, camera }) {
+            Ok(_) => {
+                let after = serialize_project(bus.project()).unwrap();
+                bus.undo().unwrap();
+                prop_assert_eq!(serialize_project(bus.project()).unwrap(), before.clone());
+                bus.redo().unwrap();
+                prop_assert_eq!(serialize_project(bus.project()).unwrap(), after);
+            }
+            Err(_) => {
+                prop_assert_eq!(serialize_project(bus.project()).unwrap(), before);
+            }
+        }
+    }
+
+    #[test]
+    fn arbitrary_camera_floats_validate_without_panicking(
+        stiffness in proptest::prelude::any::<f32>(),
+        lookahead in proptest::prelude::any::<f32>(),
+        zoom in proptest::prelude::any::<f32>(),
+        shake in proptest::prelude::any::<f32>(),
+    ) {
+        let mut project = base_project();
+        project.scenes[0].camera = CameraSettings {
+            stiffness,
+            lookahead,
+            zoom,
+            shake_decay: shake,
+            zoom_zones: vec![ZoomZone {
+                x: stiffness,
+                y: lookahead,
+                width: zoom,
+                height: shake,
+                zoom,
+            }],
+            ..CameraSettings::default()
+        };
+        let _ = project.validate();
+    }
 }

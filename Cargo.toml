@@ -17,7 +17,7 @@ pixia-physics = { path = "crates/pixia-physics" }
 pixia-compiler = { path = "crates/pixia-compiler" }
 
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true

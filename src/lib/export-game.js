@@ -608,15 +608,41 @@
     }
     renderer.animationFrames = frames;
   }
-  function syncCamera() {
-    if (!wasm || !renderer || !wasm.pixia_runtime_camera_x) return;
-    renderer.externalCamera = {
+  var prevCam = { x: 0, y: 0, zoom: 1, shakeX: 0, shakeY: 0 };
+  var curCam = { x: 0, y: 0, zoom: 1, shakeX: 0, shakeY: 0 };
+  function readCamera() {
+    if (!wasm || !wasm.pixia_runtime_camera_x) return null;
+    return {
       x: wasm.pixia_runtime_camera_x(),
       y: wasm.pixia_runtime_camera_y(),
       zoom: wasm.pixia_runtime_camera_zoom(),
       shakeX: wasm.pixia_runtime_camera_shake_x(),
       shakeY: wasm.pixia_runtime_camera_shake_y(),
     };
+  }
+  function resetCamera() {
+    var cam = readCamera();
+    if (!cam) return;
+    prevCam = { x: cam.x, y: cam.y, zoom: cam.zoom, shakeX: cam.shakeX, shakeY: cam.shakeY };
+    curCam = { x: cam.x, y: cam.y, zoom: cam.zoom, shakeX: cam.shakeX, shakeY: cam.shakeY };
+  }
+  function syncCamera(alpha) {
+    if (!wasm || !renderer || !wasm.pixia_runtime_camera_x) return;
+    var t = typeof alpha === 'number' ? alpha : 0;
+    var cam = {
+      x: prevCam.x + (curCam.x - prevCam.x) * t,
+      y: prevCam.y + (curCam.y - prevCam.y) * t,
+      zoom: prevCam.zoom + (curCam.zoom - prevCam.zoom) * t,
+      shakeX: prevCam.shakeX + (curCam.shakeX - prevCam.shakeX) * t,
+      shakeY: prevCam.shakeY + (curCam.shakeY - prevCam.shakeY) * t,
+    };
+    var scene = data.scenes[wasm.pixia_runtime_active_scene()];
+    var pixelPerfect = !scene || !scene.camera || scene.camera.pixelPerfect !== false;
+    if (pixelPerfect) {
+      cam.x = Math.round(cam.x);
+      cam.y = Math.round(cam.y);
+    }
+    renderer.externalCamera = cam;
   }
   function audioPlay(clip) {
     try {
@@ -706,7 +732,10 @@
     root.setAttribute('data-draw-calls', String(renderer.drawCalls));
     if (wasm && wasm.pixia_runtime_camera_x) {
       root.setAttribute('data-camera-x', wasm.pixia_runtime_camera_x().toFixed(2));
+      root.setAttribute('data-camera-y', wasm.pixia_runtime_camera_y().toFixed(2));
       root.setAttribute('data-camera-zoom', wasm.pixia_runtime_camera_zoom().toFixed(3));
+      var shake = Math.hypot(wasm.pixia_runtime_camera_shake_x(), wasm.pixia_runtime_camera_shake_y());
+      root.setAttribute('data-camera-shake', shake.toFixed(3));
     }
     root.setAttribute('data-renderer', renderer.kind);
     root.setAttribute('data-active-scene', String(wasm.pixia_runtime_active_scene()));
@@ -762,7 +791,8 @@
       prev.set(current);
     }
     syncAnimations();
-    syncCamera();
+    resetCamera();
+    syncCamera(0);
     renderer.render(prev, current, 0, wasm.pixia_runtime_tick_count());
     updateStats();
     startLoop();
@@ -777,6 +807,7 @@
     state = 'play';
     clearScreens();
     root.setAttribute('data-goal', 'false');
+    resetCamera();
     startLoop();
   }
   function finishWin() {
@@ -796,8 +827,12 @@
     var steps = 0;
     while (accumulator >= FIXED_DT && steps < 5) {
       prev.set(current);
+      var camBefore = readCamera();
+      if (camBefore) prevCam = camBefore;
       wasm.pixia_runtime_set_input(inputMask());
       wasm.pixia_runtime_step();
+      var camAfter = readCamera();
+      if (camAfter) curCam = camAfter;
       readState();
       accumulator -= FIXED_DT;
       steps += 1;
@@ -809,6 +844,7 @@
       renderer.setScene(sceneIdx);
       readState();
       prev.set(current);
+      resetCamera();
       lastCoin = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
     }
     var tick = wasm.pixia_runtime_tick_count();
@@ -830,16 +866,16 @@
       if (coins > lastCoin + 0.001) renderer.spawnCollectBurst(prev, current, tick);
       lastCoin = coins;
     }
+    var alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     if (wasm.pixia_runtime_goal_reached() !== 0) {
       syncAnimations();
-      syncCamera();
+      syncCamera(1);
       renderer.render(prev, current, 1, tick);
       finishWin();
       return;
     }
-    var alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     syncAnimations();
-    syncCamera();
+    syncCamera(alpha);
     renderer.render(prev, current, alpha, tick);
     fpsFrames += 1;
     fpsElapsed += elapsed;
@@ -887,7 +923,8 @@
       readState();
       prev.set(current);
       syncAnimations();
-      syncCamera();
+      resetCamera();
+      syncCamera(0);
       renderer.render(prev, current, 0, 0);
       var loading = document.getElementById('loading-screen');
       if (loading && loading.parentNode) loading.parentNode.removeChild(loading);

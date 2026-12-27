@@ -702,6 +702,13 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         "Game Rules",
         vec![
             card(
+                BehaviourTrigger::OnStart,
+                BehaviourAction::CameraShake {
+                    strength: 0.35,
+                    duration: 0.3,
+                },
+            ),
+            card(
                 BehaviourTrigger::OnCollect,
                 BehaviourAction::AddToVariable {
                     variable: coins_id,
@@ -713,6 +720,13 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                 BehaviourAction::PlaySound {
                     clip: "coin".to_string(),
                     volume: 0.85,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnCollect,
+                BehaviourAction::CameraShake {
+                    strength: 0.2,
+                    duration: 0.15,
                 },
             ),
             card(

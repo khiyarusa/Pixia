@@ -65,7 +65,7 @@
       'cameraFollow',
     ],
     onKeyPressed: ['jump', 'moveWithKeys', 'playSound', 'destroySelf', 'cameraShake'],
-    onCollide: ['takeDamage', 'playSound', 'addToVariable', 'changeScene', 'destroySelf'],
+    onCollide: ['takeDamage', 'playSound', 'addToVariable', 'changeScene', 'destroySelf', 'cameraShake'],
     onTriggerEnter: [
       'addToVariable',
       'reachGoal',
@@ -73,10 +73,14 @@
       'playSound',
       'takeDamage',
       'destroySelf',
+      'cameraShake',
+      'cameraPan',
+      'cameraZoom',
+      'cameraFollow',
     ],
-    onTriggerExit: ['playSound', 'changeScene', 'addToVariable', 'destroySelf'],
-    onCollect: ['addToVariable', 'playSound', 'reachGoal', 'destroySelf'],
-    onHealthZero: ['changeScene', 'playSound', 'reachGoal', 'destroySelf'],
+    onTriggerExit: ['playSound', 'changeScene', 'addToVariable', 'destroySelf', 'cameraShake'],
+    onCollect: ['addToVariable', 'playSound', 'reachGoal', 'destroySelf', 'cameraShake'],
+    onHealthZero: ['changeScene', 'playSound', 'reachGoal', 'destroySelf', 'cameraShake'],
   };
 
   const behaviour = $derived<BehaviourDto | null>(

@@ -2729,6 +2729,16 @@
       "cards": [
         {
           "trigger": {
+            "type": "onStart"
+          },
+          "action": {
+            "type": "cameraShake",
+            "strength": 0.35,
+            "duration": 0.3
+          }
+        },
+        {
+          "trigger": {
             "type": "onCollect"
           },
           "action": {
@@ -2745,6 +2755,16 @@
             "type": "playSound",
             "clip": "coin",
             "volume": 0.85
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollect"
+          },
+          "action": {
+            "type": "cameraShake",
+            "strength": 0.2,
+            "duration": 0.15
           }
         },
         {

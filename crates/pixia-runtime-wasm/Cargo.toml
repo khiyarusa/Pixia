@@ -13,3 +13,6 @@ pixia-physics.workspace = true
 pixia-compiler.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+
+[dev-dependencies]
+pixia-commands.workspace = true

@@ -33,6 +33,7 @@
     AssetDto,
     BodyDto,
     CameraSettingsDto,
+    CameraTargetDto,
     ChangeEventDto,
     CommandDto,
     EntityDto,
@@ -604,6 +605,13 @@
         ) ?? null)
       : null,
   );
+  const selectedCameraTarget = $derived<CameraTargetDto | null>(
+    selectedEntity
+      ? (selectedEntity.components.find(
+          (component): component is CameraTargetDto => component.type === 'cameraTarget',
+        ) ?? null)
+      : null,
+  );
   const selectedAssetUrl = $derived.by(() => {
     if (!selectedSprite || !project || selectedSprite.asset === null) return undefined;
     const asset = project.assets.find((item) => item.id === selectedSprite.asset);
@@ -990,6 +998,36 @@
       [{ type: 'addComponent', entity: selectedEntity.id, component }],
       labelFa,
       labelFa,
+    );
+  }
+
+  function addCameraTarget(): void {
+    if (!selectedEntity) return;
+    const component: CameraTargetDto = { type: 'cameraTarget', weight: 1, lookahead: 80 };
+    void applyCommands(
+      [{ type: 'addComponent', entity: selectedEntity.id, component }],
+      'افزودن هدف دوربین',
+      'Add camera target',
+    );
+  }
+
+  function editCameraTargetField(field: 'weight' | 'lookahead', value: number): void {
+    if (!selectedEntity || !Number.isFinite(value)) return;
+    const clamped = field === 'weight' ? Math.max(0, Math.min(10, value)) : Math.max(0, Math.min(500, value));
+    if (selectedCameraTarget && Math.abs(selectedCameraTarget[field] - clamped) < 1e-6) return;
+    const label = field === 'weight' ? t.cameraTargetWeight : t.cameraTargetLookahead;
+    void applyCommands(
+      [
+        {
+          type: 'setComponentField',
+          entity: selectedEntity.id,
+          kind: 'cameraTarget',
+          field,
+          value: { type: 'number', value: clamped },
+        },
+      ],
+      `تغییر ${label}`,
+      `Edit ${label}`,
     );
   }
 
@@ -1734,6 +1772,49 @@
               >
                 <Icon name="plus" size={15} />
                 <span>{t.addBody}</span>
+              </button>
+            {/if}
+            {#if selectedCameraTarget}
+              <section class="component-card" data-testid="camera-target-card">
+                <h3>{t.cameraTargetTitle}</h3>
+                <div class="field-grid">
+                  <label class="field">
+                    <span>{t.cameraTargetWeight}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="10"
+                      step="0.1"
+                      value={selectedCameraTarget.weight}
+                      data-testid="camera-target-weight"
+                      onchange={(event) =>
+                        editCameraTargetField('weight', Number(event.currentTarget.value))}
+                    />
+                  </label>
+                  <label class="field">
+                    <span>{t.cameraTargetLookahead}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      max="500"
+                      step="10"
+                      value={selectedCameraTarget.lookahead}
+                      data-testid="camera-target-lookahead"
+                      onchange={(event) =>
+                        editCameraTargetField('lookahead', Number(event.currentTarget.value))}
+                    />
+                  </label>
+                </div>
+              </section>
+            {:else}
+              <button
+                type="button"
+                class="component-add"
+                data-testid="add-camera-target"
+                onclick={addCameraTarget}
+              >
+                <Icon name="plus" size={15} />
+                <span>{t.addCameraTarget}</span>
               </button>
             {/if}
           </section>

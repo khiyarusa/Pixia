@@ -136,15 +136,29 @@
       rendererKind = renderer.kind;
       variableNames = engine.data.variables.map((variable) => variable.name);
       let lastSoundSerial = 0;
-      const runtime = new RuntimeShell(canvas, engine, renderer, (next) => {
-        stats = next;
-        rendererKind = next.renderer;
-        if (next.soundSerial !== lastSoundSerial) {
-          lastSoundSerial = next.soundSerial;
-          if (next.soundSerial > 0 && next.lastSound) playClip(next.lastSound);
-        }
-        if (next.goalReached) runtime.stop();
-      });
+      const runtime = new RuntimeShell(
+        canvas,
+        engine,
+        renderer,
+        (next) => {
+          stats = next;
+          rendererKind = next.renderer;
+          if (next.soundSerial !== lastSoundSerial) {
+            lastSoundSerial = next.soundSerial;
+            if (next.soundSerial > 0 && next.lastSound) playClip(next.lastSound);
+          }
+          if (next.goalReached) runtime.stop();
+        },
+        (camera) => {
+          wrapper.setAttribute('data-camera-x', camera.x.toFixed(2));
+          wrapper.setAttribute('data-camera-y', camera.y.toFixed(2));
+          wrapper.setAttribute('data-camera-zoom', camera.zoom.toFixed(3));
+          wrapper.setAttribute(
+            'data-camera-shake',
+            Math.hypot(camera.shakeX, camera.shakeY).toFixed(3),
+          );
+        },
+      );
       runtimeRef = runtime;
       const resize = (): void => {
         const rect = wrapper.getBoundingClientRect();
@@ -213,10 +227,6 @@
   data-player-health={stats ? stats.playerHealth.toFixed(1) : '0'}
   data-player-max-health={stats ? stats.playerMaxHealth.toFixed(1) : '0'}
   data-active-scene={stats ? String(stats.activeScene) : '0'}
-  data-camera-x={stats ? stats.cameraX.toFixed(2) : '0'}
-  data-camera-y={stats ? stats.cameraY.toFixed(2) : '0'}
-  data-camera-zoom={stats ? stats.cameraZoom.toFixed(3) : '1'}
-  data-camera-shake={stats ? stats.cameraShake.toFixed(3) : '0'}
   data-last-sound={stats ? stats.lastSound : ''}
   data-variables={stats ? stats.variables.join(',') : ''}
   data-goal={stats ? String(stats.goalReached) : 'false'}

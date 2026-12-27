@@ -318,6 +318,14 @@ fn eval_condition(
 const CAMERA_VIEW_WIDTH: f32 = 960.0;
 const CAMERA_VIEW_HEIGHT: f32 = 540.0;
 
+fn entity_center(entity: &SimEntity) -> (f32, f32) {
+    let width = entity.body.map_or(32.0, |body| body.width);
+    let height = entity.body.map_or(32.0, |body| body.height);
+    let cx = entity.x + entity.body.map_or(0.0, |body| body.offset_x) + width * 0.5;
+    let cy = entity.y + entity.body.map_or(0.0, |body| body.offset_y) + height * 0.5;
+    (cx, cy)
+}
+
 #[derive(Debug, Clone)]
 struct PanRuntime {
     from_x: f32,
@@ -329,16 +337,24 @@ struct PanRuntime {
 }
 
 #[derive(Debug, Clone)]
+struct ZoomTween {
+    from: f32,
+    to: f32,
+    elapsed: u32,
+    total: u32,
+}
+
+#[derive(Debug, Clone)]
 struct CameraRuntime {
     x: f32,
     y: f32,
     zoom: f32,
-    target_zoom: f32,
     trauma: f32,
     shake_x: f32,
     shake_y: f32,
     shake_decay_override: Option<f32>,
     pan: Option<PanRuntime>,
+    zoom_tween: Option<ZoomTween>,
     zoom_override: Option<f32>,
     follow_override: Option<Id>,
 }
@@ -349,12 +365,12 @@ impl Default for CameraRuntime {
             x: 0.0,
             y: 0.0,
             zoom: 1.0,
-            target_zoom: 1.0,
             trauma: 0.0,
             shake_x: 0.0,
             shake_y: 0.0,
             shake_decay_override: None,
             pan: None,
+            zoom_tween: None,
             zoom_override: None,
             follow_override: None,
         }
@@ -736,12 +752,12 @@ impl RuntimeEngine {
             x: 0.0,
             y: 0.0,
             zoom: settings.zoom,
-            target_zoom: settings.zoom,
             trauma: 0.0,
             shake_x: 0.0,
             shake_y: 0.0,
             shake_decay_override: None,
             pan: None,
+            zoom_tween: None,
             zoom_override: None,
             follow_override: None,
         };
@@ -781,37 +797,102 @@ impl RuntimeEngine {
         let settings = scene.camera.clone();
         let scene_w = scene.width;
         let scene_h = scene.height;
+        let follow_id = self.camera.follow_override.or(self.player_id);
+        let follow_entity = follow_id.and_then(|id| {
+            if self.destroyed.contains(&id) {
+                None
+            } else {
+                self.sim.entities().iter().find(|e| e.id == id).copied()
+            }
+        });
 
-        // Evaluate zoom from overrides / zoom zones.
+        // Weighted focus: CameraTarget entities blend into the camera centre;
+        // the followed entity always contributes weight 1 unless it has its own
+        // CameraTarget component.
+        let mut sum_x = 0.0_f32;
+        let mut sum_y = 0.0_f32;
+        let mut sum_w = 0.0_f32;
+        let mut follow_has_target = false;
+        let mut follow_lookahead = settings.lookahead;
+        for baked in &scene.entities {
+            let Some(target) = baked
+                .components
+                .iter()
+                .find_map(|component| match component {
+                    Component::CameraTarget(target) => Some(target),
+                    _ => None,
+                })
+            else {
+                continue;
+            };
+            if Some(baked.id) == follow_id {
+                follow_has_target = true;
+                follow_lookahead = target.lookahead.clamp(0.0, 500.0);
+            }
+            if target.weight <= 0.0 || self.destroyed.contains(&baked.id) {
+                continue;
+            }
+            let Some(entity) = self.sim.entities().iter().find(|e| e.id == baked.id) else {
+                continue;
+            };
+            let (cx, cy) = entity_center(entity);
+            sum_x += cx * target.weight;
+            sum_y += cy * target.weight;
+            sum_w += target.weight;
+        }
+        if let Some(entity) = follow_entity {
+            if !follow_has_target {
+                let (cx, cy) = entity_center(&entity);
+                sum_x += cx;
+                sum_y += cy;
+                sum_w += 1.0;
+            }
+        }
+        let focus = if sum_w > 0.0 {
+            Some((sum_x / sum_w, sum_y / sum_w))
+        } else {
+            None
+        };
+        let zone_reference = follow_entity.map(|entity| entity_center(&entity)).or(focus);
+
+        // Evaluate zoom from overrides / tweens / zoom zones.
         let mut target_zoom = self.camera.zoom_override.unwrap_or(settings.zoom);
-        if self.camera.zoom_override.is_none() && !settings.zoom_zones.is_empty() {
-            let target_id = self.camera.follow_override.or(self.player_id);
-            if let Some(id) = target_id {
-                if let Some(entity) = self.sim.entities().iter().find(|entity| entity.id == id) {
-                    let width = entity.body.map_or(32.0, |body| body.width);
-                    let height = entity.body.map_or(32.0, |body| body.height);
-                    let cx = entity.x
-                        + entity.body.map_or(0.0, |body| body.offset_x)
-                        + width * 0.5;
-                    let cy = entity.y
-                        + entity.body.map_or(0.0, |body| body.offset_y)
-                        + height * 0.5;
-                    for zone in &settings.zoom_zones {
-                        if cx >= zone.x
-                            && cx <= zone.x + zone.width
-                            && cy >= zone.y
-                            && cy <= zone.y + zone.height
-                        {
-                            target_zoom = zone.zoom;
-                            break;
-                        }
+        if self.camera.zoom_override.is_none()
+            && self.camera.zoom_tween.is_none()
+            && !settings.zoom_zones.is_empty()
+        {
+            if let Some((cx, cy)) = zone_reference {
+                for zone in &settings.zoom_zones {
+                    if cx >= zone.x
+                        && cx <= zone.x + zone.width
+                        && cy >= zone.y
+                        && cy <= zone.y + zone.height
+                    {
+                        target_zoom = zone.zoom;
+                        break;
                     }
                 }
             }
         }
-        self.camera.target_zoom = target_zoom;
-        let zoom_k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
-        self.camera.zoom += (target_zoom - self.camera.zoom) * zoom_k;
+        if let Some(mut tween) = self.camera.zoom_tween.take() {
+            tween.elapsed = tween.elapsed.saturating_add(1);
+            let t = if tween.total == 0 {
+                1.0
+            } else {
+                (tween.elapsed as f32 / tween.total as f32).clamp(0.0, 1.0)
+            };
+            let smooth = t * t * (3.0 - 2.0 * t);
+            self.camera.zoom = tween.from + (tween.to - tween.from) * smooth;
+            if t < 1.0 {
+                self.camera.zoom_tween = Some(tween);
+            } else {
+                self.camera.zoom = tween.to;
+                self.camera.zoom_override = Some(tween.to);
+            }
+        } else {
+            let zoom_k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
+            self.camera.zoom += (target_zoom - self.camera.zoom) * zoom_k;
+        }
         let view_w = CAMERA_VIEW_WIDTH / self.camera.zoom.max(0.01);
         let view_h = CAMERA_VIEW_HEIGHT / self.camera.zoom.max(0.01);
 
@@ -832,49 +913,43 @@ impl RuntimeEngine {
         }
 
         if !panning && settings.follow {
-            let target_id = self.camera.follow_override.or(self.player_id);
-            if let Some(id) = target_id {
-                if let Some(entity) = self.sim.entities().iter().find(|entity| entity.id == id) {
-                    let width = entity.body.map_or(32.0, |body| body.width);
-                    let height = entity.body.map_or(32.0, |body| body.height);
-                    let cx = entity.x
-                        + entity.body.map_or(0.0, |body| body.offset_x)
-                        + width * 0.5;
-                    let cy = entity.y
-                        + entity.body.map_or(0.0, |body| body.offset_y)
-                        + height * 0.5;
-                    let lookahead = (entity.vx * 0.18)
-                        .clamp(-settings.lookahead, settings.lookahead);
-                    let desired_cx = cx + lookahead;
-                    let desired_cy = cy;
-                    let cam_cx = self.camera.x + view_w * 0.5;
-                    let cam_cy = self.camera.y + view_h * 0.5;
-                    let dz_x = view_w * settings.deadzone_x;
-                    let dz_y = view_h * settings.deadzone_y;
-                    let mut goal_x = self.camera.x;
-                    let mut goal_y = self.camera.y;
-                    let dx = desired_cx - cam_cx;
-                    if dx > dz_x {
-                        goal_x += dx - dz_x;
-                    } else if dx < -dz_x {
-                        goal_x += dx + dz_x;
-                    }
-                    let dy = desired_cy - cam_cy;
-                    if dy > dz_y {
-                        goal_y += dy - dz_y;
-                    } else if dy < -dz_y {
-                        goal_y += dy + dz_y;
-                    }
-                    let k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
-                    self.camera.x += (goal_x - self.camera.x) * k;
-                    self.camera.y += (goal_y - self.camera.y) * k;
+            if let Some((cx, cy)) = focus {
+                let vx = follow_entity.map_or(0.0, |entity| entity.vx);
+                let lookahead = (vx * 0.18).clamp(-follow_lookahead, follow_lookahead);
+                let desired_cx = cx + lookahead;
+                let desired_cy = cy;
+                let cam_cx = self.camera.x + view_w * 0.5;
+                let cam_cy = self.camera.y + view_h * 0.5;
+                let dz_x = view_w * settings.deadzone_x;
+                let dz_y = view_h * settings.deadzone_y;
+                let mut goal_x = self.camera.x;
+                let mut goal_y = self.camera.y;
+                let dx = desired_cx - cam_cx;
+                if dx > dz_x {
+                    goal_x += dx - dz_x;
+                } else if dx < -dz_x {
+                    goal_x += dx + dz_x;
                 }
+                let dy = desired_cy - cam_cy;
+                if dy > dz_y {
+                    goal_y += dy - dz_y;
+                } else if dy < -dz_y {
+                    goal_y += dy + dz_y;
+                }
+                let k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
+                self.camera.x += (goal_x - self.camera.x) * k;
+                self.camera.y += (goal_y - self.camera.y) * k;
             }
         }
 
         if settings.bounds {
-            let max_x = (scene_w - view_w).max(0.0);
-            let max_y = (scene_h - view_h).max(0.0);
+            let mut max_x = (scene_w - view_w).max(0.0);
+            let mut max_y = (scene_h - view_h).max(0.0);
+            if settings.pixel_perfect {
+                // Pixel-perfect rounding must never push the view past the scene.
+                max_x = max_x.floor();
+                max_y = max_y.floor();
+            }
             self.camera.x = self.camera.x.clamp(0.0, max_x);
             self.camera.y = self.camera.y.clamp(0.0, max_y);
         }
@@ -902,13 +977,15 @@ impl RuntimeEngine {
         }
     }
 
-    pub fn camera_x(&self) -> f32 {
-        if self
-            .data
+    pub fn camera_pixel_perfect(&self) -> bool {
+        self.data
             .scenes
             .get(self.active_scene)
-            .map_or(true, |scene| scene.camera.pixel_perfect)
-        {
+            .is_none_or(|scene| scene.camera.pixel_perfect)
+    }
+
+    pub fn camera_x(&self) -> f32 {
+        if self.camera_pixel_perfect() {
             self.camera.x.round()
         } else {
             self.camera.x
@@ -916,12 +993,7 @@ impl RuntimeEngine {
     }
 
     pub fn camera_y(&self) -> f32 {
-        if self
-            .data
-            .scenes
-            .get(self.active_scene)
-            .map_or(true, |scene| scene.camera.pixel_perfect)
-        {
+        if self.camera_pixel_perfect() {
             self.camera.y.round()
         } else {
             self.camera.y
@@ -933,29 +1005,13 @@ impl RuntimeEngine {
     }
 
     pub fn camera_shake_x(&self) -> f32 {
-        if self
-            .data
-            .scenes
-            .get(self.active_scene)
-            .map_or(true, |scene| scene.camera.pixel_perfect)
-        {
-            self.camera.shake_x.round()
-        } else {
-            self.camera.shake_x
-        }
+        // Shake is an effect, not camera travel: keep it continuous so light
+        // shakes stay visible even with pixel-perfect camera rounding.
+        self.camera.shake_x
     }
 
     pub fn camera_shake_y(&self) -> f32 {
-        if self
-            .data
-            .scenes
-            .get(self.active_scene)
-            .map_or(true, |scene| scene.camera.pixel_perfect)
-        {
-            self.camera.shake_y.round()
-        } else {
-            self.camera.shake_y
-        }
+        self.camera.shake_y
     }
 
     fn reverse_patrol(&mut self, id: Id) {
@@ -1186,9 +1242,8 @@ impl RuntimeEngine {
             BehaviourAction::CameraShake { strength, duration } => {
                 self.camera.trauma = self.camera.trauma.max(strength.clamp(0.0, 1.0));
                 if *duration > 0.0 {
-                    self.camera.shake_decay_override = Some(
-                        (self.camera.trauma / duration.max(0.05)).max(0.01),
-                    );
+                    self.camera.shake_decay_override =
+                        Some((self.camera.trauma / duration.max(0.05)).max(0.01));
                 }
             }
             BehaviourAction::CameraPan { x, y, duration } => {
@@ -1204,8 +1259,21 @@ impl RuntimeEngine {
                     total,
                 });
             }
-            BehaviourAction::CameraZoom { zoom, .. } => {
-                self.camera.zoom_override = Some(zoom.clamp(0.25, 4.0));
+            BehaviourAction::CameraZoom { zoom, duration } => {
+                let target = zoom.clamp(0.25, 4.0);
+                if *duration > 0.0 {
+                    let total = (*duration * 60.0).round().max(1.0) as u32;
+                    self.camera.zoom_tween = Some(ZoomTween {
+                        from: self.camera.zoom,
+                        to: target,
+                        elapsed: 0,
+                        total,
+                    });
+                    self.camera.zoom_override = Some(target);
+                } else {
+                    self.camera.zoom_tween = None;
+                    self.camera.zoom_override = Some(target);
+                }
             }
             BehaviourAction::CameraFollow { target } => {
                 if let Some(resolved) = self.resolve_follow_target(target) {

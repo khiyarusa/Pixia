@@ -228,6 +228,10 @@ export interface EditorCopy {
     zoneHeight: string;
     zoneZoom: string;
     previewLabel: string;
+    targetTitle: string;
+    addTarget: string;
+    weight: string;
+    targetLookahead: string;
   };
   tilemapUi: {
     layerSettings: string;
@@ -398,6 +402,10 @@ export interface EditorCopy {
   addMotor: string;
   addBody: string;
   bodyTitle: string;
+  cameraTargetTitle: string;
+  addCameraTarget: string;
+  cameraTargetWeight: string;
+  cameraTargetLookahead: string;
   motor: Record<
     | 'moveSpeed'
     | 'jumpPower'
@@ -687,6 +695,10 @@ export const COPY: Record<Lang, Copy> = {
         zoneHeight: 'بلندی ناحیه',
         zoneZoom: 'زوم ناحیه',
         previewLabel: 'کادر دوربین',
+        targetTitle: 'هدف دوربین',
+        addTarget: 'افزودن هدف دوربین',
+        weight: 'وزن',
+        targetLookahead: 'نگاه به جلو',
       },
       tilemapUi: {
         layerSettings: 'تنظیمات لایه',
@@ -889,6 +901,10 @@ export const COPY: Record<Lang, Copy> = {
       addMotor: 'افزودن حرکت پلتفرمر',
       addBody: 'افزودن بدنهٔ برخورد',
       bodyTitle: 'بدنهٔ برخورد',
+      cameraTargetTitle: 'هدف دوربین',
+      addCameraTarget: 'افزودن هدف دوربین',
+      cameraTargetWeight: 'وزن',
+      cameraTargetLookahead: 'نگاه به جلو',
       motor: {
         moveSpeed: 'سرعت دویدن',
         jumpPower: 'قدرت پرش',
@@ -1193,6 +1209,10 @@ export const COPY: Record<Lang, Copy> = {
         zoneHeight: 'Zone height',
         zoneZoom: 'Zone zoom',
         previewLabel: 'Camera frame',
+        targetTitle: 'Camera target',
+        addTarget: 'Add camera target',
+        weight: 'Weight',
+        targetLookahead: 'Lookahead',
       },
       tilemapUi: {
         layerSettings: 'Layer settings',
@@ -1395,6 +1415,10 @@ export const COPY: Record<Lang, Copy> = {
       addMotor: 'Add platformer motor',
       addBody: 'Add collision body',
       bodyTitle: 'Collision body',
+      cameraTargetTitle: 'Camera target',
+      addCameraTarget: 'Add camera target',
+      cameraTargetWeight: 'Weight',
+      cameraTargetLookahead: 'Lookahead',
       motor: {
         moveSpeed: 'Run speed',
         jumpPower: 'Jump power',

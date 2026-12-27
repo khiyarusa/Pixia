@@ -4,7 +4,7 @@
 // pixia-runtime-wasm; this file is glue only.
 import runtimeWasmUrl from './wasm/pixia_runtime.wasm?url';
 import { assetUrl } from './assets';
-import type { ComponentDto, ProjectDto, SpriteDto, TransformDto } from './bridge';
+import type { CameraSettingsDto, ComponentDto, ProjectDto, SpriteDto, TransformDto } from './bridge';
 
 export const ACTION_LEFT = 1 << 0;
 export const ACTION_RIGHT = 1 << 1;
@@ -80,6 +80,7 @@ export interface BakedScene {
   background: string | null;
   layers: BakedLayer[];
   entities: BakedEntity[];
+  camera?: CameraSettingsDto;
 }
 
 export interface BakedVariable {
@@ -866,6 +867,7 @@ export class RuntimeRenderer {
     let offsetY: number;
     const cameraActive =
       this.sceneWidth > 960 ||
+      this.sceneHeight > 540 ||
       this.cameraX !== 0 ||
       this.cameraY !== 0 ||
       Math.abs(this.cameraZoom - 1) > 0.001 ||
@@ -1206,12 +1208,22 @@ export class RuntimeRenderer {
 }
 
 /** Owns the fixed-step loop, input listeners and stats reporting. */
+export interface RenderCamera {
+  x: number;
+  y: number;
+  zoom: number;
+  shakeX: number;
+  shakeY: number;
+}
+
 export class RuntimeShell {
   private readonly canvas: HTMLCanvasElement;
   private readonly engine: RuntimeEngine;
   private readonly renderer: RuntimeRenderer;
   private readonly prev: Float32Array;
   private readonly current: Float32Array;
+  private prevCamera: RenderCamera = { x: 0, y: 0, zoom: 1, shakeX: 0, shakeY: 0 };
+  private curCamera: RenderCamera = { x: 0, y: 0, zoom: 1, shakeX: 0, shakeY: 0 };
   private readonly keys = new Set<string>();
   private raf = 0;
   private lastTime = 0;
@@ -1227,23 +1239,71 @@ export class RuntimeShell {
   private lastCoinValue = 0;
   private disposed = false;
   private readonly onStats: (stats: RuntimeStats) => void;
+  private readonly onCamera?: (camera: RenderCamera) => void;
 
   constructor(
     canvas: HTMLCanvasElement,
     engine: RuntimeEngine,
     renderer: RuntimeRenderer,
     onStats: (stats: RuntimeStats) => void,
+    onCamera?: (camera: RenderCamera) => void,
   ) {
     this.canvas = canvas;
     this.engine = engine;
     this.renderer = renderer;
     this.onStats = onStats;
+    this.onCamera = onCamera;
     const length = engine.stateLen();
     this.prev = new Float32Array(length);
     this.current = new Float32Array(length);
     this.readState(this.current);
     this.prev.set(this.current);
+    this.curCamera = this.readCamera();
+    this.prevCamera = { ...this.curCamera };
     this.attachInput();
+  }
+
+  private readCamera(): RenderCamera {
+    return {
+      x: this.engine.cameraX(),
+      y: this.engine.cameraY(),
+      zoom: this.engine.cameraZoom(),
+      shakeX: this.engine.cameraShakeX(),
+      shakeY: this.engine.cameraShakeY(),
+    };
+  }
+
+  private pixelPerfectCamera(): boolean {
+    const scene = this.engine.data.scenes[this.engine.activeScene()];
+    return scene?.camera?.pixelPerfect ?? true;
+  }
+
+  private interpolatedCamera(alpha: number): RenderCamera {
+    const prev = this.prevCamera;
+    const cur = this.curCamera;
+    const lerp = (a: number, b: number) => a + (b - a) * alpha;
+    const cam: RenderCamera = {
+      x: lerp(prev.x, cur.x),
+      y: lerp(prev.y, cur.y),
+      zoom: lerp(prev.zoom, cur.zoom),
+      shakeX: lerp(prev.shakeX, cur.shakeX),
+      shakeY: lerp(prev.shakeY, cur.shakeY),
+    };
+    if (this.pixelPerfectCamera()) {
+      cam.x = Math.round(cam.x);
+      cam.y = Math.round(cam.y);
+    }
+    return cam;
+  }
+
+  private syncCameraToRenderer(alpha: number): void {
+    this.renderer.setCamera(this.interpolatedCamera(alpha));
+    this.onCamera?.({ ...this.curCamera });
+  }
+
+  private resetCameraInterpolation(): void {
+    this.curCamera = this.readCamera();
+    this.prevCamera = { ...this.curCamera };
   }
 
   private readState(target: Float32Array): void {
@@ -1342,13 +1402,8 @@ export class RuntimeShell {
     this.prev.set(this.current);
     this.lastCoinValue = this.engine.variableCount() > 0 ? this.engine.variableValue(0) : 0;
     this.syncAnimationFrames();
-    this.renderer.setCamera({
-      x: this.engine.cameraX(),
-      y: this.engine.cameraY(),
-      zoom: this.engine.cameraZoom(),
-      shakeX: this.engine.cameraShakeX(),
-      shakeY: this.engine.cameraShakeY(),
-    });
+    this.resetCameraInterpolation();
+    this.syncCameraToRenderer(0);
     this.renderer.render(this.prev, this.current, 0, 0);
     this.onStats(this.collectStats(0, 0, 0));
   }
@@ -1367,10 +1422,12 @@ export class RuntimeShell {
       let stepMsTotal = 0;
       while (this.accumulator >= FIXED_DT && steps < 5) {
         this.prev.set(this.current);
+        this.prevCamera = this.readCamera();
         this.engine.setInput(runtimeControlMask(this.keys));
         const started = performance.now();
         this.engine.step();
         stepMsTotal += performance.now() - started;
+        this.curCamera = this.readCamera();
         this.readState(this.current);
         this.accumulator -= FIXED_DT;
         steps += 1;
@@ -1383,6 +1440,7 @@ export class RuntimeShell {
         this.renderer.setScene(this.engine.data, sceneIndex);
         this.readState(this.current);
         this.prev.set(this.current);
+        this.resetCameraInterpolation();
         this.lastCoinValue = this.engine.variableCount() > 0 ? this.engine.variableValue(0) : 0;
       }
       if (steps > 0 && this.engine.variableCount() > 0) {
@@ -1394,13 +1452,7 @@ export class RuntimeShell {
       }
       const alpha = Math.min(1, Math.max(0, this.accumulator / FIXED_DT));
       this.syncAnimationFrames();
-      this.renderer.setCamera({
-        x: this.engine.cameraX(),
-        y: this.engine.cameraY(),
-        zoom: this.engine.cameraZoom(),
-        shakeX: this.engine.cameraShakeX(),
-        shakeY: this.engine.cameraShakeY(),
-      });
+      this.syncCameraToRenderer(alpha);
       this.renderer.render(this.prev, this.current, alpha, this.engine.tickCount());
 
       this.fpsFrames += 1;

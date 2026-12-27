@@ -2510,6 +2510,7 @@ dependencies = [
 name = "pixia-runtime-wasm"
 version = "0.1.0"
 dependencies = [
+ "pixia-commands",
  "pixia-compiler",
  "pixia-ir",
  "pixia-physics",

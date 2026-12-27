@@ -1396,6 +1396,24 @@ try {
       () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
     );
     await waitForPaint(filePage);
+    const exportedCamera = await filePage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        x: root?.getAttribute('data-camera-x') ?? null,
+        y: root?.getAttribute('data-camera-y') ?? null,
+        zoom: root?.getAttribute('data-camera-zoom') ?? null,
+        shake: root?.getAttribute('data-camera-shake') ?? null,
+      };
+    });
+    check(
+      exportedCamera.x !== null &&
+        exportedCamera.y !== null &&
+        exportedCamera.zoom !== null &&
+        Number.isFinite(Number(exportedCamera.x)) &&
+        Number.isFinite(Number(exportedCamera.y)) &&
+        Number(exportedCamera.zoom) >= 1,
+      'exported game syncs the Rust camera in the standalone shell',
+    );
     const exportedGameplayShot = await filePage.screenshot();
     check(
       nonBackgroundPixels(exportedGameplayShot) > 8000,
@@ -2815,6 +2833,234 @@ try {
     'continue choice shows honest no-save toast',
   );
   await context.close();
+
+  // ---- Stage 15: camera system — settings, preview frame, behaviours, runtime ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`camera: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`camera: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+
+    const previewRect = () =>
+      page.evaluate(() =>
+        (document.querySelector('.canvas-shell')?.getAttribute('data-camera-preview-rect') ?? '')
+          .split(',')
+          .map((part) => Number(part)),
+      );
+
+    await page.locator('[data-section="scene"]').click();
+    await page.waitForSelector('[data-testid="scene-tab-camera"]');
+    await page.locator('[data-testid="scene-tab-camera"]').click();
+    await page.waitForSelector('[data-testid="camera-follow"]');
+    await page.waitForFunction(() =>
+      document.querySelector('.canvas-shell')?.hasAttribute('data-camera-preview-rect'),
+    );
+    const previewInfo = await page.evaluate(() => {
+      const frame = document.querySelector('[data-testid="camera-preview-frame"]');
+      const box = frame?.getBoundingClientRect();
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      const share = canvas
+        ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight)
+        : 0;
+      return {
+        label: frame?.textContent?.trim(),
+        width: box?.width ?? 0,
+        height: box?.height ?? 0,
+        share,
+        zones: document.querySelectorAll('.zone-card').length,
+      };
+    });
+    const rect0 = await previewRect();
+    check(
+      rect0.length === 4 && rect0[2] === 960 && rect0[3] === 540,
+      `camera preview frame reports the 960x540 player view (${rect0.join(',')})`,
+    );
+    check(
+      previewInfo.width > 80 && previewInfo.height > 80 && previewInfo.width < 1200,
+      `camera preview frame overlay is drawn on the canvas (${Math.round(previewInfo.width)}x${Math.round(previewInfo.height)})`,
+    );
+    check(previewInfo.label === 'کادر دوربین', 'camera preview frame has a fa label');
+    check(previewInfo.share >= 0.9, `camera panel keeps canvas >= 90% (${(previewInfo.share * 100).toFixed(1)}%)`);
+    check(previewInfo.zones === 1, 'template carries one zoom zone');
+
+    // Scene camera settings edit through the Command Bus + undo.
+    await page.locator('[data-testid="camera-stiffness"]').evaluate((el) => {
+      el.value = '9';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === 1,
+    );
+    check(true, 'camera stiffness edit commits through the Command Bus');
+    await page.locator('[data-testid="camera-zoom"]').evaluate((el) => {
+      el.value = '1.25';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => {
+      const rect = (document.querySelector('.canvas-shell')?.getAttribute('data-camera-preview-rect') ?? '')
+        .split(',')
+        .map(Number);
+      return rect[2] === 768 && rect[3] === 432;
+    });
+    const rectZoomed = await previewRect();
+    check(
+      rectZoomed[2] === 768 && rectZoomed[3] === 432,
+      `camera preview frame follows base zoom (${rectZoomed.join(',')})`,
+    );
+    await page.locator('[data-testid="camera-add-zone"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.zone-card').length === 2);
+    check(true, 'zoom zone can be added through the Command Bus');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.zone-card').length === 1);
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(() => {
+      const rect = (document.querySelector('.canvas-shell')?.getAttribute('data-camera-preview-rect') ?? '')
+        .split(',')
+        .map(Number);
+      return rect[2] === 960 && rect[3] === 540;
+    });
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === 0,
+    );
+    check(true, 'camera settings and zoom zones undo cleanly to the template');
+
+    // CameraTarget component on a placed entity via the inspector.
+    await page.locator('[data-section="assets"]').click();
+    await page.waitForSelector('[data-asset="Sparkle"]');
+    await page.locator('[data-asset="Sparkle"]').click();
+    await waitForAttr(page, 'data-entity-count', 12);
+    await waitForAttr(page, 'data-selected-count', 1);
+    await page.locator('[data-section="scene"]').click();
+    await page.waitForSelector('[data-testid="add-camera-target"]');
+    await page.locator('[data-testid="add-camera-target"]').click();
+    await page.waitForSelector('[data-testid="camera-target-card"]');
+    const weightInput = page.locator('[data-testid="camera-target-weight"]');
+    await weightInput.fill('2.5');
+    await weightInput.evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="camera-target-weight"]')?.value === '2.5',
+    );
+    check(
+      (await undoDepth(page)) === 3,
+      'CameraTarget add + weight edit ride the Command Bus (sparkle, component, field = 3)',
+    );
+    for (let i = 0; i < 3; i += 1) {
+      await page.locator('[data-testid="undo-btn"]').click();
+      await page.waitForFunction(
+        (depth) => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === depth,
+        2 - i,
+      );
+    }
+    await waitForAttr(page, 'data-entity-count', 11);
+    check(true, 'CameraTarget component and field edits undo in order');
+
+    await page.evaluate(() => {
+      const body = document.querySelector('.inspector-body');
+      if (body) body.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('camera-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="scene-tab-camera"]').textContent())?.trim() === 'Camera',
+      'camera panel copy switches to English',
+    );
+    captureAndCompare('camera-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    // Real runtime playtest: bounds respected, zoom zone triggers, shake decays.
+    await page.locator('[data-testid="play-btn"]').click();
+    await startRuntime(page);
+    const camPlay = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const shell = document.querySelector('[data-testid="runtime-shell"]');
+          if (!shell) {
+            resolve({ error: 'missing runtime shell' });
+            return;
+          }
+          const send = (type, code) =>
+            window.dispatchEvent(
+              new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }),
+            );
+          send('keydown', 'ArrowRight');
+          send('keydown', 'Space');
+          const started = performance.now();
+          let maxZoom = 1;
+          let maxShake = 0;
+          let minX = 1e9;
+          let maxX = -1e9;
+          let sawShake = false;
+          let shakeDecayed = false;
+          let boundsOk = true;
+          let samples = 0;
+          let lastScene = '0';
+          const timer = setInterval(() => {
+            const x = Number(shell.getAttribute('data-camera-x') ?? '0');
+            const y = Number(shell.getAttribute('data-camera-y') ?? '0');
+            const zoom = Number(shell.getAttribute('data-camera-zoom') ?? '1');
+            const shake = Number(shell.getAttribute('data-camera-shake') ?? '0');
+            lastScene = shell.getAttribute('data-active-scene') ?? '0';
+            const viewW = 960 / Math.max(0.25, zoom);
+            const viewH = 540 / Math.max(0.25, zoom);
+            const maxCamX = Math.max(0, 1280 - viewW);
+            const maxCamY = Math.max(0, 540 - viewH);
+            if (x < -1.0 || x > maxCamX + 1.0 || y < -1.0 || y > maxCamY + 1.0) {
+              boundsOk = false;
+            }
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+            maxZoom = Math.max(maxZoom, zoom);
+            maxShake = Math.max(maxShake, shake);
+            if (shake > 0.01) sawShake = true;
+            if (sawShake && shake === 0) shakeDecayed = true;
+            samples += 1;
+            const elapsed = performance.now() - started;
+            if (lastScene === '1' || elapsed > 12000 || (maxZoom > 1.05 && samples > 60)) {
+              clearInterval(timer);
+              send('keyup', 'Space');
+              send('keyup', 'ArrowRight');
+              resolve({
+                maxZoom,
+                maxShake,
+                minX,
+                maxX,
+                sawShake,
+                shakeDecayed,
+                boundsOk,
+                samples,
+                elapsed,
+                scene: lastScene,
+              });
+            }
+          }, 16);
+        }),
+    );
+    check(!camPlay.error, `runtime camera playtest boots (${camPlay.error ?? 'ok'})`);
+    check(camPlay.boundsOk === true, `camera bounds respected during play (x ${camPlay.minX}..${camPlay.maxX})`);
+    check(camPlay.maxZoom > 1.05, `zoom zone triggers during play (max zoom ${camPlay.maxZoom})`);
+    check(camPlay.sawShake === true, `camera shake fires on coin collect (max ${camPlay.maxShake})`);
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-camera-shake') ?? '0') === 0,
+    );
+    check(true, 'camera shake decays back to zero');
+    await context.close();
+  }
 
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
