@@ -3,6 +3,49 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 19 — Direct code mode (JS/TS scripting) (2026-12-27)
+
+- Code commit `48122d4` + fixes `673bc2d` (clippy-clean stripper,
+  script-field test updates, deterministic script-event drain test,
+  rebuilt committed WASM); CI run `52147473775` green (docs, Rust tests +
+  clippy + WASM freshness, frontend Vitest/build/budgets, full Playwright
+  goldens).
+- IR schema v7: `gameApiVersion` (API 1) and optional
+  `BehaviourScript { language: js|ts, source }` per behaviour (coexists with
+  cards); validation rejects unsupported API versions and invalid scripts;
+  migration 6→7 documented in docs/03 and `pixia-store`; bridge/compiler
+  fixtures updated.
+- Deterministic Rust TypeScript-subset stripper in `pixia-compiler`
+  (`ts_strip.rs`): strips interfaces, type aliases, parameter/return/variable
+  annotations (incl. optional `?`), `as` casts and qualified/generic type
+  names while preserving line numbers; unsupported `enum`/`namespace`/
+  `declare` return friendly fa/en errors; compiled bundle bakes stripped JS
+  with language + API version.
+- Runtime ABI 11: `RuntimeEngine` emits script trigger events
+  (`onStart`/`onUpdate`/collisions/triggers/timers/events) per script
+  behaviour and accepts typed script actions through the same
+  `BehaviourAction` machinery as cards (variables, broadcast, spawn, etc.)
+  with validation and deterministic results across identical runs; JS
+  playtests cover start→update→event triggers, variables/events and
+  action rejection for bad JSON/unknown/scriptless behaviours.
+- Editor + export: lazy-loaded CodeMirror 6 editor per behaviour, typed game
+  API (`scriptApi.ts`) with fa/en hover docs; sandboxed Web Worker runtime
+  (`scriptRuntime.ts`) with no DOM/fs/network/globals (`fetch`/`window`
+  hidden; infinite loop stopped by CPU budget with friendly error);
+  console log panel, line-mapped error overlay that safely pauses the game;
+  AI `read_script`/`edit_code` tools with diff confirmation; standalone
+  export embeds the same worker sandbox.
+- Tests/evidence: 3 Rust `scripts_playtest.rs` playtests, 4 `ts_strip`
+  unit tests, extended agent tests; Playwright checks lazy editor load,
+  JS/TS compile + apply as one Command Bus transaction, script sets
+  `coins=4` through the Rust engine, console log/clear, TypeScript
+  detection, typed TS compile + sandbox hide, error overlay line 2 +
+  safe pause (tick 0→0), infinite-loop CPU budget error, exported
+  `file://` script + console log, game.js ≤ 120 KB gzip (24.4 KB), zero
+  console/page errors. Goldens `code-fa/en-1280x800.png` and
+  `script-error-fa/en-1280x800.png` clean (0 px differ, fa RTL + en LTR
+  eyeballed); refreshed behaviour/variables goldens pixelmatch clean.
+
 ## Stage 18 — Variables, events, sentence builder depth (2026-12-27)
 
 - Code commits `9ade8cf` + fixes `c347c4f`; CI run `52124862364`
@@ -793,7 +836,7 @@ here (+ screenshots for visual stages). Newest first.
 | 16 Audio engine, SFX synth, music | done | commit 35c0ac5, CI 52084528859 green; WebAudio buses/limiter/32-voice pool/crossfade/loops/blur-mute, spatial SoundEmitter + PlayMusic/StopSound cards, Rust pixia-audio synth WASM + hash goldens, SoundPanel CC0 library/waveforms/synth, level2 music crossfade, autoplay hint, sound fa/en goldens, dist 5.65 MB |
 | 17 HUD and UI builder for games | done | commit 14615e1, CI 52095810787 green; IR v5 UiScreen/widgets/anchors/bindings/actions + commands, deterministic Rust bindings + UI actions, IR-rendered menus/HUD/pause/win/settings with RTL mirror + keyboard/gamepad focus, UiPanel frame presets/palette/drag/properties, gzip-shipped WASM (dist 2.55 MB), ui fa/en goldens |
 | 18 Variables, events, sentence builder depth | done | commit 9ade8cf + fixes c347c4f, CI 52124862364 green; IR v6 typed number/bool/text/list variables + scopes/persistence + SetVariable/RemoveVariable commands, typed sentence compiler with fa/en errors and rejected empty slots, seeded random/timers, global event bus broadcast/listen, F8 live variable watch (zero cost closed), template quest counter + persistent flag, 3 Rust playtests + 39 Vitest + 486 Playwright checks, variables fa/en goldens + refreshed behaviour fa/en 1280/1920 |
-| 19 Direct code mode (JS/TS scripting) | not started | — |
+| 19 Direct code mode (JS/TS scripting) | done | commit 48122d4 + fixes 673bc2d, CI 52147473775 green; IR v7 gameApiVersion + behaviour scripts, Rust TS-subset stripper compiler with line-preserving errors, runtime ABI 11 script trigger/action bridge, sandboxed Web Worker typed game API fa/en hover docs, lazy CodeMirror 6 editor, console panel + line-mapped error overlay safe pause, AI script tools with diff confirmation, standalone export worker, 3 Rust playtests + 4 stripper tests + Playwright, code + script-error fa/en goldens |
 | 20 Top-down genre: motor, rooms, template | not started | — |
 | 21 Endless runner template + procedural chunks | not started | — |
 | 22 Puzzle genre template | not started | — |
