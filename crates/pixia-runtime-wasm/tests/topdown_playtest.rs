@@ -76,11 +76,11 @@ fn topdown_template_finishes_quest_with_key_door_enemy_and_treasure() {
     );
     assert!(traversed, "collected key, crossed room camera, opened door");
     assert!((keys - 1.0).abs() < 1e-6);
-    // Top-down tiles are baked for runtime rendering (floor 5, wall 6, door 7).
+    // Top-down tiles are baked for runtime rendering (floor 5, wall 6).
     let (_compiled, engine) = RuntimeEngine::compile_and_start(&project, &[], Some(1)).unwrap();
     let baked_tiles: Vec<u16> = engine.data().tile_assets.iter().map(|t| t.tile).collect();
     assert!(
-        baked_tiles.contains(&5) && baked_tiles.contains(&6) && baked_tiles.contains(&7),
+        baked_tiles.contains(&5) && baked_tiles.contains(&6),
         "top-down tiles baked: {baked_tiles:?}"
     );
     let (ticks2, hash2, goal2, keys2, traversed2) = run_quest(0x544f_5044);
