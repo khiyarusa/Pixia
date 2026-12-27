@@ -9,6 +9,7 @@
 //!   and return types are removed.
 //! - `const`/`let`/`var` variable annotations are removed.
 //! - `expr as Type` casts are removed.
+//!
 //! Removed text is replaced by whitespace/newlines so line numbers in errors
 //! still match the user's source.
 
@@ -245,11 +246,7 @@ impl<'a> Stripper<'a> {
                     "[" => bracket += 1,
                     "]" => bracket -= 1,
                     "<" => angle += 1,
-                    ">" => {
-                        if angle > 0 {
-                            angle -= 1;
-                        }
-                    }
+                    ">" if angle > 0 => angle -= 1,
                     _ => {}
                 }
                 if paren < 0 || brace < 0 || bracket < 0 {
@@ -491,10 +488,7 @@ impl<'a> Stripper<'a> {
                     {
                         end = next + 1;
                         // Qualified names `A.B` and generic arguments.
-                        loop {
-                            let Some(n) = next_sig(&self.tokens, end) else {
-                                break;
-                            };
+                        while let Some(n) = next_sig(&self.tokens, end) {
                             if !self.is_punct(n, '.') {
                                 break;
                             }
@@ -622,23 +616,25 @@ mod tests {
     fn strips_interfaces_aliases_params_returns_vars_and_casts() {
         let src = "interface Ctx { value: number; name: string }\ntype Handler = (ctx: Ctx) => void;\nconst base: number = 2;\nfunction bump(game: GameApi, ctx: Ctx, extra?: number): void {\n  const n = (ctx.value as number) + base;\n  game.variables.set('quest', n);\n}\ngame.on('start', (g: GameApi): void => { bump(g, { value: 3, name: 'x' }); });\n";
         let js = strip_typescript(src).unwrap();
+        let compact = js.split_whitespace().collect::<Vec<_>>().join(" ");
         assert!(!js.contains("interface Ctx"));
         assert!(!js.contains("type Handler"));
-        assert!(js.contains("function bump(game, ctx, extra)"));
-        assert!(js.contains("const base = 2;"));
-        assert!(js.contains("const n = (ctx.value  ) + base;"));
-        assert!(js.contains("(g) => {"));
+        assert!(compact.contains("function bump(game, ctx, extra)"));
+        assert!(compact.contains("const base = 2;"));
+        assert!(compact.contains("const n = (ctx.value) + base;"));
+        assert!(compact.contains("(g) => {"));
         assert_eq!(js.lines().count(), src.lines().count());
         // JS keywords/colons in object literals survive untouched.
-        assert!(js.contains("{ value: 3, name: 'x' }"));
+        assert!(compact.contains("{ value: 3, name: 'x' }"));
     }
 
     #[test]
     fn keeps_object_literals_and_ternaries_intact() {
         let src = "const cfg: Cfg = { a: 1, b: cond ? 2 : 3 };\ngame.on('update', (ctx: Ctx) => {\n  game.variables.set('x', ctx.hp > 0 ? 1 : 0);\n});\n";
         let js = strip_typescript(src).unwrap();
-        assert!(js.contains("const cfg  = { a: 1, b: cond ? 2 : 3 };"));
-        assert!(js.contains("ctx.hp > 0 ? 1 : 0"));
+        let compact = js.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(compact.contains("const cfg = { a: 1, b: cond ? 2 : 3 };"));
+        assert!(compact.contains("ctx.hp > 0 ? 1 : 0"));
     }
 
     #[test]

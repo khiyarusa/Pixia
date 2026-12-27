@@ -100,6 +100,7 @@ fn behaviour_cards_emit_typed_sound_music_and_stop_events() {
                 },
             },
         ],
+        script: None,
     };
     bus.execute_one(Actor::User, Command::AttachBehaviour { behaviour })
         .unwrap();
@@ -132,6 +133,7 @@ fn behaviour_cards_emit_typed_sound_music_and_stop_events() {
                 volume: 0.35,
             },
         }],
+        script: None,
     });
     project.next_id += 1;
     project.validate().unwrap();

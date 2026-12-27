@@ -135,6 +135,7 @@ fn camera_cards_pan_zoom_follow_and_replay_deterministically() {
                     },
                 },
             ],
+            script: None,
         };
         bus.execute_one(Actor::User, Command::AttachBehaviour { behaviour })
             .unwrap();
@@ -289,6 +290,7 @@ fn invalid_camera_settings_and_targets_are_typed_errors() {
                 duration: 1.0,
             },
         }],
+        script: None,
     };
     project.behaviours.push(behaviour);
     assert!(project.validate().is_err());

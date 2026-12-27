@@ -209,6 +209,7 @@ fn ui_binding_variables_and_hearts_follow_simulation() {
                 action: BehaviourAction::TakeDamage { amount: 1.0 },
             },
         ],
+        script: None,
     });
     project.next_id += 1;
     project.validate().unwrap();

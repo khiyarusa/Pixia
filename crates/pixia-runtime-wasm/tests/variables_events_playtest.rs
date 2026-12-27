@@ -162,6 +162,7 @@ fn setup_project() -> (pixia_ir::Project, Id, Id, Id, Id, Id) {
                 name: "Stage 18 rules".into(),
                 owner: None,
                 cards,
+                script: None,
             },
         },
     )
@@ -182,6 +183,7 @@ fn setup_project() -> (pixia_ir::Project, Id, Id, Id, Id, Id) {
                         duration: 0.5,
                     },
                 }],
+                script: None,
             },
         },
     )
@@ -397,6 +399,7 @@ fn variable_commands_undo_redo_and_validation_are_total() {
                 value_max: None,
             },
         }],
+        script: None,
     });
     project.next_id += 1;
     assert!(project.validate().is_err());
@@ -415,6 +418,7 @@ fn variable_commands_undo_redo_and_validation_are_total() {
                 value_max: Some(2.0),
             },
         }],
+        script: None,
     });
     project.next_id += 1;
     assert!(project.validate().is_err());
@@ -427,6 +431,7 @@ fn variable_commands_undo_redo_and_validation_are_total() {
             trigger: BehaviourTrigger::OnTimer { seconds: -1.0 },
             action: BehaviourAction::ReachGoal,
         }],
+        script: None,
     });
     project.next_id += 1;
     assert!(project.validate().is_err());
@@ -444,6 +449,7 @@ fn variable_commands_undo_redo_and_validation_are_total() {
                 spread: 0.0,
             },
         }],
+        script: None,
     });
     project.next_id += 1;
     assert!(project.validate().is_err());
