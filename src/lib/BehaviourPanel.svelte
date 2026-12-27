@@ -68,10 +68,15 @@
       'tweenTo',
       'spawn',
       'broadcastEvent',
+      'shootAtPlayer',
+      'changeSceneIf',
     ],
     onUpdate: [
       'moveWithKeys',
       'patrol',
+      'chasePlayer',
+      'wander',
+      'shootAtPlayer',
       'addToVariable',
       'takeDamage',
       'destroySelf',
@@ -123,6 +128,7 @@
       'tweenTo',
       'spawn',
       'broadcastEvent',
+      'changeSceneIf',
     ],
     onTriggerExit: ['playSound', 'stopSound', 'changeScene', 'addToVariable', 'destroySelf', 'cameraShake'],
     onCollect: [
@@ -301,6 +307,24 @@
         return { type: 'destroySelf' };
       case 'patrol':
         return { type: 'patrol', speed: Number(builderSpeed) };
+      case 'chasePlayer':
+        return { type: 'chasePlayer', speed: Number(builderSpeed) };
+      case 'wander':
+        return { type: 'wander', speed: Number(builderSpeed) };
+      case 'shootAtPlayer':
+        return {
+          type: 'shootAtPlayer',
+          entity: resolveSpawnEntity(),
+          speed: Number(builderSpeed),
+        };
+      case 'changeSceneIf':
+        return {
+          type: 'changeSceneIf',
+          scene: resolveScene(),
+          variable: resolveVariable(),
+          atLeast: Number(builderAmount),
+          consume: false,
+        };
       case 'cameraShake':
         return {
           type: 'cameraShake',
@@ -410,6 +434,21 @@
         );
       case 'patrol':
         return Number.isFinite(action.speed) && action.speed >= 0;
+      case 'chasePlayer':
+      case 'wander':
+        return Number.isFinite(action.speed) && action.speed >= 0;
+      case 'shootAtPlayer':
+        return (
+          allEntities.some((entity) => entity.id === action.entity) &&
+          Number.isFinite(action.speed) &&
+          action.speed > 0
+        );
+      case 'changeSceneIf':
+        return (
+          project.scenes.some((scene) => scene.id === action.scene) &&
+          numericVariables.some((variable) => variable.id === action.variable) &&
+          Number.isFinite(action.atLeast)
+        );
       case 'cameraShake':
         return (
           Number.isFinite(action.strength) &&
@@ -569,6 +608,14 @@
         return { type };
       case 'patrol':
         return { type, speed: 60 };
+      case 'chasePlayer':
+        return { type, speed: 55 };
+      case 'wander':
+        return { type, speed: 45 };
+      case 'shootAtPlayer':
+        return { type, entity: resolveSpawnEntity(), speed: 220 };
+      case 'changeSceneIf':
+        return { type, scene: resolveScene(), variable: resolveVariable(), atLeast: 1, consume: false };
       case 'cameraShake':
         return { type, strength: 0.6, duration: 0.4 };
       case 'cameraPan':
@@ -599,7 +646,7 @@
 
   function setCardActionPatch(
     index: number,
-    patch: Record<string, number | string>,
+    patch: Record<string, number | string | boolean>,
   ): void {
     if (!behaviour) return;
     const card = behaviour.cards[index];
@@ -1585,6 +1632,89 @@
                   if (value !== '') setCardActionPatch(index, { target: value });
                 }}
               />
+            {:else if card.action.type === 'chasePlayer' || card.action.type === 'wander'}
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={card.action.speed}
+                data-testid="card-{index}-speed"
+                aria-label={copy.speed}
+                title={copy.speed}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) setCardActionPatch(index, { speed: value });
+                }}
+              />
+            {:else if card.action.type === 'shootAtPlayer'}
+              <select
+                data-testid="card-{index}-shoot-entity"
+                value={card.action.entity}
+                aria-label={copy.spawnEntity}
+                onchange={(event) =>
+                  setCardActionPatch(index, { entity: Number(event.currentTarget.value) })}
+              >
+                {#each allEntities as entity (entity.id)}
+                  <option value={entity.id}>{entity.name}</option>
+                {/each}
+              </select>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={card.action.speed}
+                data-testid="card-{index}-speed"
+                aria-label={copy.speed}
+                title={copy.speed}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value > 0) setCardActionPatch(index, { speed: value });
+                }}
+              />
+            {:else if card.action.type === 'changeSceneIf'}
+              <select
+                data-testid="card-{index}-scene"
+                value={card.action.scene}
+                aria-label={copy.scene}
+                onchange={(event) =>
+                  setCardActionPatch(index, { scene: Number(event.currentTarget.value) })}
+              >
+                {#each project.scenes as scene (scene.id)}
+                  <option value={scene.id}>{scene.name}</option>
+                {/each}
+              </select>
+              <select
+                data-testid="card-{index}-variable"
+                value={card.action.variable}
+                aria-label={copy.variable}
+                onchange={(event) =>
+                  setCardActionPatch(index, { variable: Number(event.currentTarget.value) })}
+              >
+                {#each numericVariables as variable (variable.id)}
+                  <option value={variable.id}>{variable.name}</option>
+                {/each}
+              </select>
+              <input
+                type="number"
+                step="1"
+                value={card.action.atLeast}
+                data-testid="card-{index}-atleast"
+                aria-label={copy.amount}
+                title={copy.amount}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { atLeast: value });
+                }}
+              />
+              <input
+                type="checkbox"
+                checked={card.action.consume}
+                data-testid="card-{index}-consume"
+                aria-label={copy.consumeKey}
+                title={copy.consumeKey}
+                onchange={(event) =>
+                  setCardActionPatch(index, { consume: event.currentTarget.checked })}
+              />
             {/if}
           </div>
         </article>
@@ -2014,6 +2144,57 @@
               oninput={(event) => {
                 builderFollow = event.currentTarget.value;
               }}
+            />
+          </label>
+        {:else if builderAction === 'chasePlayer' || builderAction === 'wander' || builderAction === 'shootAtPlayer'}
+          <label class="inline-field">
+            <span>{copy.speed}</span>
+            <input
+              type="number"
+              min="0"
+              data-testid="builder-speed"
+              value={builderSpeed}
+              oninput={(event) => updateBuilderNumber((v) => (builderSpeed = v), event)}
+            />
+          </label>
+          {#if builderAction === 'shootAtPlayer'}
+            <label class="inline-field">
+              <span>{copy.spawnEntity}</span>
+              <select
+                data-testid="builder-shoot-entity"
+                value={builderSpawnEntity ?? resolveSpawnEntity()}
+                onchange={(event) => {
+                  builderSpawnEntity = Number(event.currentTarget.value);
+                }}
+              >
+                {#each allEntities as entity (entity.id)}
+                  <option value={entity.id}>{entity.name}</option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+        {:else if builderAction === 'changeSceneIf'}
+          <label class="inline-field">
+            <span>{copy.scene}</span>
+            <select
+              data-testid="builder-scene"
+              value={builderScene ?? resolveScene()}
+              onchange={(event) => {
+                builderScene = Number(event.currentTarget.value);
+              }}
+            >
+              {#each project.scenes as scene (scene.id)}
+                <option value={scene.id}>{scene.name}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="inline-field">
+            <span>{copy.amount}</span>
+            <input
+              type="number"
+              data-testid="builder-amount"
+              value={builderAmount}
+              oninput={(event) => updateBuilderNumber((v) => (builderAmount = v), event)}
             />
           </label>
         {/if}

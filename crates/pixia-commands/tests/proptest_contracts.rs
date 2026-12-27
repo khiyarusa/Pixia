@@ -161,6 +161,9 @@ fn default_component(kind: ComponentKind) -> Option<Component> {
         ComponentKind::PlatformerMotor => {
             Some(Component::PlatformerMotor(PlatformerMotor::default()))
         }
+        ComponentKind::TopDownMotor => {
+            Some(Component::TopDownMotor(pixia_ir::TopDownMotor::default()))
+        }
         ComponentKind::Health => Some(Component::Health(Health::default())),
         ComponentKind::Damage => Some(Component::Damage(Damage::default())),
         ComponentKind::Collectible => Some(Component::Collectible(Collectible::default())),

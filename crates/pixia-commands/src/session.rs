@@ -247,9 +247,12 @@ pub enum CoreRequest {
     NewProject {
         name: String,
     },
-    /// Builds the complete two-level sample platformer via the Command Bus.
+    /// Builds a complete sample template through the Command Bus
+    /// (`template = "topdown"` for the top-down adventure, default platformer).
     NewTemplateProject {
         name: String,
+        #[serde(default)]
+        template: Option<String>,
     },
     UseProject {
         project: Project,
@@ -336,8 +339,13 @@ pub fn handle_core_request(
                 Err(error) => CoreResponse::error(error.into()),
             }
         }
-        CoreRequest::NewTemplateProject { name } => {
-            match crate::template::platformer_template_session(name) {
+        CoreRequest::NewTemplateProject { name, template } => {
+            let result = if template.as_deref() == Some("topdown") {
+                crate::template::topdown_template_session(name)
+            } else {
+                crate::template::platformer_template_session(name)
+            };
+            match result {
                 Ok(new_session) => {
                     let snapshot = new_session.snapshot();
                     *session = Some(new_session);

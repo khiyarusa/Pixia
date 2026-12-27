@@ -9,6 +9,7 @@ import type {
   CameraSettingsDto,
   ComponentDto,
   ProjectDto,
+  RoomDto,
   SpriteDto,
   TransformDto,
 } from './bridge';
@@ -98,6 +99,9 @@ export interface BakedScene {
   entities: BakedEntity[];
   camera?: CameraSettingsDto;
   music?: number | null;
+  rooms?: RoomDto[];
+  ySort?: boolean;
+  showMinimap?: boolean;
 }
 
 export interface BakedVariable {
@@ -563,6 +567,7 @@ interface EntityVisual {
   scaleY: number;
   tint: readonly [number, number, number];
   order: number;
+  layer: number;
   frames: number;
   isPlayer: boolean;
   isEnemy: boolean;
@@ -612,6 +617,7 @@ export class RuntimeRenderer {
   private sceneHeight = 540;
   private tiles: TileVisual[] = [];
   private entities: EntityVisual[] = [];
+  private ySort = false;
   private animationFrames = new Map<number, number>();
 
   setAnimationFrames(frames: Map<number, number>): void {
@@ -705,6 +711,7 @@ export class RuntimeRenderer {
       : [12 / 255, 14 / 255, 20 / 255];
     this.tiles = [];
     this.entities = [];
+    this.ySort = scene?.ySort ?? false;
     this.tileMap.clear();
     this.backgroundRect = null;
     this.playerStateIndex = null;
@@ -776,6 +783,7 @@ export class RuntimeRenderer {
           scaleY: transform.scaleY,
           tint: hexToRgb(sprite.tint),
           order: sprite.sortingLayer * 1000 + sprite.orderInLayer,
+          layer: sprite.sortingLayer,
           frames: (sprite.asset !== null ? framesByAsset.get(sprite.asset) : 1) ?? 1,
           isPlayer,
           isEnemy,
@@ -1015,6 +1023,27 @@ export class RuntimeRenderer {
       offsetY = (this.cssHeight - this.sceneHeight * scale) / 2;
     }
     const backgroundOffsetX = this.backgroundRect ? -(this.cameraX + this.cameraShakeX) * 0.35 : 0;
+    if (this.ySort && this.entities.length > 1) {
+      const feetY = (visual: EntityVisual): number => {
+        const o = visual.stateIndex * 8;
+        const py = prev[o + 2] ?? visual.y;
+        const cy = current[o + 2] ?? py;
+        const y = py + (cy - py) * alpha;
+        const psy = prev[o + 7] ?? visual.scaleY;
+        const csy = current[o + 7] ?? psy;
+        return y + visual.rect.height * (psy + (csy - psy) * alpha);
+      };
+      const sorted = this.entities
+        .map((visual, index) => ({ visual, index, foot: feetY(visual) }))
+        .sort(
+          (a, b) =>
+            a.visual.layer - b.visual.layer ||
+            a.foot - b.foot ||
+            a.visual.entityId - b.visual.entityId ||
+            a.index - b.index,
+        );
+      this.entities = sorted.map((entry) => entry.visual);
+    }
     this.updateParticles(prev, current, alpha, tick);
     if (this.gl) {
       this.renderWebGL(prev, current, alpha, tick, scale, offsetX, offsetY, backgroundOffsetX);

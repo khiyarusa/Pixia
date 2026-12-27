@@ -289,4 +289,59 @@ const level2Bass = tone(
 for (let i = 0; i < level2.length; i += 1) level2[i] += level2Bass[i] ?? 0;
 writeFileSync(join(audioDir, 'level2.wav'), encodeWav(level2));
 
+// Stage 20: top-down adventure template art. Original Pixia work (CC0).
+const tdFloor = makeImage(32, 32);
+rect(tdFloor, 0, 0, 32, 32, '#1d3b32');
+rect(tdFloor, 0, 0, 32, 2, '#275146');
+rect(tdFloor, 0, 0, 2, 32, '#234a3e');
+rect(tdFloor, 14, 16, 4, 4, '#244c40');
+rect(tdFloor, 5, 6, 2, 2, '#2c5a4c');
+rect(tdFloor, 25, 24, 2, 2, '#2c5a4c');
+writeFileSync(join(spritesDir, 'topdown-floor.png'), PNG.sync.write(tdFloor));
+
+const tdWall = makeImage(32, 32);
+rect(tdWall, 0, 0, 32, 32, '#4a5266');
+rect(tdWall, 0, 0, 32, 3, '#6b7590');
+rect(tdWall, 0, 15, 32, 2, '#2f3545');
+rect(tdWall, 15, 0, 2, 15, '#2f3545');
+rect(tdWall, 7, 17, 2, 15, '#2f3545');
+rect(tdWall, 23, 17, 2, 15, '#2f3545');
+rect(tdWall, 2, 19, 4, 2, '#5b657e');
+rect(tdWall, 18, 5, 4, 2, '#5b657e');
+writeFileSync(join(spritesDir, 'topdown-wall.png'), PNG.sync.write(tdWall));
+
+const tdDoor = makeImage(32, 32);
+rect(tdDoor, 2, 1, 28, 31, '#6b3f1d');
+rect(tdDoor, 4, 3, 24, 27, '#8a5326');
+rect(tdDoor, 8, 6, 16, 9, '#a36630');
+rect(tdDoor, 8, 18, 16, 9, '#a36630');
+rect(tdDoor, 20, 13, 4, 4, '#ffd24a');
+rect(tdDoor, 13, 12, 6, 8, '#ffd24a');
+rect(tdDoor, 15, 15, 2, 4, '#1b1b22');
+writeFileSync(join(spritesDir, 'topdown-door.png'), PNG.sync.write(tdDoor));
+
+const tdKey = makeImage(32, 32);
+rect(tdKey, 5, 10, 12, 12, '#ffd24a');
+rect(tdKey, 8, 13, 6, 6, '#1b2430');
+rect(tdKey, 17, 14, 11, 4, '#ffd24a');
+rect(tdKey, 23, 18, 3, 6, '#ffd24a');
+rect(tdKey, 27, 18, 2, 4, '#ffd24a');
+writeFileSync(join(spritesDir, 'topdown-key.png'), PNG.sync.write(tdKey));
+
+const tdTreasure = makeImage(32, 32);
+rect(tdTreasure, 3, 10, 26, 19, '#7a4a22');
+rect(tdTreasure, 3, 10, 26, 6, '#a86832');
+rect(tdTreasure, 3, 16, 26, 2, '#ffd24a');
+rect(tdTreasure, 14, 16, 4, 6, '#ffd24a');
+rect(tdTreasure, 5, 19, 22, 8, '#8c5528');
+rect(tdTreasure, 15, 10, 2, 19, '#5c3518');
+rect(tdTreasure, 12, 6, 8, 4, '#ffd24a');
+writeFileSync(join(spritesDir, 'topdown-treasure.png'), PNG.sync.write(tdTreasure));
+
+const tdBullet = makeImage(16, 16);
+rect(tdBullet, 4, 2, 8, 12, '#ff7a3d');
+rect(tdBullet, 2, 4, 12, 8, '#ff7a3d');
+rect(tdBullet, 5, 5, 6, 6, '#ffe08a');
+writeFileSync(join(spritesDir, 'topdown-bullet.png'), PNG.sync.write(tdBullet));
+
 console.log('Sample assets generated: sprites + wav clips under assets-cc0/pixia-original/');

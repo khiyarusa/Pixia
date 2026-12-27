@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 7;
+pub const SCHEMA_VERSION: u32 = 8;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -83,6 +83,8 @@ pub enum ValidationError {
     InvalidStateMachine { machine: Id, reason: String },
     #[error("scene {scene} camera is invalid: {reason}")]
     InvalidCamera { scene: Id, reason: String },
+    #[error("scene {scene} rooms are invalid: {reason}")]
+    InvalidRooms { scene: Id, reason: String },
     #[error("audio settings are invalid: {reason}")]
     InvalidAudio { reason: String },
     #[error("UI screen {screen} is invalid: {reason}")]
@@ -268,6 +270,56 @@ impl Project {
                         scene: scene.id,
                         reason: "zoom zone zoom must be between 0.25 and 4".to_string(),
                     });
+                }
+            }
+            if scene.rooms.len() > 64 {
+                return Err(ValidationError::InvalidRooms {
+                    scene: scene.id,
+                    reason: "at most 64 rooms are allowed".to_string(),
+                });
+            }
+            for room in &scene.rooms {
+                if room.name.trim().is_empty() || room.name.len() > 60 {
+                    return Err(ValidationError::InvalidRooms {
+                        scene: scene.id,
+                        reason: "room name must not be empty or too long".to_string(),
+                    });
+                }
+                if !room.x.is_finite()
+                    || !room.y.is_finite()
+                    || !room.width.is_finite()
+                    || !room.height.is_finite()
+                    || room.width <= 0.0
+                    || room.height <= 0.0
+                {
+                    return Err(ValidationError::InvalidRooms {
+                        scene: scene.id,
+                        reason: "room bounds must be finite with positive size".to_string(),
+                    });
+                }
+                if room.x < 0.0
+                    || room.y < 0.0
+                    || room.x + room.width > scene.size.width as f32 + 0.01
+                    || room.y + room.height > scene.size.height as f32 + 0.01
+                {
+                    return Err(ValidationError::InvalidRooms {
+                        scene: scene.id,
+                        reason: "room bounds must stay inside the scene".to_string(),
+                    });
+                }
+            }
+            for (i, a) in scene.rooms.iter().enumerate() {
+                for b in scene.rooms.iter().skip(i + 1) {
+                    let overlap = a.x < b.x + b.width - 0.01
+                        && a.x + a.width > b.x + 0.01
+                        && a.y < b.y + b.height - 0.01
+                        && a.y + a.height > b.y + 0.01;
+                    if overlap {
+                        return Err(ValidationError::InvalidRooms {
+                            scene: scene.id,
+                            reason: "rooms must not overlap".to_string(),
+                        });
+                    }
                 }
             }
             for layer in &scene.layers {
@@ -926,6 +978,16 @@ impl Project {
                 if !kinds.contains(&ComponentKind::Transform) {
                     return Err(ValidationError::MissingTransform(entity.id));
                 }
+                if kinds.contains(&ComponentKind::TopDownMotor)
+                    && kinds.contains(&ComponentKind::PlatformerMotor)
+                {
+                    return Err(ValidationError::InvalidComponent {
+                        entity: entity.id,
+                        path: "topDownMotor".to_string(),
+                        reason: "an entity cannot have both a platformer and a top-down motor"
+                            .to_string(),
+                    });
+                }
             }
         }
         Ok(())
@@ -1183,6 +1245,42 @@ fn validate_behaviour_card(
                 return Err(fail("event name must not be empty".to_string()));
             }
         }
+        BehaviourAction::ChasePlayer { speed } | BehaviourAction::Wander { speed } => {
+            if !speed.is_finite() || *speed < 0.0 || *speed > 4000.0 {
+                return Err(fail(
+                    "top-down move speed must be finite and between 0 and 4000".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::ShootAtPlayer { entity, speed } => {
+            if !entity_ids.contains(entity) {
+                return Err(fail(format!("projectile entity {entity} does not exist")));
+            }
+            if !speed.is_finite() || *speed <= 0.0 || *speed > 4000.0 {
+                return Err(fail(
+                    "projectile speed must be finite and between 0 and 4000".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::ChangeSceneIf {
+            scene,
+            variable,
+            at_least,
+            ..
+        } => {
+            if !scene_ids.contains(scene) {
+                return Err(fail(format!("scene {scene} does not exist")));
+            }
+            if !variable_ids.contains(variable) {
+                return Err(fail(format!("variable {variable} does not exist")));
+            }
+            if !numeric_variables.contains(variable) {
+                return Err(fail(format!("variable {variable} is not numeric")));
+            }
+            if !at_least.is_finite() {
+                return Err(fail("door threshold must be finite".to_string()));
+            }
+        }
     }
     Ok(())
 }
@@ -1246,6 +1344,12 @@ fn validate_component(
             non_negative(entity, "platformerMotor.groundAccel", c.ground_accel)?;
             non_negative(entity, "platformerMotor.airAccel", c.air_accel)?;
             non_negative(entity, "platformerMotor.friction", c.friction)?;
+        }
+        Component::TopDownMotor(c) => {
+            non_negative(entity, "topDownMotor.moveSpeed", c.move_speed)?;
+            non_negative(entity, "topDownMotor.acceleration", c.acceleration)?;
+            non_negative(entity, "topDownMotor.friction", c.friction)?;
+            non_negative(entity, "topDownMotor.pushStrength", c.push_strength)?;
         }
         Component::Health(c) => {
             positive(entity, "health.max", c.max)?;

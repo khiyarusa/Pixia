@@ -95,6 +95,26 @@ impl Default for BodyConfig {
     }
 }
 
+/// Top-down 8-direction motor parameters baked from IR `TopDownMotor`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TopDownConfig {
+    pub move_speed: f32,
+    pub acceleration: f32,
+    pub friction: f32,
+    pub push_strength: f32,
+}
+
+impl Default for TopDownConfig {
+    fn default() -> Self {
+        Self {
+            move_speed: 190.0,
+            acceleration: 2400.0,
+            friction: 2600.0,
+            push_strength: 140.0,
+        }
+    }
+}
+
 /// Platformer feel parameters baked from the IR `PlatformerMotor` component.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotorConfig {
@@ -308,6 +328,10 @@ pub struct SimEntity {
     pub is_player: bool,
     pub body: Option<BodyConfig>,
     pub motor: Option<MotorConfig>,
+    pub topdown: Option<TopDownConfig>,
+    /// Separate aim direction (unit vector) for top-down shooters.
+    pub aim_x: f32,
+    pub aim_y: f32,
     grounded: bool,
     coyote: f32,
     jump_buffer: f32,
@@ -328,6 +352,9 @@ impl SimEntity {
             is_player: false,
             body: None,
             motor: None,
+            topdown: None,
+            aim_x: 1.0,
+            aim_y: 0.0,
             grounded: false,
             coyote: 0.0,
             jump_buffer: 0.0,
@@ -342,6 +369,11 @@ impl SimEntity {
 
     pub fn with_motor(mut self, motor: MotorConfig) -> Self {
         self.motor = Some(motor);
+        self
+    }
+
+    pub fn with_topdown(mut self, motor: TopDownConfig) -> Self {
+        self.topdown = Some(motor);
         self
     }
 
@@ -506,6 +538,7 @@ pub struct Simulation {
     events: Vec<SimEvent>,
     prev_triggers: Vec<(u64, u64)>,
     next_triggers: Vec<(u64, u64)>,
+    topdown_world: bool,
 }
 
 impl Simulation {
@@ -532,6 +565,7 @@ impl Simulation {
         let width = bounds_width.max(1.0);
         let height = bounds_height.max(1.0);
         let count = entities.len();
+        let topdown_world = entities.iter().any(|entity| entity.topdown.is_some());
         let mut order: Vec<usize> = (0..count).collect();
         order.sort_by_key(|&index| entities[index].id.raw());
         let mut state_buffer = vec![0.0; count * STATE_FLOATS_PER_ENTITY];
@@ -563,6 +597,7 @@ impl Simulation {
             events: Vec::with_capacity(count * 4 + 8),
             prev_triggers: Vec::with_capacity(count * 4 + 4),
             next_triggers: Vec::with_capacity(count * 4 + 4),
+            topdown_world,
         };
         sim.rebuild_spatial();
         sim.tick_hash = sim.compute_hash();
@@ -692,7 +727,7 @@ impl Simulation {
         }
     }
 
-    /// Behaviour action: change an entity's platformer run speed.
+    /// Behaviour action: change an entity's run speed (platformer or top-down).
     pub fn set_motor_speed(&mut self, id: Id, speed: f32) {
         if !speed.is_finite() {
             return;
@@ -701,7 +736,169 @@ impl Simulation {
             if let Some(motor) = &mut entity.motor {
                 motor.move_speed = speed.max(0.0);
             }
+            if let Some(topdown) = &mut entity.topdown {
+                topdown.move_speed = speed.max(0.0);
+            }
         }
+    }
+
+    /// Behaviour action: set both velocity components (top-down chase/shoot).
+    pub fn set_velocity_xy(&mut self, id: Id, vx: f32, vy: f32) {
+        if !vx.is_finite() || !vy.is_finite() {
+            return;
+        }
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            entity.vx = vx;
+            entity.vy = vy;
+        }
+    }
+
+    /// Current aim unit vector of an entity (top-down shooters, stage 20).
+    pub fn aim_of(&self, id: Id) -> Option<(f32, f32)> {
+        self.entities
+            .iter()
+            .find(|entity| entity.id == id)
+            .map(|entity| (entity.aim_x, entity.aim_y))
+    }
+
+    pub fn is_top_down(&self) -> bool {
+        self.topdown_world
+    }
+
+    fn push_if_dynamic(&mut self, id: Id, dx: f32, dy: f32) {
+        if id.is_zero() || (dx == 0.0 && dy == 0.0) {
+            return;
+        }
+        let Some(index) = self.entities.iter().position(|entity| entity.id == id) else {
+            return;
+        };
+        let entity = self.entities[index];
+        if entity.motor.is_some() || entity.topdown.is_some() {
+            return;
+        }
+        let Some(body) = entity.body else {
+            return;
+        };
+        if body.kind != SimBodyKind::Dynamic || body.trigger {
+            return;
+        }
+        let mut x = entity.x;
+        let mut y = entity.y;
+        let mut moved = false;
+        if dx != 0.0 {
+            let hit = self.sweep_x(index, body, &mut x, y, dx);
+            if !hit.blocked && hit.other.is_zero() {
+                moved = true;
+            }
+        }
+        if dy != 0.0 {
+            let hit = self.sweep_y(index, body, x, &mut y, dy);
+            if !hit.blocked && hit.other.is_zero() {
+                moved = true;
+            }
+        }
+        if moved {
+            self.entities[index].x = x;
+            self.entities[index].y = y;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn step_topdown(
+        &mut self,
+        index: usize,
+        entity: SimEntity,
+        body: BodyConfig,
+        topdown: Option<TopDownConfig>,
+        axis_x: f32,
+        axis_y: f32,
+        speed_scale: f32,
+    ) {
+        let mut x = entity.x;
+        let mut y = entity.y;
+        let mut vx = entity.vx;
+        let mut vy = entity.vy;
+        let mut aim_x = entity.aim_x;
+        let mut aim_y = entity.aim_y;
+        let mut push_dx = 0.0_f32;
+        let mut push_dy = 0.0_f32;
+        let mut push_strength = 0.0_f32;
+        if let Some(td) = topdown {
+            if entity.is_player {
+                if axis_x != 0.0 || axis_y != 0.0 {
+                    let len = (axis_x * axis_x + axis_y * axis_y).sqrt();
+                    let nx = axis_x / len;
+                    let ny = axis_y / len;
+                    let target_x = nx * td.move_speed * speed_scale;
+                    let target_y = ny * td.move_speed * speed_scale;
+                    vx = move_towards(vx, target_x, td.acceleration * FIXED_DT);
+                    vy = move_towards(vy, target_y, td.acceleration * FIXED_DT);
+                    aim_x = nx;
+                    aim_y = ny;
+                } else {
+                    vx = move_towards(vx, 0.0, td.friction * FIXED_DT);
+                    vy = move_towards(vy, 0.0, td.friction * FIXED_DT);
+                }
+                push_strength = td.push_strength;
+            } else if vx != 0.0 || vy != 0.0 {
+                let len = (vx * vx + vy * vy).sqrt();
+                if len > 1e-6 {
+                    aim_x = vx / len;
+                    aim_y = vy / len;
+                }
+            }
+        }
+        let dx = vx * FIXED_DT;
+        let dy = vy * FIXED_DT;
+        if push_strength > 0.0 && dx != 0.0 {
+            push_dx = dx.signum() * dx.abs().min(push_strength * FIXED_DT);
+        }
+        if push_strength > 0.0 && dy != 0.0 {
+            push_dy = dy.signum() * dy.abs().min(push_strength * FIXED_DT);
+        }
+        let hit_x = self.sweep_x(index, body, &mut x, y, dx);
+        if hit_x.blocked {
+            if push_dx != 0.0 {
+                self.push_if_dynamic(hit_x.other, push_dx, 0.0);
+            }
+            vx = 0.0;
+        }
+        let hit_y = self.sweep_y(index, body, x, &mut y, dy);
+        if hit_y.blocked {
+            if push_dy != 0.0 {
+                self.push_if_dynamic(hit_y.other, 0.0, push_dy);
+            }
+            vy = 0.0;
+        }
+        if hit_x.blocked {
+            self.events.push(SimEvent {
+                kind: if hit_x.other.0 == 0 {
+                    SimEventKind::Wall
+                } else {
+                    SimEventKind::Collision
+                },
+                entity: entity.id,
+                other: hit_x.other,
+            });
+        }
+        if hit_y.blocked {
+            self.events.push(SimEvent {
+                kind: if hit_y.other.0 == 0 {
+                    SimEventKind::Wall
+                } else {
+                    SimEventKind::Collision
+                },
+                entity: entity.id,
+                other: hit_y.other,
+            });
+        }
+        let updated = &mut self.entities[index];
+        updated.x = x;
+        updated.y = y;
+        updated.vx = vx;
+        updated.vy = vy;
+        updated.aim_x = aim_x;
+        updated.aim_y = aim_y;
     }
 
     /// Behaviour action: launch an entity upward with a fixed jump velocity.
@@ -739,6 +936,16 @@ impl Simulation {
             }
             value
         };
+        let axis_y = {
+            let mut value = 0.0_f32;
+            if self.input & ACTION_UP != 0 {
+                value -= 1.0;
+            }
+            if self.input & ACTION_DOWN != 0 {
+                value += 1.0;
+            }
+            value
+        };
         let speed_scale = if self.input & ACTION_RUN != 0 {
             1.5_f32
         } else {
@@ -754,6 +961,24 @@ impl Simulation {
                 continue;
             };
             if body.kind != SimBodyKind::Dynamic {
+                continue;
+            }
+            if entity.topdown.is_some() {
+                self.step_topdown(
+                    index,
+                    entity,
+                    body,
+                    entity.topdown,
+                    axis,
+                    axis_y,
+                    speed_scale,
+                );
+                continue;
+            }
+            if self.topdown_world && entity.motor.is_none() {
+                if entity.vx != 0.0 || entity.vy != 0.0 {
+                    self.step_topdown(index, entity, body, None, 0.0, 0.0, 1.0);
+                }
                 continue;
             }
             let mut x = entity.x;

@@ -2,7 +2,6 @@
   import { onMount, untrack, type Component } from 'svelte';
   import Icon from './Icon.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
-  import RuntimePreview from './RuntimePreview.svelte';
   import BehaviourPanel from './BehaviourPanel.svelte';
 
   type LazyComp = Component<Record<string, unknown>>;
@@ -173,6 +172,7 @@
   let SoundPanelComp = $state<LazyComp | null>(null);
   let UiPanelComp = $state<LazyComp | null>(null);
   let PixelEditorComp = $state<LazyComp | null>(null);
+  let RuntimePreviewComp = $state<LazyComp | null>(null);
   let importSeedFiles = $state<File[]>([]);
   let assetSearch = $state('');
   let assetCategory = $state<'all' | 'characters' | 'items' | 'scenery' | 'imported'>('all');
@@ -633,6 +633,14 @@
   $effect(() => {
     if (activePanel && lastPanel !== activePanel) {
       lastPanel = activePanel;
+    }
+  });
+
+  $effect(() => {
+    if (playing && !RuntimePreviewComp) {
+      void import('./RuntimePreview.svelte').then((module) => {
+        RuntimePreviewComp = module.default as unknown as LazyComp;
+      });
     }
   });
 
@@ -1437,10 +1445,18 @@
     const boot = initialProject
       ? coreUseProject(initialProject)
       : (() => {
+          const params = new URLSearchParams(window.location.search);
+          const templateKind = params.get('template') === 'topdown' ? 'topdown' : undefined;
           const chosenName =
-            choice === 'template' ? COPY[lang].editor.templateName : COPY[lang].editor.emptyName;
+            choice !== 'template'
+              ? COPY[lang].editor.emptyName
+              : templateKind === 'topdown'
+                ? 'Top-Down Adventure'
+                : COPY[lang].editor.templateName;
           const create = choice === 'template' ? coreNewTemplate : coreNewProject;
-          return create(chosenName);
+          return choice === 'template'
+            ? coreNewTemplate(chosenName, templateKind)
+            : create(chosenName);
         })();
     void boot
       .then((snap) => {
@@ -1522,8 +1538,8 @@
       rendererKind = kind;
     }}
   />
-{:else if project}
-  <RuntimePreview {lang} {project} {onToggleLang} />
+{:else if project && RuntimePreviewComp}
+  <RuntimePreviewComp {lang} {project} {onToggleLang} />
 {/if}
 
   <header class="topbar">

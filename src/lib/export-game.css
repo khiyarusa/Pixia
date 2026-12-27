@@ -473,6 +473,20 @@ html[dir='rtl'] .bar span { animation-direction: alternate-reverse; }
 .gui-text-widget[data-testid="audio-start-hint"] { color: #8fe3ff; font-weight: 700; }
 
 /* Direct-code console + error overlay (stage 19) */
+/* Stage 20: top-down room minimap overlay */
+.export-minimap {
+  position: absolute;
+  bottom: 34px;
+  inset-inline-end: 14px;
+  z-index: 6;
+  display: none;
+  width: 144px;
+  height: 94px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 10px;
+  box-shadow: 0 8px 22px rgb(0 0 0 / 0.4);
+  pointer-events: none;
+}
 .export-console {
   position: absolute;
   left: 12px;

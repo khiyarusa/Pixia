@@ -243,6 +243,48 @@ impl Default for PlatformerMotor {
     }
 }
 
+/// Top-down 8-direction motor (stage 20). Diagonal speed is normalised;
+/// aim is tracked separately from movement in the runtime.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopDownMotor {
+    #[serde(default = "default_topdown_speed")]
+    pub move_speed: f32,
+    #[serde(default = "default_topdown_accel")]
+    pub acceleration: f32,
+    #[serde(default = "default_topdown_friction")]
+    pub friction: f32,
+    #[serde(default = "default_topdown_push")]
+    pub push_strength: f32,
+}
+
+fn default_topdown_speed() -> f32 {
+    190.0
+}
+
+fn default_topdown_accel() -> f32 {
+    2400.0
+}
+
+fn default_topdown_friction() -> f32 {
+    2600.0
+}
+
+fn default_topdown_push() -> f32 {
+    140.0
+}
+
+impl Default for TopDownMotor {
+    fn default() -> Self {
+        Self {
+            move_speed: default_topdown_speed(),
+            acceleration: default_topdown_accel(),
+            friction: default_topdown_friction(),
+            push_strength: default_topdown_push(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Health {
@@ -366,6 +408,7 @@ pub enum ComponentKind {
     Sprite,
     Body,
     PlatformerMotor,
+    TopDownMotor,
     Health,
     Damage,
     Collectible,
@@ -375,11 +418,12 @@ pub enum ComponentKind {
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
         Self::PlatformerMotor,
+        Self::TopDownMotor,
         Self::Health,
         Self::Damage,
         Self::Collectible,
@@ -394,6 +438,7 @@ impl ComponentKind {
             Self::Sprite => "sprite",
             Self::Body => "body",
             Self::PlatformerMotor => "platformerMotor",
+            Self::TopDownMotor => "topDownMotor",
             Self::Health => "health",
             Self::Damage => "damage",
             Self::Collectible => "collectible",
@@ -417,6 +462,7 @@ pub enum Component {
     Sprite(Sprite),
     Body(Body),
     PlatformerMotor(PlatformerMotor),
+    TopDownMotor(TopDownMotor),
     Health(Health),
     Damage(Damage),
     Collectible(Collectible),
@@ -432,6 +478,7 @@ impl Component {
             Self::Sprite(_) => ComponentKind::Sprite,
             Self::Body(_) => ComponentKind::Body,
             Self::PlatformerMotor(_) => ComponentKind::PlatformerMotor,
+            Self::TopDownMotor(_) => ComponentKind::TopDownMotor,
             Self::Health(_) => ComponentKind::Health,
             Self::Damage(_) => ComponentKind::Damage,
             Self::Collectible(_) => ComponentKind::Collectible,
@@ -585,6 +632,13 @@ impl Component {
                 "friction" => Ok(Number(c.friction)),
                 _ => Err(unknown()),
             },
+            Self::TopDownMotor(c) => match field {
+                "moveSpeed" => Ok(Number(c.move_speed)),
+                "acceleration" => Ok(Number(c.acceleration)),
+                "friction" => Ok(Number(c.friction)),
+                "pushStrength" => Ok(Number(c.push_strength)),
+                _ => Err(unknown()),
+            },
             Self::Health(c) => match field {
                 "max" => Ok(Number(c.max)),
                 "current" => Ok(Number(c.current)),
@@ -698,6 +752,18 @@ impl Component {
                 "groundAccel" => c.ground_accel = expect_number(field, value)?,
                 "airAccel" => c.air_accel = expect_number(field, value)?,
                 "friction" => c.friction = expect_number(field, value)?,
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::TopDownMotor(c) => match field {
+                "moveSpeed" => c.move_speed = expect_number(field, value)?,
+                "acceleration" => c.acceleration = expect_number(field, value)?,
+                "friction" => c.friction = expect_number(field, value)?,
+                "pushStrength" => c.push_strength = expect_number(field, value)?,
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,
@@ -862,6 +928,9 @@ pub struct CameraSettings {
     pub shake_decay: f32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zoom_zones: Vec<ZoomZone>,
+    /// Room-based camera: snap/present one named room at a time (stage 20).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub room_mode: bool,
 }
 
 impl Default for CameraSettings {
@@ -877,6 +946,7 @@ impl Default for CameraSettings {
             pixel_perfect: true,
             shake_decay: default_shake_decay(),
             zoom_zones: Vec::new(),
+            room_mode: false,
         }
     }
 }
@@ -950,6 +1020,18 @@ impl AudioSettings {
     }
 }
 
+/// Named rectangular room inside a scene (stage 20). Room camera and the
+/// minimap use these bounds; rooms must not overlap.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Room {
+    pub name: String,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
@@ -964,6 +1046,15 @@ pub struct Scene {
     /// Optional Music asset played while this scene is active (stage 16).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<Id>,
+    /// Optional named rooms for room camera transitions and minimap (stage 20).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rooms: Vec<Room>,
+    /// Y-sort sprites by feet position (stable tie-break by Id, stage 20).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub y_sort: bool,
+    /// Show the room minimap overlay while playing (stage 20).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub show_minimap: bool,
 }
 
 impl Scene {
@@ -977,6 +1068,9 @@ impl Scene {
             layers: Vec::new(),
             camera: CameraSettings::default(),
             music: None,
+            rooms: Vec::new(),
+            y_sort: false,
+            show_minimap: false,
         }
     }
 }
@@ -1968,6 +2062,26 @@ pub enum BehaviourAction {
     CameraFollow {
         target: String,
     },
+    /// Top-down enemy AI: steer toward the player at `speed` (stage 20).
+    ChasePlayer {
+        speed: f32,
+    },
+    /// Top-down enemy AI: wander in deterministic 8-dir cycles (stage 20).
+    Wander {
+        speed: f32,
+    },
+    /// Top-down enemy AI: launch `entity` toward the player at `speed`.
+    ShootAtPlayer {
+        entity: Id,
+        speed: f32,
+    },
+    /// Door/portal transition gated on a numeric variable (keys/quest).
+    ChangeSceneIf {
+        scene: Id,
+        variable: Id,
+        at_least: f32,
+        consume: bool,
+    },
 }
 
 impl BehaviourAction {
@@ -1993,6 +2107,10 @@ impl BehaviourAction {
             Self::CameraPan { .. } => "cameraPan",
             Self::CameraZoom { .. } => "cameraZoom",
             Self::CameraFollow { .. } => "cameraFollow",
+            Self::ChasePlayer { .. } => "chasePlayer",
+            Self::Wander { .. } => "wander",
+            Self::ShootAtPlayer { .. } => "shootAtPlayer",
+            Self::ChangeSceneIf { .. } => "changeSceneIf",
         }
     }
 }

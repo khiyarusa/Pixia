@@ -113,6 +113,56 @@
   scriptErrorEl.style.display = 'none';
   root.appendChild(scriptConsoleEl);
   root.appendChild(scriptErrorEl);
+  var minimapCanvas = el('canvas', { class: 'export-minimap', 'data-testid': 'runtime-minimap', width: '144', height: '94', 'aria-hidden': 'true' });
+  var minimapCtx = minimapCanvas.getContext('2d');
+  root.appendChild(minimapCanvas);
+  function drawMinimap() {
+    if (!renderer || !wasm || state !== 'play' || !renderer.showMinimap || !minimapCtx) {
+      minimapCanvas.style.display = 'none';
+      return;
+    }
+    var scene = data.scenes[wasm.pixia_runtime_active_scene()];
+    if (!scene || !scene.rooms || !scene.rooms.length) {
+      minimapCanvas.style.display = 'none';
+      return;
+    }
+    minimapCanvas.style.display = 'block';
+    var w = 144, h = 94, pad = 8;
+    minimapCtx.clearRect(0, 0, w, h);
+    minimapCtx.fillStyle = 'rgba(12,14,20,0.82)';
+    minimapCtx.fillRect(0, 0, w, h);
+    var scale = Math.min((w - pad * 2) / scene.width, (h - pad * 2) / scene.height);
+    var ox = (w - scene.width * scale) / 2, oy = (h - scene.height * scale) / 2;
+    var playerIdx = -1;
+    for (var i = 0; i < scene.entities.length; i += 1) {
+      var comps = scene.entities[i].components || [];
+      for (var k = 0; k < comps.length; k += 1) {
+        if (comps[k].type === 'tag' && (comps[k].tags || []).indexOf('player') >= 0) { playerIdx = i; break; }
+      }
+      if (playerIdx >= 0) break;
+    }
+    var px = playerIdx >= 0 && stateView ? stateView[playerIdx * 8 + 1] : 0;
+    var py = playerIdx >= 0 && stateView ? stateView[playerIdx * 8 + 2] : 0;
+    var activeName = '';
+    for (var r = 0; r < scene.rooms.length; r += 1) {
+      var room = scene.rooms[r];
+      var rx = ox + room.x * scale, ry = oy + room.y * scale, rw = room.width * scale, rh = room.height * scale;
+      var active = px >= room.x && px <= room.x + room.width && py >= room.y && py <= room.y + room.height;
+      if (active) activeName = room.name;
+      minimapCtx.fillStyle = active ? 'rgba(77,163,255,0.36)' : 'rgba(77,163,255,0.14)';
+      minimapCtx.strokeStyle = active ? '#7cc0ff' : '#4da3ff';
+      minimapCtx.lineWidth = 1.5;
+      minimapCtx.fillRect(rx, ry, rw, rh);
+      minimapCtx.strokeRect(rx + 0.75, ry + 0.75, rw - 1.5, rh - 1.5);
+    }
+    minimapCtx.fillStyle = '#ffd24a';
+    minimapCtx.beginPath();
+    minimapCtx.arc(ox + Math.max(0, Math.min(scene.width, px)) * scale, oy + Math.max(0, Math.min(scene.height, py)) * scale, 3.4, 0, Math.PI * 2);
+    minimapCtx.fill();
+    minimapCanvas.setAttribute('data-minimap-rooms', String(scene.rooms.length));
+    minimapCanvas.setAttribute('data-minimap-active-room', activeName);
+    minimapCanvas.setAttribute('data-minimap-visible', 'true');
+  }
 
   function readWasmJson(ptrFn, freeFn) {
     var ptr = ptrFn();
@@ -414,6 +464,9 @@
     this.sceneWidth = Math.max(1, (scene && scene.width) || 960);
     this.sceneHeight = Math.max(1, (scene && scene.height) || 540);
     this.sceneBackground = scene && scene.background ? hexRgb(scene.background) : [12 / 255, 14 / 255, 20 / 255];
+    this.ySort = !!(scene && scene.ySort);
+    this.rooms = (scene && scene.rooms) || [];
+    this.showMinimap = !!(scene && scene.showMinimap && this.rooms.length > 0);
     this.tiles = [];
     this.entities = [];
     this.tileMap = {};
@@ -478,6 +531,7 @@
           scaleY: transform.scaleY,
           tint: hexRgb(sprite.tint),
           order: sprite.sortingLayer * 1000 + sprite.orderInLayer,
+          layer: sprite.sortingLayer,
           frames: (sprite.asset !== null ? framesByAsset[sprite.asset] : 1) || 1,
           isPlayer: isPlayer,
           isEnemy: isEnemy,
@@ -556,6 +610,27 @@
         this.burst(lx + 20, ly + 44, tick, 6, false);
       }
       this.lastPlayerVy = pvy;
+    }
+    if (this.ySort && this.entities.length > 1) {
+      var feetFor = function (visual) {
+        var o = visual.stateIndex * 8;
+        var py = prev[o + 2] !== undefined ? prev[o + 2] : visual.y;
+        var cy = cur[o + 2] !== undefined ? cur[o + 2] : py;
+        var y = py + (cy - py) * alpha;
+        var psy = prev[o + 7] !== undefined ? prev[o + 7] : visual.scaleY;
+        var csy = cur[o + 7] !== undefined ? cur[o + 7] : psy;
+        return y + visual.rect.height * (psy + (csy - psy) * alpha);
+      };
+      var decorated = this.entities.map(function (visual, index) {
+        return { visual: visual, index: index, foot: feetFor(visual) };
+      });
+      decorated.sort(function (a, b) {
+        return a.visual.layer - b.visual.layer ||
+          a.foot - b.foot ||
+          a.visual.entityId - b.visual.entityId ||
+          a.index - b.index;
+      });
+      this.entities = decorated.map(function (entry) { return entry.visual; });
     }
     if (this.gl) this.renderWebGL(prev, cur, alpha, tick, scale, offsetX, offsetY, bgOffset);
     else this.renderCanvas2D(prev, cur, alpha, tick, scale, offsetX, offsetY, bgOffset);
@@ -1783,6 +1858,7 @@
       syncCamera(1);
       syncAudio();
       renderer.render(prev, current, 1, tick);
+      drawMinimap();
       finishWin();
       return;
     }
@@ -1790,6 +1866,7 @@
     syncCamera(alpha);
     syncAudio();
     renderer.render(prev, current, alpha, tick);
+    drawMinimap();
     if (now - ui.lastSync >= 100) {
       ui.lastSync = now;
       uiSync();

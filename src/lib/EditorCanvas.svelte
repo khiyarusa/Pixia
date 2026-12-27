@@ -457,6 +457,9 @@
       2: '#e05d5d',
       3: '#4da3ff',
       4: '#d7a54c',
+      5: '#c9a27a',
+      6: '#6f7d95',
+      7: '#b07a4a',
     };
     let huge = false;
     for (const layer of scene.layers) {
@@ -1125,7 +1128,10 @@
       );
     const followed =
       scene.entities.find((entity) =>
-        entity.components.some((component) => component.type === 'platformerMotor'),
+        entity.components.some(
+          (component) =>
+            component.type === 'platformerMotor' || component.type === 'topDownMotor',
+        ),
       ) ?? scene.entities[0];
     let focusX: number | null = null;
     let focusY: number | null = null;

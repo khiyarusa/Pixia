@@ -36,7 +36,11 @@ export type BehaviourActionId =
   | 'wait'
   | 'tweenTo'
   | 'spawn'
-  | 'broadcastEvent';
+  | 'broadcastEvent'
+  | 'chasePlayer'
+  | 'wander'
+  | 'shootAtPlayer'
+  | 'changeSceneIf';
 
 export interface BehaviourUiCopy {
   targetGlobal: string;
@@ -76,6 +80,7 @@ export interface BehaviourUiCopy {
   waitSeconds: string;
   tweenDuration: string;
   spawnEntity: string;
+  consumeKey: string;
   spawnSpread: string;
   variablesTitle: string;
   variableName: string;
@@ -512,6 +517,9 @@ export interface EditorCopy {
   tileGrass: string;
   tileSpike: string;
   tileGem: string;
+  tileFloor: string;
+  tileWall: string;
+  tileDoor: string;
   emptySelection: string;
   selectionTitle: string;
   fieldX: string;
@@ -1099,6 +1107,9 @@ export const COPY: Record<Lang, Copy> = {
       tileGrass: 'چمن',
       tileSpike: 'خار',
       tileGem: 'جواهر',
+      tileFloor: 'زمین',
+      tileWall: 'دیوار',
+      tileDoor: 'در',
       emptySelection: 'یه چیزی روی صحنه انتخاب کن تا تنظیماتش این‌جا بیاد.',
       selectionTitle: 'انتخاب‌شده',
       fieldX: 'افقی',
@@ -1228,6 +1239,7 @@ export const COPY: Record<Lang, Copy> = {
         waitSeconds: 'مدت صبر (ثانیه)',
         tweenDuration: 'مدت حرکت (ثانیه)',
         spawnEntity: 'کدوم موجودیت',
+        consumeKey: 'کلید مصرف بشه',
         spawnSpread: 'پخش تصادفی',
         variablesTitle: 'متغیرها',
         variableName: 'نام متغیر',
@@ -1286,6 +1298,10 @@ export const COPY: Record<Lang, Copy> = {
           tweenTo: 'نرم بره اون‌جا',
           spawn: 'ظاهر بشه',
           broadcastEvent: 'رخداد بفرست',
+          chasePlayer: 'دنبال بازیکن بره',
+          wander: 'این‌ور و اون‌ور بگرده',
+          shootAtPlayer: 'به طرف بازیکن شلیک کنه',
+          changeSceneIf: 'اگه متغیر کافی بود بره صحنهٔ بعد',
         },
       },
     },
@@ -1785,6 +1801,9 @@ export const COPY: Record<Lang, Copy> = {
       tileGrass: 'Grass',
       tileSpike: 'Spikes',
       tileGem: 'Gem',
+      tileFloor: 'Floor',
+      tileWall: 'Wall',
+      tileDoor: 'Door',
       emptySelection: 'Select something on the scene to tune its settings here.',
       selectionTitle: 'Selected',
       fieldX: 'X',
@@ -1914,6 +1933,7 @@ export const COPY: Record<Lang, Copy> = {
         waitSeconds: 'Wait (seconds)',
         tweenDuration: 'Duration (seconds)',
         spawnEntity: 'Entity to spawn',
+        consumeKey: 'Consume the key',
         spawnSpread: 'Random spread',
         variablesTitle: 'Variables',
         variableName: 'Variable name',
@@ -1972,6 +1992,10 @@ export const COPY: Record<Lang, Copy> = {
           tweenTo: 'glide to a point',
           spawn: 'spawn an entity',
           broadcastEvent: 'send an event',
+          chasePlayer: 'chase the player',
+          wander: 'wander around',
+          shootAtPlayer: 'shoot at the player',
+          changeSceneIf: 'go to a scene if a variable is enough',
         },
       },
     },

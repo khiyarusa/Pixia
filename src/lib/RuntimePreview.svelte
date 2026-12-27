@@ -26,6 +26,7 @@
 
   let shellEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
+  let minimapEl = $state<HTMLCanvasElement | null>(null);
   let loading = $state(true);
   let ready = $state(false);
   let failed = $state(false);
@@ -119,6 +120,7 @@
   }
 
   let runtimeRef: RuntimeShell | null = null;
+  let drawMinimap: (next: RuntimeStats) => void = () => undefined;
 
   function startGame(): void {
     if (!runtimeRef) return;
@@ -186,6 +188,7 @@
         (next) => {
           stats = next;
           rendererKind = next.renderer;
+          drawMinimap(next);
           uiController?.refresh();
           if (watchOpen) refreshWatch();
           if (next.goalReached) runtime.stop();
@@ -217,6 +220,58 @@
         },
       );
       runtimeRef = runtime;
+      drawMinimap = (next: RuntimeStats): void => {
+        const minimap = minimapEl;
+        if (!minimap) return;
+        const scene = engine.data.scenes[next.activeScene];
+        if (!started || !scene?.showMinimap || !scene.rooms?.length) {
+          minimap.style.display = 'none';
+          return;
+        }
+        minimap.style.display = 'block';
+        const c = minimap.getContext('2d');
+        if (!c) return;
+        const w = minimap.width;
+        const h = minimap.height;
+        c.clearRect(0, 0, w, h);
+        c.fillStyle = 'rgba(12,14,20,0.82)';
+        c.fillRect(0, 0, w, h);
+        const pad = 8;
+        const scale = Math.min((w - pad * 2) / scene.width, (h - pad * 2) / scene.height);
+        const ox = (w - scene.width * scale) / 2;
+        const oy = (h - scene.height * scale) / 2;
+        let activeName = '';
+        for (const room of scene.rooms) {
+          const rx = ox + room.x * scale;
+          const ry = oy + room.y * scale;
+          const rw = room.width * scale;
+          const rh = room.height * scale;
+          const active =
+            next.playerX >= room.x &&
+            next.playerX <= room.x + room.width &&
+            next.playerY >= room.y &&
+            next.playerY <= room.y + room.height;
+          if (active) activeName = room.name;
+          c.fillStyle = active ? 'rgba(77,163,255,0.36)' : 'rgba(77,163,255,0.14)';
+          c.strokeStyle = active ? '#7cc0ff' : '#4da3ff';
+          c.lineWidth = 1.5;
+          c.fillRect(rx, ry, rw, rh);
+          c.strokeRect(rx + 0.75, ry + 0.75, rw - 1.5, rh - 1.5);
+        }
+        c.fillStyle = '#ffd24a';
+        c.beginPath();
+        c.arc(
+          ox + Math.max(0, Math.min(scene.width, next.playerX)) * scale,
+          oy + Math.max(0, Math.min(scene.height, next.playerY)) * scale,
+          3.4,
+          0,
+          Math.PI * 2,
+        );
+        c.fill();
+        minimap.setAttribute('data-minimap-rooms', String(scene.rooms.length));
+        minimap.setAttribute('data-minimap-active-room', activeName);
+        minimap.setAttribute('data-minimap-visible', 'true');
+      };
       uiMasterVolume = engine.data.audio?.masterVolume ?? 1;
       const bakedAssets = engine.data.assets.map((asset) => ({
         id: asset.id,
@@ -360,6 +415,16 @@
   data-script-error-line={scriptError?.line ? String(scriptError.line) : ''}
 >
   <canvas class="runtime-canvas" bind:this={canvasEl}></canvas>
+  {#if started && ready}
+    <canvas
+      class="runtime-minimap"
+      data-testid="runtime-minimap"
+      width="144"
+      height="94"
+      aria-hidden="true"
+      bind:this={minimapEl}
+    ></canvas>
+  {/if}
 
   {#if loading}
     <div class="runtime-loading" role="status" aria-live="polite" data-testid="runtime-loading">
@@ -505,6 +570,20 @@
     width: 100%;
     height: 100%;
     image-rendering: pixelated;
+  }
+
+  .runtime-minimap {
+    position: absolute;
+    bottom: 34px;
+    inset-inline-end: 14px;
+    z-index: 4;
+    display: none;
+    width: 144px;
+    height: 94px;
+    border: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: 10px;
+    box-shadow: 0 8px 22px rgb(0 0 0 / 0.4);
+    pointer-events: none;
   }
 
   .runtime-loading {

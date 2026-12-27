@@ -5,9 +5,10 @@ use pixia_ir::{
     default_tile_properties, AnimState, AnimTransition, Animation, AnimationBlend,
     AnimationCondition, Asset, AssetKind, AutotileMode, Behaviour, BehaviourAction, BehaviourCard,
     BehaviourTrigger, Body, BodyKind, CameraSettings, Collectible, Component, Entity, FrameEvent,
-    Health, Id, LoopMode, PlatformerMotor, Project, Scene, Size, SoundEmitter, Sprite,
-    StateMachine, Tag, TileCell, TileLayer, TileLayerKind, Transform, UiAction, UiAnchor,
-    UiBinding, UiScreen, UiScreenKind, UiStyle, UiWidget, UiWidgetKind, ZoomZone,
+    Health, Id, LoopMode, PlatformerMotor, Project, Room, Scene, Size, SoundEmitter, Sprite,
+    StateMachine, Tag, TileCell, TileLayer, TileLayerKind, TileProperties, TopDownMotor, Transform,
+    UiAction, UiAnchor, UiBinding, UiScreen, UiScreenKind, UiStyle, UiWidget, UiWidgetKind,
+    Variable, VariableValue, ZoomZone,
 };
 
 use crate::bus::CommandBus;
@@ -1607,6 +1608,1036 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
     Ok(project)
 }
 
+/// Builds the complete top-down adventure template through typed commands.
+///
+/// Requires: none. Ensures: validated project with two room-based scenes,
+/// 8-direction top-down hero, pushable crate, chasing/shooting enemies with
+/// projectiles, key-gated door, treasure goal, minimap + Y-sort enabled,
+/// CC0 assets and fa/en UI screens (stage 20).
+pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError> {
+    let base = starter_project(name);
+    let mut bus = CommandBus::new(base).map_err(CommandError::Validation)?;
+
+    let hero_asset = add_asset(
+        &mut bus,
+        "Top-down Hero",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/hero-sheet.png",
+        5,
+    )?;
+    let enemy_asset = add_asset(
+        &mut bus,
+        "Top-down Slime",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/enemy-sheet.png",
+        2,
+    )?;
+    let key_asset = add_asset(
+        &mut bus,
+        "Top-down Key",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-key.png",
+        1,
+    )?;
+    let treasure_asset = add_asset(
+        &mut bus,
+        "Top-down Treasure",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-treasure.png",
+        1,
+    )?;
+    let door_asset = add_asset(
+        &mut bus,
+        "Top-down Door",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-door.png",
+        1,
+    )?;
+    let bullet_asset = add_asset(
+        &mut bus,
+        "Top-down Bullet",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-bullet.png",
+        1,
+    )?;
+    let crate_asset = add_asset(
+        &mut bus,
+        "Top-down Crate",
+        AssetKind::Sprite,
+        "assets-cc0/kenney-match3/sprites/tiles/tile-grass.png",
+        1,
+    )?;
+    let floor_asset = add_asset(
+        &mut bus,
+        "Top-down Floor",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-floor.png",
+        1,
+    )?;
+    let wall_asset = add_asset(
+        &mut bus,
+        "Top-down Wall",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-wall.png",
+        1,
+    )?;
+    let _ = (floor_asset, wall_asset);
+    for (asset_name, path, kind) in [
+        (
+            "Coin SFX",
+            "assets-cc0/pixia-original/audio/coin.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Hurt SFX",
+            "assets-cc0/pixia-original/audio/hurt.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Win SFX",
+            "assets-cc0/pixia-original/audio/win.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Checkpoint SFX",
+            "assets-cc0/pixia-original/audio/checkpoint.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Music",
+            "assets-cc0/pixia-original/audio/music.wav",
+            AssetKind::Music,
+        ),
+    ] {
+        add_asset(&mut bus, asset_name, kind, path, 1)?;
+    }
+
+    let keys_id = bus
+        .project()
+        .variables
+        .iter()
+        .find(|variable| variable.name == "coins")
+        .map(|variable| variable.id)
+        .expect("starter project has coins variable");
+    apply(
+        &mut bus,
+        "Rename coins to keys",
+        vec![Command::SetVariable {
+            variable: Variable::global(keys_id, "keys", VariableValue::Number(0.0)),
+        }],
+    )?;
+
+    let scene_a = next_id(&bus);
+    let ground_a = Id(scene_a.raw() + 1);
+    let scene_b = Id(scene_a.raw() + 2);
+    let ground_b = Id(scene_b.raw() + 1);
+    let room_camera = CameraSettings {
+        follow: true,
+        stiffness: 7.0,
+        lookahead: 0.0,
+        deadzone_x: 0.0,
+        deadzone_y: 0.0,
+        bounds: true,
+        zoom: 1.0,
+        pixel_perfect: true,
+        shake_decay: 1.8,
+        zoom_zones: Vec::new(),
+        room_mode: true,
+    };
+    let make_scene = |id: Id, ground: Id, name: &str, width: u32, height: u32, rooms| {
+        let mut scene = Scene::new(id, name);
+        scene.size = Size { width, height };
+        scene.camera = room_camera.clone();
+        scene.rooms = rooms;
+        scene.y_sort = true;
+        scene.show_minimap = true;
+        scene
+            .layers
+            .push(TileLayer::new(ground, "Ground", TileLayerKind::Ground));
+        scene
+    };
+    let village = make_scene(
+        scene_a,
+        ground_a,
+        "Village",
+        1920,
+        540,
+        vec![
+            Room {
+                name: "West Meadow".into(),
+                x: 0.0,
+                y: 0.0,
+                width: 960.0,
+                height: 540.0,
+            },
+            Room {
+                name: "Key Grove".into(),
+                x: 960.0,
+                y: 0.0,
+                width: 960.0,
+                height: 540.0,
+            },
+        ],
+    );
+    let vault = make_scene(
+        scene_b,
+        ground_b,
+        "Sunken Vault",
+        960,
+        540,
+        vec![Room {
+            name: "Sunken Vault".into(),
+            x: 0.0,
+            y: 0.0,
+            width: 960.0,
+            height: 540.0,
+        }],
+    );
+    let old_scene = bus.project().scenes[0].clone();
+    apply(
+        &mut bus,
+        "Create top-down scenes",
+        vec![
+            Command::CreateScene { scene: village },
+            Command::CreateScene { scene: vault },
+            Command::DeleteScene {
+                scene: old_scene,
+                restore_next_id: None,
+            },
+        ],
+    )?;
+
+    apply(
+        &mut bus,
+        "Configure top-down tiles",
+        vec![
+            Command::SetTileProperties {
+                tile: 5,
+                properties: Some(TileProperties {
+                    solid: false,
+                    ..TileProperties::default()
+                }),
+            },
+            Command::SetTileProperties {
+                tile: 7,
+                properties: Some(TileProperties {
+                    solid: false,
+                    ..TileProperties::default()
+                }),
+            },
+        ],
+    )?;
+
+    let mut a_cells = rect_cells(0, 59, 0, 16, 5);
+    a_cells.extend(rect_cells(0, 59, 0, 0, 6));
+    a_cells.extend(rect_cells(0, 59, 16, 16, 6));
+    a_cells.extend(rect_cells(0, 0, 1, 15, 6));
+    a_cells.extend(rect_cells(59, 59, 1, 15, 6));
+    a_cells.extend(rect_cells(14, 15, 4, 6, 6));
+    a_cells.extend(rect_cells(38, 40, 10, 11, 6));
+    paint(&mut bus, scene_a, ground_a, a_cells)?;
+
+    let mut b_cells = rect_cells(0, 29, 0, 16, 5);
+    b_cells.extend(rect_cells(0, 29, 0, 0, 6));
+    b_cells.extend(rect_cells(0, 29, 16, 16, 6));
+    b_cells.extend(rect_cells(0, 0, 1, 15, 6));
+    b_cells.extend(rect_cells(29, 29, 1, 15, 6));
+    b_cells.extend(rect_cells(11, 12, 3, 5, 6));
+    b_cells.extend(rect_cells(20, 21, 11, 13, 6));
+    paint(&mut bus, scene_b, ground_b, b_cells)?;
+
+    let make_player = |bus: &mut CommandBus, scene: Id, x: f32| -> Result<Id, CommandError> {
+        create_entity(
+            bus,
+            scene,
+            "Hero",
+            Transform {
+                x,
+                y: 240.0,
+                ..Transform::default()
+            },
+            vec![
+                sprite(hero_asset),
+                Component::Body(Body {
+                    kind: BodyKind::Dynamic,
+                    width: 32.0,
+                    height: 32.0,
+                    offset_x: 0.0,
+                    offset_y: 0.0,
+                    layer: 2,
+                    mask: u32::MAX,
+                    trigger: false,
+                    ..Body::default()
+                }),
+                Component::TopDownMotor(TopDownMotor::default()),
+                Component::Health(Health {
+                    max: 5.0,
+                    current: 5.0,
+                    invincible_time: 1.0,
+                }),
+                tag(&["player"]),
+            ],
+        )
+    };
+    let make_enemy = |bus: &mut CommandBus,
+                      scene: Id,
+                      label: &str,
+                      x: f32,
+                      y: f32|
+     -> Result<Id, CommandError> {
+        create_entity(
+            bus,
+            scene,
+            label,
+            Transform {
+                x,
+                y,
+                ..Transform::default()
+            },
+            vec![
+                sprite(enemy_asset),
+                Component::Body(Body {
+                    kind: BodyKind::Dynamic,
+                    width: 32.0,
+                    height: 32.0,
+                    offset_x: 0.0,
+                    offset_y: 0.0,
+                    layer: 4,
+                    mask: u32::MAX,
+                    trigger: false,
+                    ..Body::default()
+                }),
+                Component::TopDownMotor(TopDownMotor {
+                    move_speed: 55.0,
+                    ..TopDownMotor::default()
+                }),
+                tag(&["enemy"]),
+            ],
+        )
+    };
+
+    let hero1 = make_player(&mut bus, scene_a, 96.0)?;
+    let enemy1 = make_enemy(&mut bus, scene_a, "Slime Scout", 640.0, 400.0)?;
+    create_entity(
+        &mut bus,
+        scene_a,
+        "Crate",
+        Transform {
+            x: 360.0,
+            y: 400.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(crate_asset),
+            Component::Body(Body {
+                kind: BodyKind::Dynamic,
+                width: 32.0,
+                height: 32.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                layer: 1,
+                mask: u32::MAX,
+                trigger: false,
+                ..Body::default()
+            }),
+            tag(&["pushable", "crate"]),
+        ],
+    )?;
+    create_entity(
+        &mut bus,
+        scene_a,
+        "Key",
+        Transform {
+            x: 1120.0,
+            y: 240.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(key_asset),
+            trigger_body(28.0, 28.0, 8),
+            Component::Collectible(Collectible {
+                variable: Some(keys_id),
+                amount: 1.0,
+                respawn: false,
+            }),
+            tag(&["key"]),
+        ],
+    )?;
+    let door = create_entity(
+        &mut bus,
+        scene_a,
+        "Locked Door",
+        Transform {
+            x: 1760.0,
+            y: 208.0,
+            scale_y: 2.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(door_asset),
+            trigger_body(32.0, 64.0, 16),
+            tag(&["door"]),
+        ],
+    )?;
+
+    let hero2 = make_player(&mut bus, scene_b, 80.0)?;
+    let enemy2 = make_enemy(&mut bus, scene_b, "Vault Warden", 520.0, 380.0)?;
+    create_entity(
+        &mut bus,
+        scene_b,
+        "Push Crate",
+        Transform {
+            x: 300.0,
+            y: 400.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(crate_asset),
+            Component::Body(Body {
+                kind: BodyKind::Dynamic,
+                width: 32.0,
+                height: 32.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                layer: 1,
+                mask: u32::MAX,
+                trigger: false,
+                ..Body::default()
+            }),
+            tag(&["pushable", "crate"]),
+        ],
+    )?;
+    let treasure = create_entity(
+        &mut bus,
+        scene_b,
+        "Treasure",
+        Transform {
+            x: 820.0,
+            y: 240.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(treasure_asset),
+            trigger_body(32.0, 32.0, 16),
+            tag(&["treasure"]),
+        ],
+    )?;
+    let bullet = create_entity(
+        &mut bus,
+        scene_b,
+        "Bullet",
+        Transform {
+            x: 0.0,
+            y: 0.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(bullet_asset),
+            Component::Body(Body {
+                kind: BodyKind::Dynamic,
+                width: 16.0,
+                height: 16.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                layer: 16,
+                mask: u32::MAX,
+                trigger: true,
+                ..Body::default()
+            }),
+            tag(&["bullet"]),
+        ],
+    )?;
+
+    // Behaviours: global rules, per-entity top-down AI, door/treasure goals.
+    attach(
+        &mut bus,
+        None,
+        "Top-down Game Rules",
+        vec![
+            card(
+                BehaviourTrigger::OnCollect,
+                BehaviourAction::ChangeVariable {
+                    variable: keys_id,
+                    op: pixia_ir::VariableOp::Add,
+                    value: 1.0,
+                    value_max: None,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnCollect,
+                BehaviourAction::PlaySound {
+                    clip: "coin".into(),
+                    volume: 0.8,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnCollide {
+                    tag: "enemy".into(),
+                },
+                BehaviourAction::TakeDamage { amount: 1.0 },
+            ),
+            card(
+                BehaviourTrigger::OnCollide {
+                    tag: "enemy".into(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "hurt".into(),
+                    volume: 0.7,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "bullet".into(),
+                },
+                BehaviourAction::TakeDamage { amount: 1.0 },
+            ),
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "bullet".into(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "hurt".into(),
+                    volume: 0.6,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnEvent {
+                    name: "doorLocked".into(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "checkpoint".into(),
+                    volume: 0.45,
+                },
+            ),
+        ],
+    )?;
+    attach(
+        &mut bus,
+        Some(hero1),
+        "Hero 1 Respawn",
+        vec![card(
+            BehaviourTrigger::OnHealthZero,
+            BehaviourAction::ChangeScene { scene: scene_a },
+        )],
+    )?;
+    attach(
+        &mut bus,
+        Some(hero2),
+        "Hero 2 Respawn",
+        vec![card(
+            BehaviourTrigger::OnHealthZero,
+            BehaviourAction::ChangeScene { scene: scene_b },
+        )],
+    )?;
+    attach(
+        &mut bus,
+        Some(enemy1),
+        "Slime Chase",
+        vec![card(
+            BehaviourTrigger::OnUpdate,
+            BehaviourAction::ChasePlayer { speed: 55.0 },
+        )],
+    )?;
+    attach(
+        &mut bus,
+        Some(enemy2),
+        "Warden Shoot",
+        vec![
+            card(
+                BehaviourTrigger::OnStart,
+                BehaviourAction::ShootAtPlayer {
+                    entity: bullet,
+                    speed: 200.0,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnUpdate,
+                BehaviourAction::Wander { speed: 45.0 },
+            ),
+            card(
+                BehaviourTrigger::OnTimer { seconds: 1.4 },
+                BehaviourAction::ShootAtPlayer {
+                    entity: bullet,
+                    speed: 240.0,
+                },
+            ),
+        ],
+    )?;
+    attach(
+        &mut bus,
+        Some(bullet),
+        "Bullet Impact",
+        vec![card(
+            BehaviourTrigger::OnTriggerEnter {
+                tag: "player".into(),
+            },
+            BehaviourAction::DestroySelf,
+        )],
+    )?;
+    attach(
+        &mut bus,
+        Some(door),
+        "Village Door",
+        vec![card(
+            BehaviourTrigger::OnTriggerEnter { tag: "door".into() },
+            BehaviourAction::ChangeSceneIf {
+                scene: scene_b,
+                variable: keys_id,
+                at_least: 1.0,
+                consume: false,
+            },
+        )],
+    )?;
+    attach(
+        &mut bus,
+        Some(treasure),
+        "Vault Treasure",
+        vec![
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "treasure".into(),
+                },
+                BehaviourAction::ReachGoal,
+            ),
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "treasure".into(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "win".into(),
+                    volume: 0.9,
+                },
+            ),
+        ],
+    )?;
+
+    // fa/en UI screens (HUD + menu/pause/win/lose/settings).
+    let mut ui_id = bus.project().next_id;
+    let mut alloc_ui = || {
+        let id = Id(ui_id);
+        ui_id += 1;
+        id
+    };
+    let hud_id = alloc_ui();
+    let main_menu_id = alloc_ui();
+    let pause_id = alloc_ui();
+    let win_id = alloc_ui();
+    let lose_id = alloc_ui();
+    let settings_id = alloc_ui();
+
+    let mut hud_widgets = Vec::new();
+    let mut hearts = ui_widget(
+        alloc_ui(),
+        "hearts",
+        UiWidgetKind::Bar,
+        24.0,
+        22.0,
+        150.0,
+        28.0,
+        UiAnchor::TopLeft,
+        "",
+        "",
+    );
+    hearts.binding = Some(UiBinding::Hearts);
+    hearts.max_value = Some(5.0);
+    hud_widgets.push(hearts);
+    let mut keys_hud = ui_widget(
+        alloc_ui(),
+        "keys",
+        UiWidgetKind::Text,
+        24.0,
+        22.0,
+        170.0,
+        30.0,
+        UiAnchor::TopRight,
+        "کلید",
+        "Keys",
+    );
+    keys_hud.binding = Some(UiBinding::Variable { variable: keys_id });
+    keys_hud.style = UiStyle::Primary;
+    keys_hud.font_size = 19.0;
+    hud_widgets.push(keys_hud);
+    let mut quest_hud = ui_widget(
+        alloc_ui(),
+        "quest",
+        UiWidgetKind::Text,
+        0.0,
+        22.0,
+        360.0,
+        28.0,
+        UiAnchor::TopCenter,
+        "کلید رو بردار، در رو باز کن، گنج رو پیدا کن",
+        "Find the key, open the door, claim the treasure",
+    );
+    quest_hud.font_size = 15.0;
+    hud_widgets.push(quest_hud);
+
+    let mut menu_widgets = Vec::new();
+    let mut menu_title = ui_widget(
+        alloc_ui(),
+        "menu-title",
+        UiWidgetKind::Text,
+        0.0,
+        170.0,
+        680.0,
+        66.0,
+        UiAnchor::TopCenter,
+        "ماجراجویی از بالا",
+        "Top-Down Adventure",
+    );
+    menu_title.font_size = 44.0;
+    menu_title.style = UiStyle::Primary;
+    menu_widgets.push(menu_title);
+    let mut menu_subtitle = ui_widget(
+        alloc_ui(),
+        "menu-subtitle",
+        UiWidgetKind::Text,
+        0.0,
+        250.0,
+        700.0,
+        36.0,
+        UiAnchor::TopCenter,
+        "کلید رو بردار، از دشمن‌ها جا خالی بده و گنج رو پیدا کن.",
+        "Grab the key, dodge the enemies and find the treasure.",
+    );
+    menu_subtitle.font_size = 18.0;
+    menu_widgets.push(menu_subtitle);
+    let mut menu_start = ui_widget(
+        alloc_ui(),
+        "start",
+        UiWidgetKind::Button,
+        0.0,
+        376.0,
+        250.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "شروع بازی",
+        "Start game",
+    );
+    menu_start.action = UiAction::StartGame;
+    menu_start.style = UiStyle::Primary;
+    menu_widgets.push(menu_start);
+    let mut menu_settings = ui_widget(
+        alloc_ui(),
+        "open-settings",
+        UiWidgetKind::Button,
+        0.0,
+        444.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    menu_settings.action = UiAction::OpenScreen {
+        screen: settings_id,
+    };
+    menu_widgets.push(menu_settings);
+
+    let mut pause_widgets = Vec::new();
+    let mut pause_title = ui_widget(
+        alloc_ui(),
+        "pause-title",
+        UiWidgetKind::Text,
+        0.0,
+        170.0,
+        480.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "مکث",
+        "Paused",
+    );
+    pause_title.font_size = 42.0;
+    pause_title.style = UiStyle::Primary;
+    pause_widgets.push(pause_title);
+    let mut resume = ui_widget(
+        alloc_ui(),
+        "resume",
+        UiWidgetKind::Button,
+        0.0,
+        296.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "ادامه",
+        "Resume",
+    );
+    resume.action = UiAction::Resume;
+    resume.style = UiStyle::Primary;
+    pause_widgets.push(resume);
+    let mut restart = ui_widget(
+        alloc_ui(),
+        "restart",
+        UiWidgetKind::Button,
+        0.0,
+        364.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "از اول",
+        "Restart",
+    );
+    restart.action = UiAction::Restart;
+    pause_widgets.push(restart);
+    let mut pause_menu = ui_widget(
+        alloc_ui(),
+        "pause-menu",
+        UiWidgetKind::Button,
+        0.0,
+        424.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    pause_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    pause_widgets.push(pause_menu);
+
+    let mut win_widgets = Vec::new();
+    let mut win_title = ui_widget(
+        alloc_ui(),
+        "win-title",
+        UiWidgetKind::Text,
+        0.0,
+        200.0,
+        520.0,
+        62.0,
+        UiAnchor::TopCenter,
+        "گنج رو پیدا کردی!",
+        "You found the treasure!",
+    );
+    win_title.font_size = 42.0;
+    win_title.style = UiStyle::Primary;
+    win_widgets.push(win_title);
+    let mut win_subtitle = ui_widget(
+        alloc_ui(),
+        "win-subtitle",
+        UiWidgetKind::Text,
+        0.0,
+        278.0,
+        620.0,
+        34.0,
+        UiAnchor::TopCenter,
+        "ماجراجویی تموم شد.",
+        "The adventure is complete.",
+    );
+    win_subtitle.font_size = 18.0;
+    win_widgets.push(win_subtitle);
+    let mut win_replay = ui_widget(
+        alloc_ui(),
+        "replay",
+        UiWidgetKind::Button,
+        0.0,
+        380.0,
+        250.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "دوباره بازی کن",
+        "Play again",
+    );
+    win_replay.action = UiAction::StartGame;
+    win_replay.style = UiStyle::Primary;
+    win_widgets.push(win_replay);
+    let mut win_menu = ui_widget(
+        alloc_ui(),
+        "win-menu",
+        UiWidgetKind::Button,
+        0.0,
+        450.0,
+        210.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    win_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    win_widgets.push(win_menu);
+
+    let mut lose_widgets = Vec::new();
+    let mut lose_title = ui_widget(
+        alloc_ui(),
+        "lose-title",
+        UiWidgetKind::Text,
+        0.0,
+        220.0,
+        480.0,
+        56.0,
+        UiAnchor::TopCenter,
+        "باختی!",
+        "Game over",
+    );
+    lose_title.font_size = 40.0;
+    lose_title.style = UiStyle::Danger;
+    lose_widgets.push(lose_title);
+    let mut lose_retry = ui_widget(
+        alloc_ui(),
+        "retry",
+        UiWidgetKind::Button,
+        0.0,
+        350.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "دوباره امتحان کن",
+        "Try again",
+    );
+    lose_retry.action = UiAction::StartGame;
+    lose_retry.style = UiStyle::Primary;
+    lose_widgets.push(lose_retry);
+    let mut lose_menu = ui_widget(
+        alloc_ui(),
+        "lose-menu",
+        UiWidgetKind::Button,
+        0.0,
+        422.0,
+        210.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    lose_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    lose_widgets.push(lose_menu);
+
+    let mut settings_widgets = Vec::new();
+    let mut settings_title = ui_widget(
+        alloc_ui(),
+        "settings-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        480.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    settings_title.font_size = 38.0;
+    settings_title.style = UiStyle::Primary;
+    settings_widgets.push(settings_title);
+    let mut settings_lang = ui_widget(
+        alloc_ui(),
+        "toggle-language",
+        UiWidgetKind::Button,
+        0.0,
+        300.0,
+        260.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "تغییر زبان",
+        "Switch language",
+    );
+    settings_lang.action = UiAction::ToggleLanguage;
+    settings_widgets.push(settings_lang);
+    let mut settings_down = ui_widget(
+        alloc_ui(),
+        "volume-down",
+        UiWidgetKind::Button,
+        -90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای کمتر",
+        "Volume down",
+    );
+    settings_down.action = UiAction::VolumeDown;
+    settings_widgets.push(settings_down);
+    let mut settings_up = ui_widget(
+        alloc_ui(),
+        "volume-up",
+        UiWidgetKind::Button,
+        90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای بیشتر",
+        "Volume up",
+    );
+    settings_up.action = UiAction::VolumeUp;
+    settings_widgets.push(settings_up);
+    let mut settings_back = ui_widget(
+        alloc_ui(),
+        "settings-back",
+        UiWidgetKind::Button,
+        0.0,
+        458.0,
+        220.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "برگشت",
+        "Back",
+    );
+    settings_back.action = UiAction::CloseScreen;
+    settings_back.style = UiStyle::Primary;
+    settings_widgets.push(settings_back);
+
+    let screens = vec![
+        UiScreen {
+            id: settings_id,
+            name: "Settings".into(),
+            kind: UiScreenKind::Settings,
+            widgets: settings_widgets,
+        },
+        UiScreen {
+            id: main_menu_id,
+            name: "Main Menu".into(),
+            kind: UiScreenKind::MainMenu,
+            widgets: menu_widgets,
+        },
+        UiScreen {
+            id: pause_id,
+            name: "Pause".into(),
+            kind: UiScreenKind::Pause,
+            widgets: pause_widgets,
+        },
+        UiScreen {
+            id: win_id,
+            name: "Win".into(),
+            kind: UiScreenKind::Win,
+            widgets: win_widgets,
+        },
+        UiScreen {
+            id: lose_id,
+            name: "Lose".into(),
+            kind: UiScreenKind::Lose,
+            widgets: lose_widgets,
+        },
+        UiScreen {
+            id: hud_id,
+            name: "HUD".into(),
+            kind: UiScreenKind::Hud,
+            widgets: hud_widgets,
+        },
+    ];
+    apply(
+        &mut bus,
+        "Add UI screens",
+        screens
+            .into_iter()
+            .map(|screen| Command::AddUiScreen { screen })
+            .collect(),
+    )?;
+
+    let project = bus.project().clone();
+    project.validate().map_err(CommandError::Validation)?;
+    Ok(project)
+}
+
+/// Convenience wrapper around the live command session for the top-down template.
+pub fn topdown_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
+    let project = topdown_template(name)?;
+    CommandSession::new(project).map_err(CommandError::Validation)
+}
+
 /// Convenience wrapper around the live command session (used by the core).
 pub fn platformer_template_session(
     name: impl Into<String>,
@@ -1627,6 +2658,35 @@ mod tests {
         .expect("committed template parses");
         let built = platformer_template("Tiny Platformer").unwrap();
         assert_eq!(committed, built);
+    }
+
+    #[test]
+    fn committed_topdown_template_matches_command_built_project() {
+        let committed: Project =
+            pixia_ir::deserialize_project(include_str!("../../../templates/topdown/project.json"))
+                .expect("committed topdown template parses");
+        let built = topdown_template("Top-Down Adventure").unwrap();
+        assert_eq!(committed, built);
+        committed.validate().unwrap();
+        assert_eq!(committed.scenes.len(), 2);
+        assert_eq!(committed.scenes[0].rooms.len(), 2);
+        assert!(committed
+            .scenes
+            .iter()
+            .all(|scene| scene.y_sort && scene.show_minimap));
+        assert!(committed
+            .assets
+            .iter()
+            .all(|asset| asset.licence == "CC0-1.0" && !asset.source.is_empty()));
+        assert!(committed.scenes[0].entities.iter().any(|e| e.name == "Key"));
+        assert!(committed.scenes[0]
+            .entities
+            .iter()
+            .any(|e| e.name == "Locked Door"));
+        assert!(committed.scenes[1]
+            .entities
+            .iter()
+            .any(|e| e.name == "Treasure"));
     }
 
     #[test]

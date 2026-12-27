@@ -14,8 +14,9 @@ use pixia_ir::{
 };
 use pixia_physics::{
     BodyConfig, MotorConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation,
-    TileMapCollision, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER, TILE_HAZARD, TILE_ICE,
-    TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
+    TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER,
+    TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT,
+    TILE_SOLID, TILE_TRIGGER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -59,13 +60,16 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
     let mut entity_tags: Vec<(Id, Vec<String>)> = Vec::new();
     let mut collectibles: Vec<Id> = Vec::new();
     let mut health: Vec<(Id, f32, f32)> = Vec::new();
+    let mut dormant_projectiles: Vec<Id> = Vec::new();
     let (width, height, entities, tilemap) = match data.scenes.get(scene_index) {
         Some(scene) => {
             let has_motor = scene.entities.iter().any(|entity| {
-                entity
-                    .components
-                    .iter()
-                    .any(|component| matches!(component, Component::PlatformerMotor(_)))
+                entity.components.iter().any(|component| {
+                    matches!(
+                        component,
+                        Component::PlatformerMotor(_) | Component::TopDownMotor(_)
+                    )
+                })
             });
             let mut has_sprite_player = false;
             let mut sim_entities: Vec<SimEntity> = Vec::with_capacity(scene.entities.len());
@@ -128,6 +132,18 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                         None
                     }
                 });
+                let topdown = entity.components.iter().find_map(|component| {
+                    if let Component::TopDownMotor(motor) = component {
+                        Some(TopDownConfig {
+                            move_speed: motor.move_speed,
+                            acceleration: motor.acceleration,
+                            friction: motor.friction,
+                            push_strength: motor.push_strength,
+                        })
+                    } else {
+                        None
+                    }
+                });
                 let body = entity.components.iter().find_map(|component| {
                     if let Component::Body(body) = component {
                         Some(BodyConfig {
@@ -160,9 +176,11 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                     transform.scale_x,
                     transform.scale_y,
                 );
+                let is_tagged_player = tags.iter().any(|tag| tag == "player");
                 sim_entity.body = body;
                 sim_entity.motor = motor;
-                if motor.is_some() {
+                sim_entity.topdown = topdown;
+                if is_tagged_player || (motor.is_some() && topdown.is_none()) {
                     sim_entity.is_player = true;
                     if sim_entity.body.is_none() {
                         sim_entity.body = Some(BodyConfig::default());
@@ -188,6 +206,12 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                         mask: u32::MAX,
                         trigger: true,
                     });
+                }
+                if tags
+                    .iter()
+                    .any(|tag| tag == "bullet" || tag == "projectile")
+                {
+                    dormant_projectiles.push(entity.id);
                 }
                 sim_entities.push(sim_entity);
             }
@@ -223,8 +247,12 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
         .iter()
         .find(|entity| entity.is_player)
         .map(|entity| entity.id);
+    let mut sim = Simulation::new_with_tiles(width, height, entities, seed, tilemap);
+    for id in dormant_projectiles {
+        sim.hide_entity(id);
+    }
     WorldParts {
-        sim: Simulation::new_with_tiles(width, height, entities, seed, tilemap),
+        sim,
         player_id,
         entity_tags,
         collectibles,
@@ -1042,7 +1070,7 @@ impl RuntimeEngine {
             }
         }
 
-        if !panning && settings.follow {
+        if !panning && settings.follow && !(settings.room_mode && !scene.rooms.is_empty()) {
             if let Some((cx, cy)) = focus {
                 let vx = follow_entity.map_or(0.0, |entity| entity.vx);
                 let lookahead = (vx * 0.18).clamp(-follow_lookahead, follow_lookahead);
@@ -1069,6 +1097,34 @@ impl RuntimeEngine {
                 let k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
                 self.camera.x += (goal_x - self.camera.x) * k;
                 self.camera.y += (goal_y - self.camera.y) * k;
+            }
+        }
+
+        if !panning && settings.room_mode && !scene.rooms.is_empty() {
+            if let Some((cx, cy)) = zone_reference.or(focus) {
+                let room = scene
+                    .rooms
+                    .iter()
+                    .find(|room| {
+                        cx >= room.x
+                            && cx <= room.x + room.width
+                            && cy >= room.y
+                            && cy <= room.y + room.height
+                    })
+                    .unwrap_or(&scene.rooms[0]);
+                let target_x = if room.width <= view_w {
+                    room.x + (room.width - view_w) * 0.5
+                } else {
+                    (cx - view_w * 0.5).clamp(room.x, room.x + room.width - view_w)
+                };
+                let target_y = if room.height <= view_h {
+                    room.y + (room.height - view_h) * 0.5
+                } else {
+                    (cy - view_h * 0.5).clamp(room.y, room.y + room.height - view_h)
+                };
+                let k = (settings.stiffness * FIXED_DT).clamp(0.0, 1.0);
+                self.camera.x += (target_x - self.camera.x) * k;
+                self.camera.y += (target_y - self.camera.y) * k;
             }
         }
 
@@ -1730,6 +1786,133 @@ impl RuntimeEngine {
             BehaviourAction::CameraFollow { target } => {
                 if let Some(resolved) = self.resolve_follow_target(target) {
                     self.camera.follow_override = resolved;
+                }
+            }
+            BehaviourAction::ChasePlayer { speed } => {
+                let Some(id) = owner.or(event_entity) else {
+                    return;
+                };
+                let Some(player) = self.player_id else {
+                    return;
+                };
+                let (Some((ex, ey, ew, eh)), Some((px, py, pw, ph))) =
+                    (self.sim.entity_bounds(id), self.sim.entity_bounds(player))
+                else {
+                    return;
+                };
+                let dx = (px + pw * 0.5) - (ex + ew * 0.5);
+                let dy = (py + ph * 0.5) - (ey + eh * 0.5);
+                let len = (dx * dx + dy * dy).sqrt();
+                if len > 1e-4 {
+                    let s = speed.max(0.0);
+                    self.sim.set_velocity_xy(id, dx / len * s, dy / len * s);
+                }
+            }
+            BehaviourAction::Wander { speed } => {
+                let Some(id) = owner.or(event_entity) else {
+                    return;
+                };
+                const DIRS: [(f32, f32); 8] = [
+                    (1.0, 0.0),
+                    (0.707_106_77, 0.707_106_77),
+                    (0.0, 1.0),
+                    (-0.707_106_77, 0.707_106_77),
+                    (-1.0, 0.0),
+                    (-0.707_106_77, -0.707_106_77),
+                    (0.0, -1.0),
+                    (0.707_106_77, -0.707_106_77),
+                ];
+                let phase = ((self.tick_count() / 45) as usize + id.raw() as usize) % DIRS.len();
+                let (dx, dy) = DIRS[phase];
+                let s = speed.max(0.0);
+                self.sim.set_velocity_xy(id, dx * s, dy * s);
+            }
+            BehaviourAction::ShootAtPlayer { entity, speed } => {
+                let Some(shooter) = owner.or(event_entity) else {
+                    return;
+                };
+                let Some(player) = self.player_id else {
+                    return;
+                };
+                let Some(baked) = self
+                    .data
+                    .scenes
+                    .get(self.active_scene)
+                    .and_then(|scene| scene.entities.iter().find(|item| item.id == *entity))
+                    .cloned()
+                else {
+                    return;
+                };
+                let (Some((sx, sy, sw, sh)), Some((px, py, pw, ph))) = (
+                    self.sim.entity_bounds(shooter),
+                    self.sim.entity_bounds(player),
+                ) else {
+                    return;
+                };
+                let dx = (px + pw * 0.5) - (sx + sw * 0.5);
+                let dy = (py + ph * 0.5) - (sy + sh * 0.5);
+                let len = (dx * dx + dy * dy).sqrt();
+                if len < 1e-4 {
+                    return;
+                }
+                let body = baked.components.iter().find_map(|component| {
+                    if let Component::Body(body) = component {
+                        Some(BodyConfig {
+                            kind: match body.kind {
+                                BodyKind::Static => SimBodyKind::Static,
+                                BodyKind::Kinematic => SimBodyKind::Kinematic,
+                                BodyKind::Dynamic => SimBodyKind::Dynamic,
+                            },
+                            width: body.width,
+                            height: body.height,
+                            offset_x: body.offset_x,
+                            offset_y: body.offset_y,
+                            layer: body.layer,
+                            mask: body.mask,
+                            trigger: body.trigger,
+                        })
+                    } else {
+                        None
+                    }
+                });
+                let start_x = sx + sw * 0.5 - body.map_or(16.0, |b| b.width * 0.5 + b.offset_x);
+                let start_y = sy + sh * 0.5 - body.map_or(16.0, |b| b.height * 0.5 + b.offset_y);
+                self.collected.retain(|id| id != entity);
+                self.destroyed.retain(|id| id != entity);
+                self.sim
+                    .respawn_entity(*entity, start_x, start_y, body, None);
+                let s = speed.max(0.0);
+                self.sim
+                    .set_velocity_xy(*entity, dx / len * s, dy / len * s);
+            }
+            BehaviourAction::ChangeSceneIf {
+                scene,
+                variable,
+                at_least,
+                consume,
+            } => {
+                let Some(index) = self.variable_ids.iter().position(|id| id == variable) else {
+                    return;
+                };
+                let Some(VariableValue::Number(current)) = self.variables.get(index).cloned()
+                else {
+                    return;
+                };
+                if current + 1e-6 >= *at_least {
+                    if *consume {
+                        let next = (current - *at_least).max(0.0);
+                        self.set_numeric_variable(*variable, next);
+                    }
+                    self.changed_scene = Some(*scene);
+                    if let Some(scene_index) =
+                        self.data.scenes.iter().position(|item| item.id == *scene)
+                    {
+                        self.pending_scene = Some(scene_index);
+                    }
+                } else if self.pending_triggers.len() < 256 {
+                    self.pending_triggers.push_back(BehaviourTrigger::OnEvent {
+                        name: "doorLocked".to_string(),
+                    });
                 }
             }
         }

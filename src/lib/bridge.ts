@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 7;
+export const IR_SCHEMA_VERSION = 8;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -16,6 +16,7 @@ export type ComponentKindDto =
   | 'sprite'
   | 'body'
   | 'platformerMotor'
+  | 'topDownMotor'
   | 'health'
   | 'damage'
   | 'collectible'
@@ -73,6 +74,14 @@ export interface PlatformerMotorDto {
   friction: number;
 }
 
+export interface TopDownMotorDto {
+  type: 'topDownMotor';
+  moveSpeed: number;
+  acceleration: number;
+  friction: number;
+  pushStrength: number;
+}
+
 export interface HealthDto {
   type: 'health';
   max: number;
@@ -118,6 +127,7 @@ export type ComponentDto =
   | SpriteDto
   | BodyDto
   | PlatformerMotorDto
+  | TopDownMotorDto
   | HealthDto
   | DamageDto
   | CollectibleDto
@@ -195,6 +205,15 @@ export interface CameraSettingsDto {
   pixelPerfect: boolean;
   shakeDecay: number;
   zoomZones?: ZoomZoneDto[];
+  roomMode?: boolean;
+}
+
+export interface RoomDto {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface AudioSettingsDto {
@@ -217,6 +236,9 @@ export interface SceneDto {
   layers: TileLayerDto[];
   camera?: CameraSettingsDto;
   music?: IdDto | null;
+  rooms?: RoomDto[];
+  ySort?: boolean;
+  showMinimap?: boolean;
 }
 
 export interface AssetDto {
@@ -286,7 +308,17 @@ export type BehaviourActionDto =
   | { type: 'cameraShake'; strength: number; duration: number }
   | { type: 'cameraPan'; x: number; y: number; duration: number }
   | { type: 'cameraZoom'; zoom: number; duration: number }
-  | { type: 'cameraFollow'; target: string };
+  | { type: 'cameraFollow'; target: string }
+  | { type: 'chasePlayer'; speed: number }
+  | { type: 'wander'; speed: number }
+  | { type: 'shootAtPlayer'; entity: IdDto; speed: number }
+  | {
+      type: 'changeSceneIf';
+      scene: IdDto;
+      variable: IdDto;
+      atLeast: number;
+      consume: boolean;
+    };
 
 export interface BehaviourCardDto {
   trigger: BehaviourTriggerDto;
@@ -621,7 +653,7 @@ export interface SessionSnapshotDto {
 export type CoreRequestDto =
   | { method: 'bridgeInfo' }
   | { method: 'newProject'; name: string }
-  | { method: 'newTemplateProject'; name: string }
+  | { method: 'newTemplateProject'; name: string; template?: string }
   | { method: 'useProject'; project: ProjectDto }
   | { method: 'snapshot' }
   | {
@@ -693,6 +725,7 @@ const COMPONENT_KINDS: readonly string[] = [
   'sprite',
   'body',
   'platformerMotor',
+  'topDownMotor',
   'health',
   'damage',
   'collectible',
@@ -749,6 +782,13 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isFiniteNumber(value.groundAccel) &&
         isFiniteNumber(value.airAccel) &&
         isFiniteNumber(value.friction)
+      );
+    case 'topDownMotor':
+      return (
+        isFiniteNumber(value.moveSpeed) &&
+        isFiniteNumber(value.acceleration) &&
+        isFiniteNumber(value.friction) &&
+        isFiniteNumber(value.pushStrength)
       );
     case 'health':
       return (
@@ -853,7 +893,19 @@ export function isCameraSettingsDto(value: unknown): value is CameraSettingsDto 
     isBool(value.pixelPerfect) &&
     isFiniteNumber(value.shakeDecay) &&
     (value.zoomZones === undefined ||
-      (Array.isArray(value.zoomZones) && value.zoomZones.every(isZoomZoneDto)))
+      (Array.isArray(value.zoomZones) && value.zoomZones.every(isZoomZoneDto))) &&
+    (value.roomMode === undefined || isBool(value.roomMode))
+  );
+}
+
+export function isRoomDto(value: unknown): value is RoomDto {
+  return (
+    isRecord(value) &&
+    isString(value.name) &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    isFiniteNumber(value.width) &&
+    isFiniteNumber(value.height)
   );
 }
 
@@ -885,7 +937,11 @@ export function isSceneDto(value: unknown): value is SceneDto {
     Array.isArray(value.layers) &&
     value.layers.every(isTileLayerDto) &&
     (value.camera === undefined || isCameraSettingsDto(value.camera)) &&
-    (value.music === undefined || value.music === null || isFiniteNumber(value.music))
+    (value.music === undefined || value.music === null || isFiniteNumber(value.music)) &&
+    (value.rooms === undefined ||
+      (Array.isArray(value.rooms) && value.rooms.every(isRoomDto))) &&
+    (value.ySort === undefined || isBool(value.ySort)) &&
+    (value.showMinimap === undefined || isBool(value.showMinimap))
   );
 }
 
@@ -1004,6 +1060,18 @@ export function isBehaviourActionDto(value: unknown): value is BehaviourActionDt
       return isFiniteNumber(value.zoom) && isFiniteNumber(value.duration);
     case 'cameraFollow':
       return isString(value.target);
+    case 'chasePlayer':
+    case 'wander':
+      return isFiniteNumber(value.speed);
+    case 'shootAtPlayer':
+      return isFiniteNumber(value.entity) && isFiniteNumber(value.speed);
+    case 'changeSceneIf':
+      return (
+        isFiniteNumber(value.scene) &&
+        isFiniteNumber(value.variable) &&
+        isFiniteNumber(value.atLeast) &&
+        isBool(value.consume)
+      );
     default:
       return false;
   }

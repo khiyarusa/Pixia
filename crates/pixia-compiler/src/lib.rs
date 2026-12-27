@@ -127,6 +127,16 @@ pub struct BakedScene {
     pub camera: CameraSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub music: Option<Id>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rooms: Vec<pixia_ir::Room>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub y_sort: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub show_minimap: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -223,6 +233,9 @@ fn tile_asset_filename(tile: u16) -> Option<&'static str> {
         1 => Some("tile-grass.png"),
         2 => Some("tile-spikes.png"),
         3 => Some("tile-gem.png"),
+        5 => Some("topdown-floor.png"),
+        6 => Some("topdown-wall.png"),
+        7 => Some("topdown-door.png"),
         _ => None,
     }
 }
@@ -236,6 +249,9 @@ fn bake_scene(scene: &Scene) -> BakedScene {
         background: scene.background.clone(),
         camera: scene.camera.clone(),
         music: scene.music,
+        rooms: scene.rooms.clone(),
+        y_sort: scene.y_sort,
+        show_minimap: scene.show_minimap,
         layers: scene
             .layers
             .iter()
@@ -353,21 +369,29 @@ fn bake_data(
     scripts: &BTreeMap<Id, BakedScript>,
 ) -> BakedData {
     let mut tile_assets = Vec::new();
-    if !project.scenes.is_empty() {
-        for tile in 1..=3_u16 {
-            let Some(filename) = tile_asset_filename(tile) else {
-                continue;
-            };
-            if let Some(asset) = project
-                .assets
-                .iter()
-                .find(|asset| asset.path.ends_with(filename))
-            {
-                tile_assets.push(BakedTileAsset {
-                    tile,
-                    asset_id: asset.id,
-                });
+    let mut used_tiles = std::collections::BTreeSet::new();
+    for scene in &project.scenes {
+        for layer in &scene.layers {
+            for cell in layer.iter_cells() {
+                if cell.tile != 0 {
+                    used_tiles.insert(cell.tile);
+                }
             }
+        }
+    }
+    for tile in used_tiles {
+        let Some(filename) = tile_asset_filename(tile) else {
+            continue;
+        };
+        if let Some(asset) = project
+            .assets
+            .iter()
+            .find(|asset| asset.path.ends_with(filename))
+        {
+            tile_assets.push(BakedTileAsset {
+                tile,
+                asset_id: asset.id,
+            });
         }
     }
     BakedData {

@@ -1792,7 +1792,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 7'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 8'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -3973,6 +3973,154 @@ game.on('start', (ctx: EventCtx): void => {
       'exported file:// game runs the sandboxed behaviour script and shows its console log',
     );
     await exportedPage.close();
+    await context.close();
+  }
+
+  // ---- Stage 20: top-down adventure template, rooms, Y-sort, minimap ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`topdown: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`topdown: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=topdown', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    const tdInfo = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      return {
+        title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+        entities: Number(root?.getAttribute('data-entity-count')),
+        layers: document.querySelectorAll('[data-testid^="layer-"]').length,
+        share: (() => {
+          const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+          return canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0;
+        })(),
+      };
+    });
+    check(tdInfo.title === 'Top-Down Adventure', `topdown template loads (${tdInfo.title})`);
+    check(tdInfo.entities >= 5, `topdown level has hero, enemy, crate, key, door (${tdInfo.entities})`);
+    check(tdInfo.share >= 0.9, `topdown editor canvas >= 90% (${tdInfo.share.toFixed(2)})`);
+    captureAndCompare('topdown-editor-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('topdown-editor-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    // Deterministic fa/en menu goldens over the real top-down scene.
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await page.waitForSelector('[data-testid="runtime-start-screen"]');
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'ماجراجویی از بالا',
+      'topdown fa menu title from IR widgets',
+    );
+    await waitForPaint(page);
+    captureAndCompare('topdown-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'Top-Down Adventure',
+      'topdown en menu title from IR widgets',
+    );
+    captureAndCompare('topdown-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = false;
+    });
+
+    await startRuntime(page);
+    await page.waitForSelector('[data-testid="runtime-minimap"][data-minimap-visible="true"]', {
+      timeout: 5000,
+    });
+    const minimapInfo = await page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="runtime-minimap"]');
+      return {
+        rooms: canvas?.getAttribute('data-minimap-rooms'),
+        room: canvas?.getAttribute('data-minimap-active-room'),
+        display: canvas ? getComputedStyle(canvas).display : '',
+      };
+    });
+    check(
+      minimapInfo.rooms === '2' && minimapInfo.room === 'West Meadow' && minimapInfo.display === 'block',
+      `minimap overlay shows 2 rooms with active room (${minimapInfo.room})`,
+    );
+
+    const tdPlay = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const root = document.querySelector('[data-testid="runtime-shell"]');
+          const send = (type, code) => {
+            window.dispatchEvent(
+              new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }),
+            );
+          };
+          send('keydown', 'ArrowRight');
+          let sawKey = false;
+          let sawRoomCamera = false;
+          let sawVault = false;
+          const started = performance.now();
+          const timer = setInterval(() => {
+            if (!root) return;
+            const scene = root.getAttribute('data-active-scene');
+            const goal = root.getAttribute('data-goal');
+            const vars = (root.getAttribute('data-variables') ?? '').split(',').map(Number);
+            const camX = Number(root.getAttribute('data-camera-x') ?? '0');
+            if (vars[0] >= 1) sawKey = true;
+            if (scene === '0' && camX > 100) sawRoomCamera = true;
+            if (scene === '1') sawVault = true;
+            const timedOut = performance.now() - started > 25000;
+            if (goal === 'true' || timedOut) {
+              clearInterval(timer);
+              send('keyup', 'ArrowRight');
+              const minimap = document.querySelector('[data-testid="runtime-minimap"]');
+              resolve({
+                tick: Number(root.getAttribute('data-tick-count') ?? '0'),
+                scene,
+                goal,
+                sawKey,
+                sawRoomCamera,
+                sawVault,
+                rooms: minimap?.getAttribute('data-minimap-rooms'),
+                timeout: timedOut,
+              });
+            }
+          }, 16);
+        }),
+    );
+    check(tdPlay.sawKey, 'topdown playtest collects the key collectible (keys=1)');
+    check(tdPlay.sawRoomCamera, 'topdown room camera pans to the second room');
+    check(tdPlay.sawVault && tdPlay.scene === '1', 'topdown key-gated door changes to the vault scene');
+    check(tdPlay.goal === 'true' && !tdPlay.timeout, `topdown playtest reaches the treasure (tick ${tdPlay.tick})`);
+    check(tdPlay.rooms === '1', 'minimap updates for the single-room vault scene');
+    await page.waitForSelector('[data-testid="runtime-win"]');
+    check(
+      ((await page.locator('[data-testid="runtime-win"]').textContent()) ?? '').includes(
+        'گنج رو پیدا کردی',
+      ),
+      'topdown win screen comes from the IR win widgets',
+    );
+
     await context.close();
   }
 

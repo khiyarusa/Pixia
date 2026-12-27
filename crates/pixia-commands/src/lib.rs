@@ -24,7 +24,9 @@ pub use session::{
     apply_in_session, handle_core_request, starter_project, CommandSession, CoreRequest,
     CoreResponse, SessionSnapshot, SESSION_SCHEMA_VERSION,
 };
-pub use template::{platformer_template, platformer_template_session};
+pub use template::{
+    platformer_template, platformer_template_session, topdown_template, topdown_template_session,
+};
 
 /// Re-exported actor identity for logs and history (shared with the AI agent).
 pub use command::Actor;

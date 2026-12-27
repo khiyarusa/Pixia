@@ -27,6 +27,16 @@ without a complete record ships in Pixia or its templates.
 | Files | `pixia-original/sprites/hero-sheet.png` (5 frames), `enemy-sheet.png` (2), `goal-flag.png`, `checkpoint-flag.png`, `heart.png`, `coin.png`, `background.png`; `pixia-original/audio/{jump,coin,hurt,checkpoint,win,music}.wav`, plus stage 16 `level2.wav` (1.28 s brighter crossfade loop; same generator) |
 | Use in Pixia | Stage 07 platformer template hero animation, enemy, flags, hearts, coins, parallax backdrop, SFX + looping music; stage 16 scene music crossfade (level 1 `music.wav` -> level 2 `level2.wav`) |
 
+## Original Pixia top-down template art (stage 20, 2026-12-27)
+
+| Field | Value |
+|-------|-------|
+| Pack | Pixia original top-down template sprites (floor, wall, door, key, treasure, bullet) |
+| Source | generated in-repo by `scripts/generate_sample_assets.mjs` (original work) |
+| Licence | CC0-1.0 (original Pixia work dedicated to public domain) |
+| Files | `pixia-original/sprites/{topdown-floor,topdown-wall,topdown-door,topdown-key,topdown-treasure,topdown-bullet}.png` |
+| Use in Pixia | Stage 20 top-down adventure template (tile floor/wall/door, key collectible, treasure goal, enemy projectile) |
+
 ## Original Pixia built-in SFX synth presets (stage 16, 2026-12-27)
 
 | Field | Value |
