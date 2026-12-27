@@ -1414,6 +1414,36 @@ try {
         Number(exportedCamera.zoom) >= 1,
       'exported game syncs the Rust camera in the standalone shell',
     );
+    await filePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-audio-music') === 'music',
+      undefined,
+      { timeout: 5000 },
+    );
+    const exportedAudio = await filePage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        unlocked: root?.getAttribute('data-audio-unlocked'),
+        context: root?.getAttribute('data-audio-context'),
+        music: root?.getAttribute('data-audio-music'),
+        buses: root?.getAttribute('data-audio-buses'),
+      };
+    });
+    check(exportedAudio.unlocked === 'true', 'exported game unlocks WebAudio on the start gesture');
+    check(
+      (exportedAudio.context === 'running' || exportedAudio.context === 'suspended') &&
+        exportedAudio.music === 'music',
+      `exported game plays scene music through WebAudio (${exportedAudio.context}/${exportedAudio.music})`,
+    );
+    check(
+      exportedAudio.buses === '1.00,0.80,0.90,0.80',
+      `exported game applies persisted audio buses (${exportedAudio.buses})`,
+    );
+    await filePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-audio-emitters') === '1',
+      undefined,
+      { timeout: 5000 },
+    );
+    check(true, 'exported game starts the template spatial SoundEmitter');
     const exportedGameplayShot = await filePage.screenshot();
     check(
       nonBackgroundPixels(exportedGameplayShot) > 8000,
@@ -1742,7 +1772,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 3'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 4'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -3059,6 +3089,273 @@ try {
       () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-camera-shake') ?? '0') === 0,
     );
     check(true, 'camera shake decays back to zero');
+    await context.close();
+  }
+
+  // ---- Stage 16: audio engine, buses, CC0 library, Rust SFX synth ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`audio: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`audio: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+
+    const assetCount = () =>
+      page.evaluate(() =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count') ?? '0'),
+      );
+    const initialAssets = await assetCount();
+
+    await page.locator('[data-section="sound"]').click();
+    await page.waitForSelector('[data-testid="sound-panel"]');
+    const panelInfo = await page.evaluate(() => {
+      const body = document.querySelector('.inspector-body');
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      const share = canvas
+        ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight)
+        : 0;
+      return {
+        heading: document.querySelector('.sound-panel .section-head h3')?.textContent?.trim(),
+        share,
+        musicValue: document.querySelector('[data-testid="scene-music-select"]')?.value,
+        musicOptions: document.querySelectorAll('[data-testid="scene-music-select"] option').length,
+        scrollable: body ? body.scrollHeight > body.clientHeight : false,
+      };
+    });
+    check(panelInfo.heading === 'صدا و موسیقی', 'sound panel opens with human Persian copy');
+    check(panelInfo.share >= 0.9, `sound panel keeps canvas >= 90% (${(panelInfo.share * 100).toFixed(1)}%)`);
+    check(
+      Number(panelInfo.musicValue) > 0 && panelInfo.musicOptions >= 3,
+      `scene music select lists template music (${panelInfo.musicOptions} options)`,
+    );
+
+    // Buses + crossfade edits through Command Bus with undo.
+    await page.locator('[data-testid="audio-masterVolume"]').evaluate((el) => {
+      el.value = '0.65';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === 1,
+    );
+    check(
+      (await page.locator('[data-testid="audio-masterVolume"]').inputValue()) === '0.65',
+      'master bus volume edits through the Command Bus',
+    );
+    await page.locator('[data-testid="audio-crossfade"]').evaluate((el) => {
+      el.value = '1.4';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === 2,
+    );
+    await page.locator('[data-testid="scene-music-select"]').selectOption({ label: 'Level 2 Music' });
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === 3,
+    );
+    check(true, 'scene music change commits through the Command Bus');
+    for (const expectedDepth of [2, 1, 0]) {
+      await page.locator('[data-testid="undo-btn"]').click();
+      await page.waitForFunction(
+        (depth) => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === depth,
+        expectedDepth,
+      );
+    }
+    check(
+      (await page.locator('[data-testid="audio-masterVolume"]').inputValue()) === '1',
+      'audio bus, crossfade and scene music undo cleanly',
+    );
+
+    // CC0 sound library preview draws a real waveform.
+    await page.locator('[data-testid="library-play-music"]').click();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('[data-testid="library-waveform"]');
+      if (!(canvas instanceof HTMLCanvasElement)) return false;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let lit = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] > 0 && data[i] > 90) lit += 1;
+      }
+      return lit > 80;
+    });
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="library-play-music"]')?.textContent?.trim() === 'توقف',
+    );
+    check(true, 'library clip preview starts and offers stop');
+    await page.locator('[data-testid="library-play-music"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="library-play-music"]')?.textContent?.trim() === 'پخش',
+    );
+    check(true, 'library preview stops again');
+    check(
+      (await page.locator('[data-testid="library-coin"] .library-tag').textContent())?.includes('CC0'),
+      'library clip shows its CC0 licence tag',
+    );
+
+    // Rust SFX synth: preset, pitch/length, waveform, add to project via Command Bus.
+    await page.locator('[data-testid="synth-preset-explosion"]').click();
+    await page.locator('[data-testid="synth-pitch"]').evaluate((el) => {
+      el.value = '1.35';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.locator('[data-testid="synth-length"]').evaluate((el) => {
+      el.value = '0.35';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('[data-testid="synth-waveform"]');
+      if (!(canvas instanceof HTMLCanvasElement)) return false;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return false;
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let lit = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] > 0 && data[i] > 90) lit += 1;
+      }
+      return lit > 80;
+    });
+    check(true, 'Rust synth renders a live WAV waveform for the chosen preset');
+    await page.locator('[data-testid="synth-add"]').click();
+    await page.waitForFunction(
+      (expected) =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count')) === expected,
+      initialAssets + 1,
+    );
+    await page.waitForSelector('[data-testid="synth-saved"]');
+    check(
+      (await undoDepth(page)) === 1,
+      'rendered SFX is added to the project as one undoable transaction',
+    );
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('sound-fa-1280x800.png', await page.screenshot());
+    await page.locator('.inspector-body').evaluate((el) => {
+      const synth = document.querySelector('[data-testid="synth-card"]');
+      el.scrollTop = synth ? Math.max(0, synth.getBoundingClientRect().top - 120) : 420;
+    });
+    await waitForPaint(page);
+    captureAndCompare('sound-synth-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('.sound-panel .section-head h3').textContent())?.trim() === 'Sound & music',
+      'sound panel copy switches to English',
+    );
+    captureAndCompare('sound-synth-en-1280x800.png', await page.screenshot());
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('sound-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      (expected) =>
+        Number(document.querySelector('.editor-root')?.getAttribute('data-asset-count')) === expected,
+      initialAssets,
+    );
+
+    // SoundEmitter component via inspector (spatial pan/volume fields).
+    await page.locator('[data-section="assets"]').click();
+    await page.waitForSelector('[data-asset="Sparkle"]');
+    await page.locator('[data-asset="Sparkle"]').click();
+    await waitForAttr(page, 'data-entity-count', 12);
+    await page.locator('[data-section="scene"]').click();
+    await page.waitForSelector('[data-testid="add-sound-emitter"]');
+    await page.locator('[data-testid="add-sound-emitter"]').click();
+    await page.waitForSelector('[data-testid="sound-emitter-card"]');
+    await page.locator('[data-testid="emitter-clip"]').fill('jump');
+    await page.locator('[data-testid="emitter-clip"]').evaluate((el) =>
+      el.dispatchEvent(new Event('change', { bubbles: true })),
+    );
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="emitter-clip"]')?.value === 'jump',
+    );
+    check((await undoDepth(page)) === 3, 'SoundEmitter add + clip edit ride the Command Bus');
+    for (let i = 0; i < 3; i += 1) {
+      await page.locator('[data-testid="undo-btn"]').click();
+      await page.waitForFunction(
+        (depth) => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === depth,
+        2 - i,
+      );
+    }
+    await waitForAttr(page, 'data-entity-count', 11);
+    check(true, 'SoundEmitter component edits undo cleanly');
+
+    // Real runtime: WebAudio graph after gesture, buses, mute/resume, scene music crossfade.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    const audioHint = await page.locator('[data-testid="audio-start-hint"]').textContent();
+    check(audioHint?.trim() === 'برای شروع بزن', 'autoplay-policy start hint says برای شروع بزن');
+    await startRuntime(page);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-audio-unlocked') ===
+        'true',
+    );
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-audio-music') === 'music',
+      undefined,
+      { timeout: 5000 },
+    );
+    const runtimeAudio = await page.evaluate(() => {
+      const shell = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        context: shell?.getAttribute('data-audio-context'),
+        music: shell?.getAttribute('data-audio-music'),
+        buses: shell?.getAttribute('data-audio-buses'),
+      };
+    });
+    check(
+      runtimeAudio.context === 'running' || runtimeAudio.context === 'suspended',
+      `WebAudio context created on the start gesture (${runtimeAudio.context})`,
+    );
+    check(runtimeAudio.music === 'music', 'runtime starts scene music through the music bus');
+    check(runtimeAudio.buses === '1.00,0.80,0.90,0.80', `runtime applies persisted buses (${runtimeAudio.buses})`);
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-audio-emitters') === '1',
+      undefined,
+      { timeout: 5000 },
+    );
+    check(true, 'runtime starts the template spatial SoundEmitter');
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-audio-buses')?.startsWith('0.00,') === true,
+    );
+    check(true, 'audio mutes on blur');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-audio-buses')?.startsWith('1.00,') === true,
+    );
+    check(true, 'audio resumes on focus');
+    const stage16Play = await scriptedPlay(page, '[data-testid="runtime-shell"]', 'scene1');
+    check(stage16Play.scene === '1' && !stage16Play.timeout, 'runtime playtest finishes level 1');
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-audio-music') === 'level2',
+      undefined,
+      { timeout: 5000 },
+    );
+    check(true, 'scene music crossfades from level 1 music to level 2 music');
     await context.close();
   }
 

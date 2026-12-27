@@ -331,6 +331,34 @@ impl Default for CameraTarget {
     }
 }
 
+fn default_sound_volume() -> f32 {
+    0.8
+}
+
+/// Positional or looping sound attached to an entity (stage 16).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoundEmitter {
+    pub clip: String,
+    #[serde(default = "default_sound_volume")]
+    pub volume: f32,
+    #[serde(default, rename = "loop")]
+    pub looping: bool,
+    #[serde(default = "default_true")]
+    pub spatial: bool,
+}
+
+impl Default for SoundEmitter {
+    fn default() -> Self {
+        Self {
+            clip: String::new(),
+            volume: default_sound_volume(),
+            looping: false,
+            spatial: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {
@@ -343,10 +371,11 @@ pub enum ComponentKind {
     Collectible,
     Tag,
     CameraTarget,
+    SoundEmitter,
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
@@ -356,6 +385,7 @@ impl ComponentKind {
         Self::Collectible,
         Self::Tag,
         Self::CameraTarget,
+        Self::SoundEmitter,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -369,6 +399,7 @@ impl ComponentKind {
             Self::Collectible => "collectible",
             Self::Tag => "tag",
             Self::CameraTarget => "cameraTarget",
+            Self::SoundEmitter => "soundEmitter",
         }
     }
 }
@@ -391,6 +422,7 @@ pub enum Component {
     Collectible(Collectible),
     Tag(Tag),
     CameraTarget(CameraTarget),
+    SoundEmitter(SoundEmitter),
 }
 
 impl Component {
@@ -405,6 +437,7 @@ impl Component {
             Self::Collectible(_) => ComponentKind::Collectible,
             Self::Tag(_) => ComponentKind::Tag,
             Self::CameraTarget(_) => ComponentKind::CameraTarget,
+            Self::SoundEmitter(_) => ComponentKind::SoundEmitter,
         }
     }
 }
@@ -575,6 +608,13 @@ impl Component {
                 "lookahead" => Ok(Number(c.lookahead)),
                 _ => Err(unknown()),
             },
+            Self::SoundEmitter(c) => match field {
+                "clip" => Ok(Text(c.clip.clone())),
+                "volume" => Ok(Number(c.volume)),
+                "loop" => Ok(Bool(c.looping)),
+                "spatial" => Ok(Bool(c.spatial)),
+                _ => Err(unknown()),
+            },
             Self::Tag(_) => Err(unknown()),
         }
     }
@@ -701,6 +741,18 @@ impl Component {
             Self::CameraTarget(c) => match field {
                 "weight" => c.weight = expect_number(field, value)?,
                 "lookahead" => c.lookahead = expect_number(field, value)?,
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::SoundEmitter(c) => match field {
+                "clip" => c.clip = expect_text(field, value)?,
+                "volume" => c.volume = expect_number(field, value)?,
+                "loop" => c.looping = expect_bool(field, value)?,
+                "spatial" => c.spatial = expect_bool(field, value)?,
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,
@@ -835,6 +887,69 @@ impl CameraSettings {
     }
 }
 
+fn default_audio_master() -> f32 {
+    1.0
+}
+
+fn default_audio_music() -> f32 {
+    0.8
+}
+
+fn default_audio_sfx() -> f32 {
+    0.9
+}
+
+fn default_audio_ui() -> f32 {
+    0.8
+}
+
+fn default_audio_crossfade() -> f32 {
+    0.6
+}
+
+/// Project-wide audio buses, crossfade/loop settings and blur behaviour (stage 16).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioSettings {
+    #[serde(default = "default_audio_master")]
+    pub master_volume: f32,
+    #[serde(default = "default_audio_music")]
+    pub music_volume: f32,
+    #[serde(default = "default_audio_sfx")]
+    pub sfx_volume: f32,
+    #[serde(default = "default_audio_ui")]
+    pub ui_volume: f32,
+    #[serde(default = "default_true")]
+    pub muted_on_blur: bool,
+    #[serde(default = "default_audio_crossfade")]
+    pub crossfade: f32,
+    #[serde(default)]
+    pub loop_start: f32,
+    #[serde(default)]
+    pub loop_end: f32,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            master_volume: default_audio_master(),
+            music_volume: default_audio_music(),
+            sfx_volume: default_audio_sfx(),
+            ui_volume: default_audio_ui(),
+            muted_on_blur: true,
+            crossfade: default_audio_crossfade(),
+            loop_start: 0.0,
+            loop_end: 0.0,
+        }
+    }
+}
+
+impl AudioSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Scene {
@@ -846,6 +961,9 @@ pub struct Scene {
     pub layers: Vec<TileLayer>,
     #[serde(default, skip_serializing_if = "CameraSettings::is_default")]
     pub camera: CameraSettings,
+    /// Optional Music asset played while this scene is active (stage 16).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<Id>,
 }
 
 impl Scene {
@@ -858,6 +976,7 @@ impl Scene {
             entities: Vec::new(),
             layers: Vec::new(),
             camera: CameraSettings::default(),
+            music: None,
         }
     }
 }
@@ -1550,6 +1669,8 @@ pub enum BehaviourAction {
     ChangeScene { scene: Id },
     ReachGoal,
     PlaySound { clip: String, volume: f32 },
+    StopSound { clip: String },
+    PlayMusic { clip: String, crossfade: f32 },
     DestroySelf,
     Patrol { speed: f32 },
     CameraShake { strength: f32, duration: f32 },
@@ -1568,6 +1689,8 @@ impl BehaviourAction {
             Self::ChangeScene { .. } => "changeScene",
             Self::ReachGoal => "reachGoal",
             Self::PlaySound { .. } => "playSound",
+            Self::StopSound { .. } => "stopSound",
+            Self::PlayMusic { .. } => "playMusic",
             Self::DestroySelf => "destroySelf",
             Self::Patrol { .. } => "patrol",
             Self::CameraShake { .. } => "cameraShake",

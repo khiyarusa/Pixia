@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 3;
+export const IR_SCHEMA_VERSION = 4;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -20,7 +20,8 @@ export type ComponentKindDto =
   | 'damage'
   | 'collectible'
   | 'tag'
-  | 'cameraTarget';
+  | 'cameraTarget'
+  | 'soundEmitter';
 
 export interface TransformDto {
   type: 'transform';
@@ -104,6 +105,14 @@ export interface CameraTargetDto {
   lookahead: number;
 }
 
+export interface SoundEmitterDto {
+  type: 'soundEmitter';
+  clip: string;
+  volume: number;
+  loop: boolean;
+  spatial: boolean;
+}
+
 export type ComponentDto =
   | TransformDto
   | SpriteDto
@@ -113,7 +122,8 @@ export type ComponentDto =
   | DamageDto
   | CollectibleDto
   | TagDto
-  | CameraTargetDto;
+  | CameraTargetDto
+  | SoundEmitterDto;
 
 export interface EntityDto {
   id: IdDto;
@@ -187,6 +197,17 @@ export interface CameraSettingsDto {
   zoomZones?: ZoomZoneDto[];
 }
 
+export interface AudioSettingsDto {
+  masterVolume: number;
+  musicVolume: number;
+  sfxVolume: number;
+  uiVolume: number;
+  mutedOnBlur: boolean;
+  crossfade: number;
+  loopStart: number;
+  loopEnd: number;
+}
+
 export interface SceneDto {
   id: IdDto;
   name: string;
@@ -195,6 +216,7 @@ export interface SceneDto {
   entities: EntityDto[];
   layers: TileLayerDto[];
   camera?: CameraSettingsDto;
+  music?: IdDto | null;
 }
 
 export interface AssetDto {
@@ -241,6 +263,8 @@ export type BehaviourActionDto =
   | { type: 'changeScene'; scene: IdDto }
   | { type: 'reachGoal' }
   | { type: 'playSound'; clip: string; volume: number }
+  | { type: 'stopSound'; clip: string }
+  | { type: 'playMusic'; clip: string; crossfade: number }
   | { type: 'destroySelf' }
   | { type: 'patrol'; speed: number }
   | { type: 'cameraShake'; strength: number; duration: number }
@@ -327,6 +351,7 @@ export interface ProjectDto {
   animations?: AnimationDto[];
   stateMachines?: StateMachineDto[];
   tileProperties?: TilePropertiesEntryDto[];
+  audio?: AudioSettingsDto;
 }
 
 export type FieldValueDto =
@@ -393,7 +418,9 @@ export type CommandDto =
       autotile: AutotileModeDto;
     }
   | { type: 'setTileProperties'; tile: number; properties: TilePropertiesDto | null }
-  | { type: 'setSceneCamera'; scene: IdDto; camera: CameraSettingsDto };
+  | { type: 'setSceneCamera'; scene: IdDto; camera: CameraSettingsDto }
+  | { type: 'setAudioSettings'; settings: AudioSettingsDto }
+  | { type: 'setSceneMusic'; scene: IdDto; music: IdDto | null };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -424,7 +451,9 @@ export type ChangeKindDto =
   | 'stateMachineUpdated'
   | 'layerSettingsUpdated'
   | 'tilePropertiesUpdated'
-  | 'sceneCameraUpdated';
+  | 'sceneCameraUpdated'
+  | 'audioSettingsUpdated'
+  | 'sceneMusicUpdated';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -565,6 +594,7 @@ const COMPONENT_KINDS: readonly string[] = [
   'collectible',
   'tag',
   'cameraTarget',
+  'soundEmitter',
 ];
 
 export function isComponentDto(value: unknown): value is ComponentDto {
@@ -638,6 +668,13 @@ export function isComponentDto(value: unknown): value is ComponentDto {
       return Array.isArray(value.tags) && value.tags.every(isString);
     case 'cameraTarget':
       return isFiniteNumber(value.weight) && isFiniteNumber(value.lookahead);
+    case 'soundEmitter':
+      return (
+        isString(value.clip) &&
+        isFiniteNumber(value.volume) &&
+        isBool(value.loop) &&
+        isBool(value.spatial)
+      );
     default:
       return false;
   }
@@ -716,6 +753,20 @@ export function isCameraSettingsDto(value: unknown): value is CameraSettingsDto 
   );
 }
 
+export function isAudioSettingsDto(value: unknown): value is AudioSettingsDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.masterVolume) &&
+    isFiniteNumber(value.musicVolume) &&
+    isFiniteNumber(value.sfxVolume) &&
+    isFiniteNumber(value.uiVolume) &&
+    isBool(value.mutedOnBlur) &&
+    isFiniteNumber(value.crossfade) &&
+    isFiniteNumber(value.loopStart) &&
+    isFiniteNumber(value.loopEnd)
+  );
+}
+
 export function isSceneDto(value: unknown): value is SceneDto {
   return (
     isRecord(value) &&
@@ -729,7 +780,8 @@ export function isSceneDto(value: unknown): value is SceneDto {
     value.entities.every(isEntityDto) &&
     Array.isArray(value.layers) &&
     value.layers.every(isTileLayerDto) &&
-    (value.camera === undefined || isCameraSettingsDto(value.camera))
+    (value.camera === undefined || isCameraSettingsDto(value.camera)) &&
+    (value.music === undefined || value.music === null || isFiniteNumber(value.music))
   );
 }
 
@@ -801,6 +853,10 @@ export function isBehaviourActionDto(value: unknown): value is BehaviourActionDt
       return true;
     case 'playSound':
       return isString(value.clip) && isFiniteNumber(value.volume);
+    case 'stopSound':
+      return isString(value.clip);
+    case 'playMusic':
+      return isString(value.clip) && isFiniteNumber(value.crossfade);
     case 'patrol':
       return isFiniteNumber(value.speed);
     case 'cameraShake':
@@ -923,7 +979,8 @@ export function isProjectDto(value: unknown): value is ProjectDto {
         value.stateMachines.every(isStateMachineDto))) &&
     (value.tileProperties === undefined ||
       (Array.isArray(value.tileProperties) &&
-        value.tileProperties.every(isTilePropertiesEntryDto)))
+        value.tileProperties.every(isTilePropertiesEntryDto))) &&
+    (value.audio === undefined || isAudioSettingsDto(value.audio))
   );
 }
 
@@ -1060,6 +1117,13 @@ export function isCommandDto(value: unknown): value is CommandDto {
       );
     case 'setSceneCamera':
       return isFiniteNumber(value.scene) && isCameraSettingsDto(value.camera);
+    case 'setAudioSettings':
+      return isAudioSettingsDto(value.settings);
+    case 'setSceneMusic':
+      return (
+        isFiniteNumber(value.scene) &&
+        (value.music === null || isFiniteNumber(value.music))
+      );
     default:
       return false;
   }

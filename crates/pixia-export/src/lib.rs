@@ -336,13 +336,20 @@ fn audio_clip_name(path: &str) -> String {
 fn used_assets(project: &Project, data: &BakedData) -> BTreeSet<Id> {
     let mut used = BTreeSet::new();
     let mut used_tiles: BTreeSet<u16> = BTreeSet::new();
+    let mut emitter_clips: Vec<String> = Vec::new();
     for scene in &project.scenes {
         for entity in &scene.entities {
             for component in &entity.components {
-                if let Component::Sprite(sprite) = component {
-                    if let Some(asset) = sprite.asset {
-                        used.insert(asset);
+                match component {
+                    Component::Sprite(sprite) => {
+                        if let Some(asset) = sprite.asset {
+                            used.insert(asset);
+                        }
                     }
+                    Component::SoundEmitter(emitter) => {
+                        emitter_clips.push(emitter.clip.to_ascii_lowercase());
+                    }
+                    _ => {}
                 }
             }
         }
@@ -362,11 +369,16 @@ fn used_assets(project: &Project, data: &BakedData) -> BTreeSet<Id> {
     let mut clips: BTreeSet<String> = BTreeSet::new();
     for behaviour in &project.behaviours {
         for card in &behaviour.cards {
-            if let pixia_ir::BehaviourAction::PlaySound { clip, .. } = &card.action {
-                clips.insert(clip.to_ascii_lowercase());
+            match &card.action {
+                pixia_ir::BehaviourAction::PlaySound { clip, .. }
+                | pixia_ir::BehaviourAction::PlayMusic { clip, .. } => {
+                    clips.insert(clip.to_ascii_lowercase());
+                }
+                _ => {}
             }
         }
     }
+    clips.extend(emitter_clips);
     for asset in &project.assets {
         let lower_path = asset.path.to_ascii_lowercase();
         if lower_path.ends_with("background.png") {

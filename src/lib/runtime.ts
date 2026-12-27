@@ -4,7 +4,15 @@
 // pixia-runtime-wasm; this file is glue only.
 import runtimeWasmUrl from './wasm/pixia_runtime.wasm?url';
 import { assetUrl } from './assets';
-import type { CameraSettingsDto, ComponentDto, ProjectDto, SpriteDto, TransformDto } from './bridge';
+import type {
+  AudioSettingsDto,
+  CameraSettingsDto,
+  ComponentDto,
+  ProjectDto,
+  SpriteDto,
+  TransformDto,
+} from './bridge';
+import { defaultAudioBusSettings, type AudioBusSettings, type EmitterSoundState } from './gameAudio';
 
 export const ACTION_LEFT = 1 << 0;
 export const ACTION_RIGHT = 1 << 1;
@@ -13,7 +21,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 7;
+export const RUNTIME_ABI_VERSION = 8;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -81,6 +89,7 @@ export interface BakedScene {
   layers: BakedLayer[];
   entities: BakedEntity[];
   camera?: CameraSettingsDto;
+  music?: number | null;
 }
 
 export interface BakedVariable {
@@ -112,6 +121,7 @@ export interface BakedData {
   behaviours: BakedBehaviour[];
   animations?: unknown[];
   stateMachines?: unknown[];
+  audio?: AudioSettingsDto;
   tileProperties?: Array<{
     tile: number;
     properties: {
@@ -154,6 +164,20 @@ interface RuntimeWasmExports {
   pixia_runtime_camera_shake_y: () => number;
   pixia_runtime_last_sound_ptr: () => number;
   pixia_runtime_last_sound_len: () => number;
+  pixia_runtime_last_sound_kind: () => number;
+  pixia_runtime_last_sound_volume: () => number;
+  pixia_runtime_last_sound_pan: () => number;
+  pixia_runtime_last_sound_crossfade: () => number;
+  pixia_runtime_sound_stop_serial: () => number;
+  pixia_runtime_last_stop_ptr: () => number;
+  pixia_runtime_last_stop_len: () => number;
+  pixia_runtime_sound_emitter_count: () => number;
+  pixia_runtime_sound_emitter_id: (index: number) => number;
+  pixia_runtime_sound_emitter_clip_ptr: (index: number) => number;
+  pixia_runtime_sound_emitter_clip_len: (index: number) => number;
+  pixia_runtime_sound_emitter_volume: (index: number) => number;
+  pixia_runtime_sound_emitter_pan: (index: number) => number;
+  pixia_runtime_sound_emitter_loop: (index: number) => number;
   pixia_runtime_animation_count: () => number;
   pixia_runtime_animation_owner: (index: number) => number;
   pixia_runtime_animation_frame: (index: number) => number;
@@ -253,6 +277,18 @@ export interface RuntimeEngine {
   cameraShakeX(): number;
   cameraShakeY(): number;
   lastSound(): string;
+  lastSoundKind(): number;
+  lastSoundVolume(): number;
+  lastSoundPan(): number;
+  lastSoundCrossfade(): number;
+  soundStopSerial(): number;
+  lastStop(): string;
+  soundEmitterCount(): number;
+  soundEmitterId(index: number): number;
+  soundEmitterClip(index: number): string;
+  soundEmitterVolume(index: number): number;
+  soundEmitterPan(index: number): number;
+  soundEmitterLoop(index: number): boolean;
   animationCount(): number;
   animationOwner(index: number): number;
   animationFrame(index: number): number;
@@ -321,6 +357,28 @@ export async function compileRuntime(
       const bytes = new Uint8Array(wasm.memory.buffer, ptr, len);
       return new TextDecoder().decode(bytes);
     },
+    lastSoundKind: () => wasm.pixia_runtime_last_sound_kind(),
+    lastSoundVolume: () => wasm.pixia_runtime_last_sound_volume(),
+    lastSoundPan: () => wasm.pixia_runtime_last_sound_pan(),
+    lastSoundCrossfade: () => wasm.pixia_runtime_last_sound_crossfade(),
+    soundStopSerial: () => wasm.pixia_runtime_sound_stop_serial(),
+    lastStop: () => {
+      const ptr = wasm.pixia_runtime_last_stop_ptr();
+      const len = wasm.pixia_runtime_last_stop_len();
+      if (ptr === 0 || len === 0) return '';
+      return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+    },
+    soundEmitterCount: () => wasm.pixia_runtime_sound_emitter_count(),
+    soundEmitterId: (index: number) => wasm.pixia_runtime_sound_emitter_id(index),
+    soundEmitterClip: (index: number) => {
+      const ptr = wasm.pixia_runtime_sound_emitter_clip_ptr(index);
+      const len = wasm.pixia_runtime_sound_emitter_clip_len(index);
+      if (ptr === 0 || len === 0) return '';
+      return new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+    },
+    soundEmitterVolume: (index: number) => wasm.pixia_runtime_sound_emitter_volume(index),
+    soundEmitterPan: (index: number) => wasm.pixia_runtime_sound_emitter_pan(index),
+    soundEmitterLoop: (index: number) => wasm.pixia_runtime_sound_emitter_loop(index) !== 0,
     animationCount: () => wasm.pixia_runtime_animation_count(),
     animationOwner: (index: number) => wasm.pixia_runtime_animation_owner(index),
     animationFrame: (index: number) => wasm.pixia_runtime_animation_frame(index),
@@ -1207,6 +1265,16 @@ export class RuntimeRenderer {
   }
 }
 
+export interface RuntimeAudioBridge {
+  updateSettings(settings: AudioBusSettings): void;
+  isUnlocked(): boolean;
+  playSfx(clip: string, volume: number, pan?: number): void;
+  stopSfx(clip: string): void;
+  playMusic(clip: string, crossfade: number): void;
+  stopMusic(crossfade: number): void;
+  syncEmitters(list: EmitterSoundState[]): void;
+}
+
 /** Owns the fixed-step loop, input listeners and stats reporting. */
 export interface RenderCamera {
   x: number;
@@ -1240,6 +1308,12 @@ export class RuntimeShell {
   private disposed = false;
   private readonly onStats: (stats: RuntimeStats) => void;
   private readonly onCamera?: (camera: RenderCamera) => void;
+  private readonly audio?: RuntimeAudioBridge;
+  private lastSoundSerial = 0;
+  private lastStopSerial = 0;
+  private lastAudioScene = -1;
+  private lastSceneMusicClip: string | null = null;
+  private readonly emitterScratch: EmitterSoundState[] = [];
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -1247,12 +1321,22 @@ export class RuntimeShell {
     renderer: RuntimeRenderer,
     onStats: (stats: RuntimeStats) => void,
     onCamera?: (camera: RenderCamera) => void,
+    audio?: RuntimeAudioBridge,
   ) {
     this.canvas = canvas;
     this.engine = engine;
     this.renderer = renderer;
     this.onStats = onStats;
     this.onCamera = onCamera;
+    this.audio = audio;
+    if (this.audio) {
+      const baked = this.engine.data.audio;
+      const settings: AudioBusSettings = {
+        ...defaultAudioBusSettings(),
+        ...(baked ?? {}),
+      };
+      this.audio.updateSettings(settings);
+    }
     const length = engine.stateLen();
     this.prev = new Float32Array(length);
     this.current = new Float32Array(length);
@@ -1391,6 +1475,71 @@ export class RuntimeShell {
     };
   }
 
+  private clipNameForAsset(assetId: number): string {
+    const asset = this.engine.data.assets.find((item) => item.id === assetId);
+    if (!asset) return '';
+    const file = asset.path.split('/').pop() ?? asset.path;
+    const dot = file.lastIndexOf('.');
+    return (dot > 0 ? file.slice(0, dot) : file).toLowerCase();
+  }
+
+  private syncAudio(): void {
+    const audio = this.audio;
+    if (!audio || !audio.isUnlocked() || this.disposed) return;
+    const sceneIndex = this.engine.activeScene();
+    if (sceneIndex !== this.lastAudioScene) {
+      const wasFirst = this.lastAudioScene < 0;
+      this.lastAudioScene = sceneIndex;
+      const scene = this.engine.data.scenes[sceneIndex];
+      const clip = scene?.music ? this.clipNameForAsset(scene.music) : '';
+      this.lastSceneMusicClip = clip || null;
+      const settings = this.engine.data.audio ?? defaultAudioBusSettings();
+      if (clip) {
+        audio.playMusic(clip, settings.crossfade);
+      } else if (!wasFirst) {
+        audio.stopMusic(settings.crossfade);
+      }
+    }
+    const serial = this.engine.soundSerial();
+    if (serial !== this.lastSoundSerial) {
+      this.lastSoundSerial = serial;
+      if (serial > 0) {
+        const clip = this.engine.lastSound();
+        if (clip) {
+          if (this.engine.lastSoundKind() === 1) {
+            audio.playMusic(clip, this.engine.lastSoundCrossfade());
+          } else {
+            audio.playSfx(
+              clip,
+              this.engine.lastSoundVolume(),
+              this.engine.lastSoundPan(),
+            );
+          }
+        }
+      }
+    }
+    const stopSerial = this.engine.soundStopSerial();
+    if (stopSerial !== this.lastStopSerial) {
+      this.lastStopSerial = stopSerial;
+      if (stopSerial > 0) audio.stopSfx(this.engine.lastStop());
+    }
+    const count = this.engine.soundEmitterCount();
+    while (this.emitterScratch.length < count) {
+      this.emitterScratch.push({ id: 0, clip: '', volume: 0, pan: 0, loop: false });
+    }
+    this.emitterScratch.length = count;
+    for (let i = 0; i < count; i += 1) {
+      const slot = this.emitterScratch[i];
+      if (!slot) continue;
+      slot.id = this.engine.soundEmitterId(i);
+      slot.clip = this.engine.soundEmitterClip(i);
+      slot.volume = this.engine.soundEmitterVolume(i);
+      slot.pan = this.engine.soundEmitterPan(i);
+      slot.loop = this.engine.soundEmitterLoop(i);
+    }
+    audio.syncEmitters(this.emitterScratch);
+  }
+
   renderStill(): void {
     if (this.disposed) return;
     const sceneIndex = this.engine.activeScene();
@@ -1405,6 +1554,7 @@ export class RuntimeShell {
     this.resetCameraInterpolation();
     this.syncCameraToRenderer(0);
     this.renderer.render(this.prev, this.current, 0, 0);
+    this.syncAudio();
     this.onStats(this.collectStats(0, 0, 0));
   }
 
@@ -1453,6 +1603,7 @@ export class RuntimeShell {
       const alpha = Math.min(1, Math.max(0, this.accumulator / FIXED_DT));
       this.syncAnimationFrames();
       this.syncCameraToRenderer(alpha);
+      this.syncAudio();
       this.renderer.render(this.prev, this.current, alpha, this.engine.tickCount());
 
       this.fpsFrames += 1;

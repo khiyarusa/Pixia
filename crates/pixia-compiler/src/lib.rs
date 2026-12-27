@@ -7,9 +7,9 @@
 //! - The editor preview and HTML5 export consume the same compiled bundle.
 
 use pixia_ir::{
-    Animation, AutotileMode, BehaviourAction, BehaviourTrigger, CameraSettings, Component, Entity,
-    Id, Project, Scene, StateMachine, TileCell, TileLayerKind, TilePropertiesEntry,
-    ValidationError, VariableValue,
+    Animation, AudioSettings, AutotileMode, BehaviourAction, BehaviourTrigger, CameraSettings,
+    Component, Entity, Id, Project, Scene, StateMachine, TileCell, TileLayerKind,
+    TilePropertiesEntry, ValidationError, VariableValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -121,6 +121,8 @@ pub struct BakedScene {
     pub entities: Vec<BakedEntity>,
     #[serde(default)]
     pub camera: CameraSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub music: Option<Id>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -166,6 +168,8 @@ pub struct BakedData {
     pub state_machines: Vec<StateMachine>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tile_properties: Vec<TilePropertiesEntry>,
+    #[serde(default)]
+    pub audio: AudioSettings,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -205,6 +209,7 @@ fn bake_scene(scene: &Scene) -> BakedScene {
         height: scene.size.height as f32,
         background: scene.background.clone(),
         camera: scene.camera.clone(),
+        music: scene.music,
         layers: scene
             .layers
             .iter()
@@ -381,6 +386,7 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
             sorted.sort_by_key(|entry| entry.tile);
             sorted
         },
+        audio: project.audio.clone(),
     }
 }
 

@@ -24,5 +24,19 @@ without a complete record ships in Pixia or its templates.
 | Pack | Pixia original pixel art (hero/enemy/goal/checkpoint/heart/coin/background) + chiptune SFX/music |
 | Source | generated in-repo by `scripts/generate_sample_assets.mjs` (original work) |
 | Licence | CC0-1.0 (original Pixia work dedicated to public domain) |
-| Files | `pixia-original/sprites/hero-sheet.png` (5 frames), `enemy-sheet.png` (2), `goal-flag.png`, `checkpoint-flag.png`, `heart.png`, `coin.png`, `background.png`; `pixia-original/audio/{jump,coin,hurt,checkpoint,win,music}.wav` |
-| Use in Pixia | Stage 07 platformer template hero animation, enemy, flags, hearts, coins, parallax backdrop, SFX + looping music |
+| Files | `pixia-original/sprites/hero-sheet.png` (5 frames), `enemy-sheet.png` (2), `goal-flag.png`, `checkpoint-flag.png`, `heart.png`, `coin.png`, `background.png`; `pixia-original/audio/{jump,coin,hurt,checkpoint,win,music}.wav`, plus stage 16 `level2.wav` (1.28 s brighter crossfade loop; same generator) |
+| Use in Pixia | Stage 07 platformer template hero animation, enemy, flags, hearts, coins, parallax backdrop, SFX + looping music; stage 16 scene music crossfade (level 1 `music.wav` -> level 2 `level2.wav`) |
+
+## Original Pixia built-in SFX synth presets (stage 16, 2026-12-27)
+
+| Field | Value |
+|-------|-------|
+| Pack | 10 deterministic SFX synth presets (jump, coin, hit, explosion, powerup, laser, click, step, checkpoint, select) |
+| Source | Rust crate `crates/pixia-audio` (`render_wav`) compiled to `pixia_audio.wasm`; rendered on demand in the editor |
+| Licence | CC0-1.0 (original Pixia work dedicated to public domain) |
+| Files | No committed binaries: users render pitch/length variants to WAV and add them to their project (exported with the project's licence record) |
+| Use in Pixia | Stage 16 Sound panel synth: preview waveform, render deterministic WAV via Rust, add to project through the Command Bus |
+
+Existing CC0 sound/music files in `pixia-original/audio/` are the built-in sound library (jump, coin, hurt, checkpoint, win, music, level2) and are listed with their licence in the project asset tray.
+
+Bundle note (stage 16): `kenney-match3/sprites/backgrounds/background.png` is re-encoded as a lossless 256-colour PNG (pixel-identical, 347 KB -> 150 KB) to keep the editor dist under the docs/10 6 MB budget; CC0 source unchanged.

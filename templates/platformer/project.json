@@ -1,8 +1,8 @@
 {
-  "schemaVersion": 3,
+  "schemaVersion": 4,
   "pixiaVersion": "0.1.0",
   "name": "Tiny Platformer",
-  "nextId": 67,
+  "nextId": 68,
   "scenes": [
     {
       "id": 1,
@@ -14,7 +14,7 @@
       "background": "#16223d",
       "entities": [
         {
-          "id": 30,
+          "id": 31,
           "name": "Hero",
           "components": [
             {
@@ -78,7 +78,7 @@
           ]
         },
         {
-          "id": 31,
+          "id": 32,
           "name": "Coin 1",
           "components": [
             {
@@ -127,7 +127,7 @@
           ]
         },
         {
-          "id": 32,
+          "id": 33,
           "name": "Coin 2",
           "components": [
             {
@@ -176,7 +176,7 @@
           ]
         },
         {
-          "id": 33,
+          "id": 34,
           "name": "Coin 3",
           "components": [
             {
@@ -225,7 +225,7 @@
           ]
         },
         {
-          "id": 34,
+          "id": 35,
           "name": "Coin 4",
           "components": [
             {
@@ -274,7 +274,7 @@
           ]
         },
         {
-          "id": 35,
+          "id": 36,
           "name": "Coin 5",
           "components": [
             {
@@ -323,7 +323,7 @@
           ]
         },
         {
-          "id": 36,
+          "id": 37,
           "name": "Coin 6",
           "components": [
             {
@@ -372,7 +372,7 @@
           ]
         },
         {
-          "id": 37,
+          "id": 38,
           "name": "Coin 7",
           "components": [
             {
@@ -421,7 +421,7 @@
           ]
         },
         {
-          "id": 38,
+          "id": 39,
           "name": "Slime",
           "components": [
             {
@@ -464,7 +464,7 @@
           ]
         },
         {
-          "id": 39,
+          "id": 40,
           "name": "Checkpoint",
           "components": [
             {
@@ -503,11 +503,18 @@
               "tags": [
                 "checkpoint"
               ]
+            },
+            {
+              "type": "soundEmitter",
+              "clip": "checkpoint",
+              "volume": 0.35,
+              "loop": false,
+              "spatial": true
             }
           ]
         },
         {
-          "id": 40,
+          "id": 41,
           "name": "Goal",
           "components": [
             {
@@ -1255,7 +1262,7 @@
           "chunks": []
         },
         {
-          "id": 24,
+          "id": 25,
           "name": "Foreground",
           "kind": "foreground",
           "tileSize": 32,
@@ -1282,10 +1289,11 @@
             "zoom": 1.15
           }
         ]
-      }
+      },
+      "music": 23
     },
     {
-      "id": 25,
+      "id": 26,
       "name": "Level 2",
       "size": {
         "width": 1280,
@@ -1294,7 +1302,7 @@
       "background": "#1a2540",
       "entities": [
         {
-          "id": 41,
+          "id": 42,
           "name": "Hero",
           "components": [
             {
@@ -1358,7 +1366,7 @@
           ]
         },
         {
-          "id": 42,
+          "id": 43,
           "name": "Coin 1",
           "components": [
             {
@@ -1407,7 +1415,7 @@
           ]
         },
         {
-          "id": 43,
+          "id": 44,
           "name": "Coin 2",
           "components": [
             {
@@ -1456,7 +1464,7 @@
           ]
         },
         {
-          "id": 44,
+          "id": 45,
           "name": "Coin 3",
           "components": [
             {
@@ -1505,7 +1513,7 @@
           ]
         },
         {
-          "id": 45,
+          "id": 46,
           "name": "Coin 4",
           "components": [
             {
@@ -1554,7 +1562,7 @@
           ]
         },
         {
-          "id": 46,
+          "id": 47,
           "name": "Coin 5",
           "components": [
             {
@@ -1603,7 +1611,7 @@
           ]
         },
         {
-          "id": 47,
+          "id": 48,
           "name": "Coin 6",
           "components": [
             {
@@ -1652,7 +1660,7 @@
           ]
         },
         {
-          "id": 48,
+          "id": 49,
           "name": "Coin 7",
           "components": [
             {
@@ -1701,7 +1709,7 @@
           ]
         },
         {
-          "id": 49,
+          "id": 50,
           "name": "Slime",
           "components": [
             {
@@ -1744,7 +1752,7 @@
           ]
         },
         {
-          "id": 50,
+          "id": 51,
           "name": "Checkpoint",
           "components": [
             {
@@ -1783,11 +1791,18 @@
               "tags": [
                 "checkpoint"
               ]
+            },
+            {
+              "type": "soundEmitter",
+              "clip": "checkpoint",
+              "volume": 0.35,
+              "loop": false,
+              "spatial": true
             }
           ]
         },
         {
-          "id": 51,
+          "id": 52,
           "name": "Goal",
           "components": [
             {
@@ -1832,7 +1847,7 @@
       ],
       "layers": [
         {
-          "id": 26,
+          "id": 27,
           "name": "Ground",
           "kind": "ground",
           "tileSize": 32,
@@ -2509,7 +2524,7 @@
           ]
         },
         {
-          "id": 27,
+          "id": 28,
           "name": "Decoration",
           "kind": "decoration",
           "tileSize": 32,
@@ -2520,7 +2535,7 @@
           "chunks": []
         },
         {
-          "id": 28,
+          "id": 29,
           "name": "Collision",
           "kind": "collision",
           "tileSize": 32,
@@ -2530,7 +2545,7 @@
           "chunks": []
         },
         {
-          "id": 29,
+          "id": 30,
           "name": "Foreground",
           "kind": "foreground",
           "tileSize": 32,
@@ -2557,7 +2572,8 @@
             "zoom": 1.12
           }
         ]
-      }
+      },
+      "music": 24
     }
   ],
   "assets": [
@@ -2706,6 +2722,14 @@
       "path": "assets-cc0/pixia-original/audio/music.wav",
       "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
       "licence": "CC0-1.0"
+    },
+    {
+      "id": 24,
+      "name": "Level 2 Music",
+      "kind": "music",
+      "path": "assets-cc0/pixia-original/audio/level2.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
     }
   ],
   "variables": [
@@ -2723,7 +2747,7 @@
   ],
   "behaviours": [
     {
-      "id": 52,
+      "id": 53,
       "name": "Game Rules",
       "owner": null,
       "cards": [
@@ -2855,25 +2879,9 @@
       ]
     },
     {
-      "id": 53,
-      "name": "Slime Patrol 1",
-      "owner": 38,
-      "cards": [
-        {
-          "trigger": {
-            "type": "onUpdate"
-          },
-          "action": {
-            "type": "patrol",
-            "speed": 55.0
-          }
-        }
-      ]
-    },
-    {
       "id": 54,
-      "name": "Slime Patrol 2",
-      "owner": 49,
+      "name": "Slime Patrol 1",
+      "owner": 39,
       "cards": [
         {
           "trigger": {
@@ -2888,8 +2896,24 @@
     },
     {
       "id": 55,
+      "name": "Slime Patrol 2",
+      "owner": 50,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onUpdate"
+          },
+          "action": {
+            "type": "patrol",
+            "speed": 55.0
+          }
+        }
+      ]
+    },
+    {
+      "id": 56,
       "name": "Hero Respawn 1",
-      "owner": 30,
+      "owner": 31,
       "cards": [
         {
           "trigger": {
@@ -2913,9 +2937,9 @@
       ]
     },
     {
-      "id": 56,
+      "id": 57,
       "name": "Hero Respawn 2",
-      "owner": 41,
+      "owner": 42,
       "cards": [
         {
           "trigger": {
@@ -2923,7 +2947,7 @@
           },
           "action": {
             "type": "changeScene",
-            "scene": 25
+            "scene": 26
           }
         },
         {
@@ -2939,9 +2963,9 @@
       ]
     },
     {
-      "id": 57,
+      "id": 58,
       "name": "Level 1 Goal",
-      "owner": 40,
+      "owner": 41,
       "cards": [
         {
           "trigger": {
@@ -2950,7 +2974,7 @@
           },
           "action": {
             "type": "changeScene",
-            "scene": 25
+            "scene": 26
           }
         },
         {
@@ -2967,9 +2991,9 @@
       ]
     },
     {
-      "id": 58,
+      "id": 59,
       "name": "Level 2 Goal",
-      "owner": 51,
+      "owner": 52,
       "cards": [
         {
           "trigger": {
@@ -2996,7 +3020,7 @@
   ],
   "animations": [
     {
-      "id": 59,
+      "id": 60,
       "name": "Hero Idle",
       "asset": 11,
       "frames": [
@@ -3006,7 +3030,7 @@
       "loopMode": "loop"
     },
     {
-      "id": 60,
+      "id": 61,
       "name": "Hero Run",
       "asset": 11,
       "frames": [
@@ -3023,7 +3047,7 @@
       ]
     },
     {
-      "id": 61,
+      "id": 62,
       "name": "Hero Jump",
       "asset": 11,
       "frames": [
@@ -3033,7 +3057,7 @@
       "loopMode": "once"
     },
     {
-      "id": 62,
+      "id": 63,
       "name": "Hero Fall",
       "asset": 11,
       "frames": [
@@ -3043,7 +3067,7 @@
       "loopMode": "once"
     },
     {
-      "id": 63,
+      "id": 64,
       "name": "Slime Idle",
       "asset": 12,
       "frames": [
@@ -3056,14 +3080,14 @@
   ],
   "stateMachines": [
     {
-      "id": 64,
+      "id": 65,
       "name": "Hero",
       "owner": null,
       "initial": "idle",
       "states": [
         {
           "name": "idle",
-          "animation": 59,
+          "animation": 60,
           "transitions": [
             {
               "to": "jump",
@@ -3087,7 +3111,7 @@
         },
         {
           "name": "run",
-          "animation": 60,
+          "animation": 61,
           "transitions": [
             {
               "to": "jump",
@@ -3111,7 +3135,7 @@
         },
         {
           "name": "jump",
-          "animation": 61,
+          "animation": 62,
           "transitions": [
             {
               "to": "fall",
@@ -3129,7 +3153,7 @@
         },
         {
           "name": "fall",
-          "animation": 62,
+          "animation": 63,
           "transitions": [
             {
               "to": "run",
@@ -3148,27 +3172,27 @@
       ]
     },
     {
-      "id": 65,
+      "id": 66,
       "name": "Slime 1",
-      "owner": 38,
+      "owner": 39,
       "initial": "idle",
       "states": [
         {
           "name": "idle",
-          "animation": 63,
+          "animation": 64,
           "transitions": []
         }
       ]
     },
     {
-      "id": 66,
+      "id": 67,
       "name": "Slime 2",
-      "owner": 49,
+      "owner": 50,
       "initial": "idle",
       "states": [
         {
           "name": "idle",
-          "animation": 63,
+          "animation": 64,
           "transitions": []
         }
       ]

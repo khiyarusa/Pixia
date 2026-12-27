@@ -237,3 +237,5 @@ html[dir='rtl'] .bar span { animation-direction: alternate-reverse; }
 @media (prefers-reduced-motion: reduce) {
   .screen-card, .bar span { animation: none; }
 }
+
+.audio-start-hint{margin:-2px 0 10px;font-size:12px;font-weight:700;color:#8fe3ff;}

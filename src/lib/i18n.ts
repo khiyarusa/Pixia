@@ -2,6 +2,7 @@ export type Lang = 'fa' | 'en';
 export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
 export type RailSection = 'scene' | 'assets' | 'animation' | 'behaviour' | 'sound' | 'ai';
+export type SynthPresetId = 'jump' | 'coin' | 'hit' | 'explosion' | 'powerup' | 'laser' | 'click' | 'step' | 'checkpoint' | 'select';
 export type ToolId = 'select' | 'brush' | 'fill' | 'rect' | 'eraser' | 'eyedropper';
 export type BehaviourTriggerId =
   | 'onStart'
@@ -20,6 +21,8 @@ export type BehaviourActionId =
   | 'changeScene'
   | 'reachGoal'
   | 'playSound'
+  | 'stopSound'
+  | 'playMusic'
   | 'destroySelf'
   | 'patrol'
   | 'cameraShake'
@@ -48,6 +51,7 @@ export interface BehaviourUiCopy {
   scene: string;
   clip: string;
   volume: string;
+  crossfade: string;
   strength: string;
   duration: string;
   panX: string;
@@ -265,6 +269,34 @@ export interface EditorCopy {
     minimap: string;
     lockedHint: string;
   };
+  soundUi: {
+    title: string;
+    subtitle: string;
+    busesTitle: string;
+    master: string;
+    music: string;
+    sfx: string;
+    ui: string;
+    mutedOnBlur: string;
+    crossfade: string;
+    loopStart: string;
+    loopEnd: string;
+    sceneMusic: string;
+    sceneMusicNone: string;
+    libraryTitle: string;
+    libraryNote: string;
+    play: string;
+    stop: string;
+    synthTitle: string;
+    synthNote: string;
+    pitch: string;
+    length: string;
+    addToProject: string;
+    adding: string;
+    waveform: string;
+    savedToast: string;
+    presets: Record<SynthPresetId, string>;
+  };
   behaviourPreview: string;
   editorHint: string;
   undoEmpty: string;
@@ -358,6 +390,7 @@ export interface EditorCopy {
   runtimeGoal: string;
   runtimeStartSubtitle: string;
   runtimeStart: string;
+  runtimeStartHint: string;
   runtimeControls: string;
   runtimeWinTitle: string;
   runtimeWinSubtitle: string;
@@ -406,6 +439,12 @@ export interface EditorCopy {
   addCameraTarget: string;
   cameraTargetWeight: string;
   cameraTargetLookahead: string;
+  soundEmitterTitle: string;
+  addSoundEmitter: string;
+  emitterClip: string;
+  emitterVolume: string;
+  emitterLoop: string;
+  emitterSpatial: string;
   motor: Record<
     | 'moveSpeed'
     | 'jumpPower'
@@ -542,7 +581,7 @@ export const COPY: Record<Lang, Copy> = {
         assets: 'اسپرایت‌ها رو از این‌جا بکش و بذار روی صحنه؛ یا روشون کلیک کن تا وسط صحنه بیان.',
         animation: 'قاب‌های انیمیشن و ماشین حالت شخصیت‌ها این‌جاست.',
         behaviour: 'با کارت‌های «وقتی … آن‌وقت» بدون کد به بازی‌ت منطق بده.',
-        sound: 'افکت‌های صوتی و موسیقی بازی به‌زودی این‌جا جمع می‌شن.',
+        sound: 'صدا، موسیقی و افکت‌های بازی رو تنظیم کن و افکت تازه بساز.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
       },
       comingSoon: 'به‌زودی',
@@ -845,6 +884,7 @@ export const COPY: Record<Lang, Copy> = {
       runtimeGoal: 'به هدف رسیدی!',
       runtimeStartSubtitle: 'دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.',
       runtimeStart: 'شروع بازی',
+      runtimeStartHint: 'برای شروع بزن',
       runtimeControls: 'با کلیدهای جهت‌نما یا A/D بدو، Space بپر، Shift سریع‌تر بدو.',
       runtimeWinTitle: 'بردی!',
       runtimeWinSubtitle: 'هر دو مرحله رو تموم کردی.',
@@ -905,6 +945,51 @@ export const COPY: Record<Lang, Copy> = {
       addCameraTarget: 'افزودن هدف دوربین',
       cameraTargetWeight: 'وزن',
       cameraTargetLookahead: 'نگاه به جلو',
+      soundEmitterTitle: 'منبع صدا',
+      addSoundEmitter: 'افزودن منبع صدا',
+      emitterClip: 'صدای پخش‌شده',
+      emitterVolume: 'بلندی صدا',
+      emitterLoop: 'حلقه‌ای',
+      emitterSpatial: 'جهت‌دار نسبت به دوربین',
+      soundUi: {
+        title: 'صدا و موسیقی',
+        subtitle: 'صدای بازی رو همین‌جا تنظیم کن؛ هر تغییر با یک واگرد برمی‌گرده.',
+        busesTitle: 'شاخه‌های صدا',
+        master: 'صدای کل',
+        music: 'موسیقی',
+        sfx: 'افکت‌ها',
+        ui: 'صدای منو',
+        mutedOnBlur: 'وقتی از بازی بیرون می‌ری ساکت بشه',
+        crossfade: 'محو شدن موسیقی (ثانیه)',
+        loopStart: 'شروع حلقهٔ موسیقی (ثانیه)',
+        loopEnd: 'پایان حلقهٔ موسیقی (ثانیه)',
+        sceneMusic: 'موسیقی این صحنه',
+        sceneMusicNone: 'بدون موسیقی',
+        libraryTitle: 'کتابخانهٔ صداهای CC0',
+        libraryNote: 'همهٔ صداهای این کتابخانه با مجوز CC0 ثبت شدن و فایل اصلی‌شون توی پروژه هست.',
+        play: 'پخش',
+        stop: 'توقف',
+        synthTitle: 'ساز افکت صوتی',
+        synthNote: 'پرش، سکه، انفجار و بقیه رو با گام و طول دلخواه بساز؛ فایل WAV واقعی توی Rust تولید می‌شه.',
+        pitch: 'گام صدا',
+        length: 'طول صدا (ثانیه)',
+        addToProject: 'افزودن به پروژه',
+        adding: 'در حال افزودن…',
+        waveform: 'شکل موج',
+        savedToast: 'افکت صوتی ساخته و به پروژه اضافه شد.',
+        presets: {
+          jump: 'پرش',
+          coin: 'سکه',
+          hit: 'ضربه',
+          explosion: 'انفجار',
+          powerup: 'قدرت‌گیری',
+          laser: 'لیزر',
+          click: 'کلیک',
+          step: 'قدم',
+          checkpoint: 'چک‌پوینت',
+          select: 'انتخاب',
+        },
+      },
       motor: {
         moveSpeed: 'سرعت دویدن',
         jumpPower: 'قدرت پرش',
@@ -941,6 +1026,7 @@ export const COPY: Record<Lang, Copy> = {
         scene: 'صحنه',
         clip: 'صدا',
         volume: 'بلندی',
+        crossfade: 'طول محو شدن (ثانیه)',
         strength: 'شدت لرزش',
         duration: 'مدت (ثانیه)',
         panX: 'افق هدف',
@@ -965,6 +1051,8 @@ export const COPY: Record<Lang, Copy> = {
           changeScene: 'برو به صحنهٔ بعد',
           reachGoal: 'به هدف برس',
           playSound: 'صدا پخش کن',
+          stopSound: 'صدا رو قطع کن',
+          playMusic: 'موسیقی پخش کن',
           destroySelf: 'خودش رو بردار',
           patrol: 'گشت بزن',
           cameraShake: 'دوربین بلرزه',
@@ -1056,7 +1144,7 @@ export const COPY: Record<Lang, Copy> = {
         assets: 'Drag sprites from here onto the scene, or click one to drop it in the middle.',
         animation: 'Animation frames and character state machines live here.',
         behaviour: 'Give your game logic with When/Then cards — no code.',
-        sound: 'Sound effects and game music will gather here soon.',
+        sound: 'Tune game audio and craft new sound effects.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
       },
       comingSoon: 'Coming soon',
@@ -1359,6 +1447,7 @@ export const COPY: Record<Lang, Copy> = {
       runtimeGoal: 'Goal reached!',
       runtimeStartSubtitle: 'Two short levels — grab the coins and reach the flag.',
       runtimeStart: 'Start game',
+      runtimeStartHint: 'Tap to start',
       runtimeControls: 'Run with ← → or A/D, jump with Space, hold Shift to sprint.',
       runtimeWinTitle: 'You win!',
       runtimeWinSubtitle: 'You cleared both levels.',
@@ -1419,6 +1508,51 @@ export const COPY: Record<Lang, Copy> = {
       addCameraTarget: 'Add camera target',
       cameraTargetWeight: 'Weight',
       cameraTargetLookahead: 'Lookahead',
+      soundEmitterTitle: 'Sound emitter',
+      addSoundEmitter: 'Add sound emitter',
+      emitterClip: 'Clip',
+      emitterVolume: 'Volume',
+      emitterLoop: 'Looping',
+      emitterSpatial: 'Spatial (pans with camera)',
+      soundUi: {
+        title: 'Sound & music',
+        subtitle: 'Tune the game audio here; every change is one Undo step.',
+        busesTitle: 'Audio buses',
+        master: 'Master',
+        music: 'Music',
+        sfx: 'Effects',
+        ui: 'Menu UI',
+        mutedOnBlur: 'Mute when the game loses focus',
+        crossfade: 'Music crossfade (s)',
+        loopStart: 'Music loop start (s)',
+        loopEnd: 'Music loop end (s)',
+        sceneMusic: 'Music for this scene',
+        sceneMusicNone: 'No music',
+        libraryTitle: 'CC0 sound library',
+        libraryNote: 'Every sound in this library is recorded as CC0 and shipped in the project.',
+        play: 'Play',
+        stop: 'Stop',
+        synthTitle: 'SFX synth',
+        synthNote: 'Shape jump, coin, explosion and more with pitch and length; Rust renders a real WAV.',
+        pitch: 'Pitch',
+        length: 'Length (s)',
+        addToProject: 'Add to project',
+        adding: 'Adding…',
+        waveform: 'Waveform',
+        savedToast: 'SFX rendered and added to the project.',
+        presets: {
+          jump: 'Jump',
+          coin: 'Coin',
+          hit: 'Hit',
+          explosion: 'Explosion',
+          powerup: 'Power-up',
+          laser: 'Laser',
+          click: 'Click',
+          step: 'Step',
+          checkpoint: 'Checkpoint',
+          select: 'Select',
+        },
+      },
       motor: {
         moveSpeed: 'Run speed',
         jumpPower: 'Jump power',
@@ -1455,6 +1589,7 @@ export const COPY: Record<Lang, Copy> = {
         scene: 'Scene',
         clip: 'Sound',
         volume: 'Volume',
+        crossfade: 'Crossfade (s)',
         strength: 'Shake strength',
         duration: 'Duration (s)',
         panX: 'Target X',
@@ -1479,6 +1614,8 @@ export const COPY: Record<Lang, Copy> = {
           changeScene: 'go to a scene',
           reachGoal: 'reach the goal',
           playSound: 'play a sound',
+          stopSound: 'stop the sound',
+          playMusic: 'play music',
           destroySelf: 'remove itself',
           patrol: 'patrol back and forth',
           cameraShake: 'shake the camera',

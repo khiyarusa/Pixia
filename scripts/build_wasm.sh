@@ -5,6 +5,7 @@
 # - pixia_export.wasm: HTML5 packager (atlas, strip, credits, deterministic zip)
 # - pixia_agent.wasm: agent planner/tool layer (typed Command Bus steps)
 # - pixia_store.wasm: project migration/serialize/zip/thumbnail store
+# - pixia_audio.wasm: deterministic SFX synth presets -> WAV
 # Usage: scripts/build_wasm.sh [--check]
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -47,3 +48,4 @@ build_one pixia-runtime-wasm pixia_runtime_wasm src/lib/wasm/pixia_runtime.wasm
 build_one pixia-export pixia_export src/lib/wasm/pixia_export.wasm
 build_one pixia-agent pixia_agent src/lib/wasm/pixia_agent.wasm
 build_one pixia-store pixia_store src/lib/wasm/pixia_store.wasm
+build_one pixia-audio pixia_audio src/lib/wasm/pixia_audio.wasm

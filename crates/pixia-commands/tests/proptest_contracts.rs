@@ -134,11 +134,11 @@ fn op_strategy() -> impl Strategy<Value = Op> {
         }),
         (0usize..8, name).prop_map(|(entity_idx, name)| Op::Rename { entity_idx, name }),
         (0usize..8, name).prop_map(|(scene_idx, name)| Op::RenameScene { scene_idx, name }),
-        (0usize..8, 0usize..9).prop_map(|(entity_idx, kind_idx)| Op::AddComponent {
+        (0usize..8, 0usize..10).prop_map(|(entity_idx, kind_idx)| Op::AddComponent {
             entity_idx,
             kind_idx
         }),
-        (0usize..8, 0usize..9).prop_map(|(entity_idx, kind_idx)| Op::RemoveComponent {
+        (0usize..8, 0usize..10).prop_map(|(entity_idx, kind_idx)| Op::RemoveComponent {
             entity_idx,
             kind_idx
         }),
@@ -168,6 +168,10 @@ fn default_component(kind: ComponentKind) -> Option<Component> {
             tags: vec!["enemy".into()],
         })),
         ComponentKind::CameraTarget => Some(Component::CameraTarget(CameraTarget::default())),
+        ComponentKind::SoundEmitter => Some(Component::SoundEmitter(pixia_ir::SoundEmitter {
+            clip: "coin".into(),
+            ..pixia_ir::SoundEmitter::default()
+        })),
     }
 }
 

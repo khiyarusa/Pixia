@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 7;
+pub const ABI_VERSION: u32 = 8;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -225,6 +225,109 @@ pub extern "C" fn pixia_runtime_last_sound_ptr() -> *const u8 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_last_sound_len() -> u32 {
     with_engine(|| 0, |engine| engine.last_sound_len() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_sound_kind() -> u32 {
+    with_engine(|| 0, |engine| engine.last_sound_kind())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_sound_volume() -> f32 {
+    with_engine(|| 1.0, |engine| engine.last_sound_volume())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_sound_pan() -> f32 {
+    with_engine(|| 0.0, |engine| engine.last_sound_pan())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_sound_crossfade() -> f32 {
+    with_engine(|| 0.0, |engine| engine.last_sound_crossfade())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_stop_serial() -> u32 {
+    with_engine(|| 0, |engine| engine.sound_stop_serial())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_stop_ptr() -> *const u8 {
+    ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.last_stop_ptr(),
+        None => std::ptr::null(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_last_stop_len() -> u32 {
+    with_engine(|| 0, |engine| engine.last_stop_len() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_emitter_count() -> u32 {
+    with_engine(|| 0, |engine| engine.sound_emitter_count() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_emitter_id(index: u32) -> u32 {
+    with_engine(
+        || 0,
+        |engine| {
+            engine
+                .sound_emitter_id(index as usize)
+                .map_or(0, |id| id.raw() as u32)
+        },
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_emitter_clip_ptr(index: u32) -> *const u8 {
+    ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.sound_emitter_clip_ptr(index as usize),
+        None => std::ptr::null(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_emitter_clip_len(index: u32) -> u32 {
+    with_engine(
+        || 0,
+        |engine| engine.sound_emitter_clip_len(index as usize) as u32,
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_emitter_volume(index: u32) -> f32 {
+    with_engine(|| 0.0, |engine| engine.sound_emitter_volume(index as usize))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_emitter_pan(index: u32) -> f32 {
+    with_engine(|| 0.0, |engine| engine.sound_emitter_pan(index as usize))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_sound_emitter_loop(index: u32) -> u32 {
+    with_engine(
+        || 0,
+        |engine| u32::from(engine.sound_emitter_looping(index as usize)),
+    )
 }
 
 #[cfg(target_arch = "wasm32")]

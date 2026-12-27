@@ -3,7 +3,8 @@
   import { COPY, type Lang } from './i18n';
   import type { ProjectDto } from './bridge';
   import { assetUrl, loadAssetImages } from './assets';
-  import { musicUrl, soundUrl } from './audio';
+  import { projectClipResolver } from './audio';
+  import { defaultAudioBusSettings, GameAudio } from './gameAudio';
   import Icon from './Icon.svelte';
   import {
     buildAtlasCanvas,
@@ -34,7 +35,7 @@
 
   let runToken = 0;
   let cleanupRun: (() => void) | null = null;
-  let musicEl: HTMLAudioElement | null = null;
+  let audioEngine: GameAudio | null = null;
 
   function formatVariable(value: number | undefined): string {
     if (value === undefined || !Number.isFinite(value)) return '0';
@@ -51,37 +52,23 @@
   }
 
   function stopMusic(): void {
-    if (musicEl) {
-      musicEl.pause();
-      musicEl = null;
-    }
+    audioEngine?.dispose();
+    audioEngine = null;
   }
 
-  function playMusic(): void {
-    const url = musicUrl();
-    if (!url) return;
-    try {
-      stopMusic();
-      const audio = new Audio(url);
-      audio.loop = true;
-      audio.volume = 0.32;
-      musicEl = audio;
-      void audio.play().catch(() => undefined);
-    } catch {
-      // Audio is best-effort; the deterministic game logic already ran.
-    }
-  }
-
-  function playClip(clip: string): void {
-    try {
-      const url = soundUrl(clip);
-      if (!url) return;
-      const audio = new Audio(url);
-      audio.volume = clip === 'music' ? 0.32 : 0.72;
-      void audio.play().catch(() => undefined);
-    } catch {
-      // Ignore autoplay/audio failures; gameplay stays deterministic.
-    }
+  function writeAudioDebug(audio: GameAudio, wrapper: HTMLDivElement): void {
+    const state = audio.debugState();
+    wrapper.setAttribute('data-audio-context', state.context);
+    wrapper.setAttribute('data-audio-unlocked', state.unlocked ? 'true' : 'false');
+    wrapper.setAttribute('data-audio-music', state.music);
+    wrapper.setAttribute('data-audio-voices', String(state.voices));
+    wrapper.setAttribute('data-audio-emitters', String(state.emitters));
+    wrapper.setAttribute(
+      'data-audio-buses',
+      [state.buses.master, state.buses.music, state.buses.sfx, state.buses.ui]
+        .map((value) => value.toFixed(2))
+        .join(','),
+    );
   }
 
   let runtimeRef: RuntimeShell | null = null;
@@ -89,7 +76,7 @@
   function startGame(): void {
     if (!runtimeRef) return;
     started = true;
-    playMusic();
+    audioEngine?.unlock();
     if (canFreeze()) runtimeRef.renderStill();
     else runtimeRef.start();
   }
@@ -135,7 +122,13 @@
       const renderer = new RuntimeRenderer(canvas, engine.data, atlas, force2d);
       rendererKind = renderer.kind;
       variableNames = engine.data.variables.map((variable) => variable.name);
-      let lastSoundSerial = 0;
+      const audio = new GameAudio(
+        { ...defaultAudioBusSettings(), ...(engine.data.audio ?? {}) },
+        projectClipResolver(project.assets),
+        () => writeAudioDebug(audio, wrapper),
+      );
+      audioEngine = audio;
+      writeAudioDebug(audio, wrapper);
       const runtime = new RuntimeShell(
         canvas,
         engine,
@@ -143,10 +136,6 @@
         (next) => {
           stats = next;
           rendererKind = next.renderer;
-          if (next.soundSerial !== lastSoundSerial) {
-            lastSoundSerial = next.soundSerial;
-            if (next.soundSerial > 0 && next.lastSound) playClip(next.lastSound);
-          }
           if (next.goalReached) runtime.stop();
         },
         (camera) => {
@@ -158,6 +147,7 @@
             Math.hypot(camera.shakeX, camera.shakeY).toFixed(3),
           );
         },
+        audio,
       );
       runtimeRef = runtime;
       const resize = (): void => {
@@ -257,6 +247,7 @@
         <span class="screen-mark"><Icon name="logo" size={26} /> Pixia</span>
         <h2>{t.templateName}</h2>
         <p>{t.runtimeStartSubtitle}</p>
+        <p class="audio-start-hint" data-testid="audio-start-hint">{t.runtimeStartHint}</p>
         <button
           type="button"
           class="screen-btn"
@@ -700,5 +691,13 @@
     .screen-btn {
       transition: none;
     }
+  }
+
+  .audio-start-hint {
+    margin: -2px 0 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #8fe3ff;
+    letter-spacing: 0.01em;
   }
 </style>

@@ -2451,6 +2451,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "pixia-audio"
+version = "0.1.0"
+
+[[package]]
 name = "pixia-commands"
 version = "0.1.0"
 dependencies = [

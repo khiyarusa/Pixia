@@ -1,7 +1,7 @@
 use pixia_ir::{
-    Animation, AutotileMode, Behaviour, BehaviourCard, CameraSettings, Component, ComponentKind,
-    Entity, FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell, TileLayer,
-    TileProperties, TilePropertiesEntry, Transform, ValidationError,
+    Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, CameraSettings, Component,
+    ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell,
+    TileLayer, TileProperties, TilePropertiesEntry, Transform, ValidationError,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -204,6 +204,8 @@ pub enum ChangeKind {
     LayerSettingsUpdated,
     TilePropertiesUpdated,
     SceneCameraUpdated,
+    AudioSettingsUpdated,
+    SceneMusicUpdated,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -349,6 +351,14 @@ pub enum Command {
     SetSceneCamera {
         scene: Id,
         camera: CameraSettings,
+    },
+    SetAudioSettings {
+        settings: AudioSettings,
+    },
+    SetSceneMusic {
+        scene: Id,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        music: Option<Id>,
     },
 }
 
@@ -956,6 +966,19 @@ impl Command {
                 }
                 project.scenes[si].camera = camera.clone();
             }
+            Self::SetAudioSettings { settings } => {
+                if project.audio == *settings {
+                    return Err(CommandError::NoChange);
+                }
+                project.audio = settings.clone();
+            }
+            Self::SetSceneMusic { scene, music } => {
+                let si = scene_idx(project, *scene)?;
+                if project.scenes[si].music == *music {
+                    return Err(CommandError::NoChange);
+                }
+                project.scenes[si].music = *music;
+            }
         }
         Ok(())
     }
@@ -1000,6 +1023,8 @@ impl IrCommand for Command {
             Self::SetLayerSettings { .. } => "تغییر تنظیمات لایه".to_string(),
             Self::SetTileProperties { tile, .. } => format!("تغییر ویژگی کاشی {tile}"),
             Self::SetSceneCamera { .. } => "تنظیم دوربین صحنه".to_string(),
+            Self::SetAudioSettings { .. } => "تنظیم صدای بازی".to_string(),
+            Self::SetSceneMusic { .. } => "انتخاب موسیقی صحنه".to_string(),
         }
     }
 
@@ -1047,6 +1072,8 @@ impl IrCommand for Command {
             Self::SetLayerSettings { .. } => "Change layer settings".to_string(),
             Self::SetTileProperties { tile, .. } => format!("Change tile {tile} properties"),
             Self::SetSceneCamera { .. } => "Adjust scene camera".to_string(),
+            Self::SetAudioSettings { .. } => "Adjust game audio".to_string(),
+            Self::SetSceneMusic { .. } => "Choose scene music".to_string(),
         }
     }
 
@@ -1319,6 +1346,16 @@ impl IrCommand for Command {
                     camera: before.scenes[si].camera.clone(),
                 })
             }
+            Self::SetAudioSettings { .. } => Ok(Self::SetAudioSettings {
+                settings: before.audio.clone(),
+            }),
+            Self::SetSceneMusic { scene, .. } => {
+                let si = scene_idx(before, *scene)?;
+                Ok(Self::SetSceneMusic {
+                    scene: *scene,
+                    music: before.scenes[si].music,
+                })
+            }
         }
     }
 
@@ -1480,6 +1517,12 @@ impl IrCommand for Command {
             }
             Self::SetSceneCamera { scene, .. } => {
                 vec![ChangeEvent::new(ChangeKind::SceneCameraUpdated).in_scene(*scene)]
+            }
+            Self::SetAudioSettings { .. } => {
+                vec![ChangeEvent::new(ChangeKind::AudioSettingsUpdated)]
+            }
+            Self::SetSceneMusic { scene, .. } => {
+                vec![ChangeEvent::new(ChangeKind::SceneMusicUpdated).in_scene(*scene)]
             }
         }
     }

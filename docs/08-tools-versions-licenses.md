@@ -72,7 +72,7 @@ exactly in `package.json`, `package-lock.json`, `rust-toolchain.toml` and
 | Font | Version | Licence | Source | Files |
 |------|---------|---------|--------|-------|
 | Vazirmatn variable | v33.003 (2026-12-25 check) | SIL OFL 1.1 | https://github.com/rastikerdar/vazirmatn/releases/tag/v33.003 | `public/fonts/Vazirmatn-Variable.woff2`, `public/fonts/OFL-Vazirmatn.txt` |
-| Inter variable | v4.1 (2026-12-25 check) | SIL OFL 1.1 | https://github.com/rsms/inter/releases/tag/v4.1 | `public/fonts/Inter-Variable.woff2`, `public/fonts/OFL-Inter.txt` |
+| Inter variable | v4.1 (2026-12-25 check; Latin/Latin-1/punctuation/arrows subset v4.1 by fontTools 4.46.0 on 2026-12-27, 352 KB -> 103 KB raw, variable axis kept) | SIL OFL 1.1 | https://github.com/rsms/inter/releases/tag/v4.1 | `public/fonts/Inter-Variable.woff2`, `public/fonts/OFL-Inter.txt` |
 
 ## Rust crates (pinned exact at first use, stage 00)
 

@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// Version of the typed Tauri bridge message schema (docs/01, stage 01).
 pub const BRIDGE_SCHEMA_VERSION: u32 = 1;
@@ -76,6 +76,8 @@ pub enum ValidationError {
     InvalidStateMachine { machine: Id, reason: String },
     #[error("scene {scene} camera is invalid: {reason}")]
     InvalidCamera { scene: Id, reason: String },
+    #[error("audio settings are invalid: {reason}")]
+    InvalidAudio { reason: String },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -97,6 +99,8 @@ pub struct Project {
     pub state_machines: Vec<StateMachine>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tile_properties: Vec<TilePropertiesEntry>,
+    #[serde(default, skip_serializing_if = "AudioSettings::is_default")]
+    pub audio: AudioSettings,
 }
 
 impl Default for Project {
@@ -120,6 +124,7 @@ impl Project {
             animations: Vec::new(),
             state_machines: Vec::new(),
             tile_properties: Vec::new(),
+            audio: AudioSettings::default(),
         }
     }
 
@@ -144,6 +149,28 @@ impl Project {
         }
         if self.name.trim().is_empty() {
             return Err(ValidationError::EmptyProjectName);
+        }
+        let audio = &self.audio;
+        let audio_ok = [
+            audio.master_volume,
+            audio.music_volume,
+            audio.sfx_volume,
+            audio.ui_volume,
+        ]
+        .iter()
+        .all(|volume| volume.is_finite() && (0.0..=1.0).contains(volume))
+            && audio.crossfade.is_finite()
+            && (0.0..=5.0).contains(&audio.crossfade)
+            && audio.loop_start.is_finite()
+            && audio.loop_start >= 0.0
+            && audio.loop_end.is_finite()
+            && audio.loop_end >= 0.0
+            && (audio.loop_end == 0.0 || audio.loop_end > audio.loop_start);
+        if !audio_ok {
+            return Err(ValidationError::InvalidAudio {
+                reason: "volumes must be 0..1, crossfade 0..5, loop end after loop start"
+                    .to_string(),
+            });
         }
 
         let mut seen_ids = BTreeSet::new();
@@ -238,6 +265,24 @@ impl Project {
         for asset in &self.assets {
             register(asset.id, &mut seen_ids, &mut max_id)?;
             asset_ids.insert(asset.id);
+        }
+        let music_ids: BTreeSet<Id> = self
+            .assets
+            .iter()
+            .filter(|asset| asset.kind == AssetKind::Music)
+            .map(|asset| asset.id)
+            .collect();
+        for scene in &self.scenes {
+            if let Some(music) = scene.music {
+                if !music_ids.contains(&music) {
+                    return Err(ValidationError::InvalidAudio {
+                        reason: format!(
+                            "scene {} music asset {music} does not exist or is not a Music asset",
+                            scene.id
+                        ),
+                    });
+                }
+            }
         }
         for variable in &self.variables {
             register(variable.id, &mut seen_ids, &mut max_id)?;
@@ -792,8 +837,24 @@ fn validate_behaviour_card(
             if clip.trim().is_empty() {
                 return Err(fail("sound clip must not be empty".to_string()));
             }
+            if clip.len() > 80 {
+                return Err(fail("sound clip name is too long".to_string()));
+            }
             if !volume.is_finite() || !(0.0..=1.0).contains(volume) {
                 return Err(fail("sound volume must be between 0 and 1".to_string()));
+            }
+        }
+        BehaviourAction::StopSound { clip } => {
+            if clip.len() > 80 {
+                return Err(fail("sound clip name is too long".to_string()));
+            }
+        }
+        BehaviourAction::PlayMusic { clip, crossfade } => {
+            if clip.trim().is_empty() {
+                return Err(fail("music clip must not be empty".to_string()));
+            }
+            if !crossfade.is_finite() || !(0.0..=5.0).contains(crossfade) {
+                return Err(fail("music crossfade must be between 0 and 5".to_string()));
             }
         }
         BehaviourAction::CameraShake { strength, duration } => {
@@ -941,6 +1002,23 @@ fn validate_component(
                     entity,
                     path: "cameraTarget.lookahead".to_string(),
                     reason: "must be between 0 and 500".to_string(),
+                });
+            }
+        }
+        Component::SoundEmitter(c) => {
+            if c.clip.trim().is_empty() {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "soundEmitter.clip".to_string(),
+                    reason: "must not be empty".to_string(),
+                });
+            }
+            finite(entity, "soundEmitter.volume", c.volume)?;
+            if !(0.0..=1.0).contains(&c.volume) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "soundEmitter.volume".to_string(),
+                    reason: "must be between 0 and 1".to_string(),
                 });
             }
         }

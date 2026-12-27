@@ -258,4 +258,35 @@ const bass = tone(
 for (let i = 0; i < music.length; i += 1) music[i] += bass[i] ?? 0;
 writeFileSync(join(audioDir, 'music.wav'), encodeWav(music));
 
+// Stage 16: shorter, brighter level-2 loop so scene music crossfades between
+// levels. Original Pixia work (CC0), same deterministic generator.
+const level2 = tone(
+  [
+    [392, 0.16],
+    [523.25, 0.16],
+    [659.25, 0.16],
+    [523.25, 0.16],
+    [440, 0.16],
+    [587.33, 0.16],
+    [698.46, 0.16],
+    [587.33, 0.16],
+  ],
+  1.28,
+  'square',
+  0.08,
+);
+const level2Bass = tone(
+  [
+    [196, 0.32],
+    [196, 0.32],
+    [220, 0.32],
+    [220, 0.32],
+  ],
+  1.28,
+  'triangle',
+  0.09,
+);
+for (let i = 0; i < level2.length; i += 1) level2[i] += level2Bass[i] ?? 0;
+writeFileSync(join(audioDir, 'level2.wav'), encodeWav(level2));
+
 console.log('Sample assets generated: sprites + wav clips under assets-cc0/pixia-original/');

@@ -48,6 +48,8 @@
       'addToVariable',
       'changeScene',
       'playSound',
+      'stopSound',
+      'playMusic',
       'destroySelf',
       'cameraShake',
       'cameraPan',
@@ -64,13 +66,23 @@
       'cameraZoom',
       'cameraFollow',
     ],
-    onKeyPressed: ['jump', 'moveWithKeys', 'playSound', 'destroySelf', 'cameraShake'],
-    onCollide: ['takeDamage', 'playSound', 'addToVariable', 'changeScene', 'destroySelf', 'cameraShake'],
+    onKeyPressed: ['jump', 'moveWithKeys', 'playSound', 'stopSound', 'destroySelf', 'cameraShake'],
+    onCollide: [
+      'takeDamage',
+      'playSound',
+      'stopSound',
+      'addToVariable',
+      'changeScene',
+      'destroySelf',
+      'cameraShake',
+    ],
     onTriggerEnter: [
       'addToVariable',
       'reachGoal',
       'changeScene',
       'playSound',
+      'stopSound',
+      'playMusic',
       'takeDamage',
       'destroySelf',
       'cameraShake',
@@ -78,9 +90,17 @@
       'cameraZoom',
       'cameraFollow',
     ],
-    onTriggerExit: ['playSound', 'changeScene', 'addToVariable', 'destroySelf', 'cameraShake'],
-    onCollect: ['addToVariable', 'playSound', 'reachGoal', 'destroySelf', 'cameraShake'],
-    onHealthZero: ['changeScene', 'playSound', 'reachGoal', 'destroySelf', 'cameraShake'],
+    onTriggerExit: ['playSound', 'stopSound', 'changeScene', 'addToVariable', 'destroySelf', 'cameraShake'],
+    onCollect: [
+      'addToVariable',
+      'playSound',
+      'stopSound',
+      'playMusic',
+      'reachGoal',
+      'destroySelf',
+      'cameraShake',
+    ],
+    onHealthZero: ['changeScene', 'playSound', 'playMusic', 'reachGoal', 'destroySelf', 'cameraShake'],
   };
 
   const behaviour = $derived<BehaviourDto | null>(
@@ -101,6 +121,7 @@
   let builderScene = $state<number | null>(null);
   let builderClip = $state('coin');
   let builderVolume = $state('0.7');
+  let builderCrossfade = $state('0.6');
   let builderStrength = $state('0.6');
   let builderDuration = $state('0.4');
   let builderZoomValue = $state('1.2');
@@ -172,6 +193,10 @@
         return { type: 'changeScene', scene: resolveScene() };
       case 'playSound':
         return { type: 'playSound', clip: builderClip.trim(), volume: Number(builderVolume) };
+      case 'stopSound':
+        return { type: 'stopSound', clip: builderClip.trim() };
+      case 'playMusic':
+        return { type: 'playMusic', clip: builderClip.trim(), crossfade: Number(builderCrossfade) };
       case 'reachGoal':
         return { type: 'reachGoal' };
       case 'destroySelf':
@@ -233,6 +258,15 @@
           Number.isFinite(action.volume) &&
           action.volume >= 0 &&
           action.volume <= 1
+        );
+      case 'stopSound':
+        return action.clip.length <= 80;
+      case 'playMusic':
+        return (
+          action.clip.trim() !== '' &&
+          Number.isFinite(action.crossfade) &&
+          action.crossfade >= 0 &&
+          action.crossfade <= 5
         );
       case 'patrol':
         return Number.isFinite(action.speed) && action.speed >= 0;
@@ -343,6 +377,10 @@
         return { type, scene: resolveScene() };
       case 'playSound':
         return { type, clip: 'coin', volume: 0.7 };
+      case 'stopSound':
+        return { type, clip: 'coin' };
+      case 'playMusic':
+        return { type, clip: 'music', crossfade: 0.6 };
       case 'reachGoal':
         return { type };
       case 'destroySelf':
@@ -667,6 +705,40 @@
                   }
                 }}
               />
+            {:else if card.action.type === 'stopSound'}
+              <input
+                type="text"
+                value={card.action.clip}
+                data-testid="card-{index}-clip"
+                aria-label={copy.clip}
+                placeholder={copy.clip}
+                onchange={(event) => setCardActionPatch(index, { clip: event.currentTarget.value })}
+              />
+            {:else if card.action.type === 'playMusic'}
+              <input
+                type="text"
+                value={card.action.clip}
+                data-testid="card-{index}-clip"
+                aria-label={copy.clip}
+                placeholder={copy.clip}
+                onchange={(event) => setCardActionPatch(index, { clip: event.currentTarget.value })}
+              />
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                max="5"
+                value={card.action.crossfade}
+                data-testid="card-{index}-crossfade"
+                aria-label={copy.crossfade}
+                title={copy.crossfade}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0 && value <= 5) {
+                    setCardActionPatch(index, { crossfade: value });
+                  }
+                }}
+              />
             {:else if card.action.type === 'cameraShake'}
               <input
                 type="number"
@@ -957,6 +1029,33 @@
               data-testid="builder-volume"
               value={builderVolume}
               oninput={(event) => updateBuilderNumber((v) => (builderVolume = v), event)}
+            />
+          </label>
+        {/if}
+        {#if builderAction === 'stopSound' || builderAction === 'playMusic'}
+          <label class="inline-field">
+            <span>{copy.clip}</span>
+            <input
+              type="text"
+              data-testid="builder-clip"
+              value={builderClip}
+              oninput={(event) => {
+                builderClip = event.currentTarget.value;
+              }}
+            />
+          </label>
+        {/if}
+        {#if builderAction === 'playMusic'}
+          <label class="inline-field">
+            <span>{copy.crossfade}</span>
+            <input
+              type="number"
+              min="0"
+              max="5"
+              step="0.1"
+              data-testid="builder-crossfade"
+              value={builderCrossfade}
+              oninput={(event) => updateBuilderNumber((v) => (builderCrossfade = v), event)}
             />
           </label>
         {/if}

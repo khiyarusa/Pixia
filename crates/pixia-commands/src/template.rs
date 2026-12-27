@@ -5,8 +5,8 @@ use pixia_ir::{
     default_tile_properties, AnimState, AnimTransition, Animation, AnimationBlend,
     AnimationCondition, Asset, AssetKind, AutotileMode, Behaviour, BehaviourAction, BehaviourCard,
     BehaviourTrigger, Body, BodyKind, CameraSettings, Collectible, Component, Entity, FrameEvent,
-    Health, Id, LoopMode, PlatformerMotor, Project, Scene, Size, Sprite, StateMachine, Tag,
-    TileCell, TileLayer, TileLayerKind, Transform, ZoomZone,
+    Health, Id, LoopMode, PlatformerMotor, Project, Scene, Size, SoundEmitter, Sprite,
+    StateMachine, Tag, TileCell, TileLayer, TileLayerKind, Transform, ZoomZone,
 };
 
 use crate::bus::CommandBus;
@@ -275,6 +275,11 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
             "assets-cc0/pixia-original/audio/music.wav",
             AssetKind::Music,
         ),
+        (
+            "Level 2 Music",
+            "assets-cc0/pixia-original/audio/level2.wav",
+            AssetKind::Music,
+        ),
     ] {
         add_asset(&mut bus, asset_name, kind, path, 1)?;
     }
@@ -286,6 +291,18 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         .find(|variable| variable.name == "coins")
         .map(|variable| variable.id)
         .expect("starter project has coins variable");
+    let music_id = project
+        .assets
+        .iter()
+        .find(|asset| asset.name == "Music")
+        .map(|asset| asset.id)
+        .expect("starter platformer adds music asset");
+    let level2_music_id = project
+        .assets
+        .iter()
+        .find(|asset| asset.name == "Level 2 Music")
+        .map(|asset| asset.id)
+        .expect("starter platformer adds level 2 music asset");
     let level1_id = project.scenes[0].id;
     let level1_ground = project.scenes[0]
         .layers
@@ -369,6 +386,10 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                     }],
                     ..CameraSettings::default()
                 },
+            },
+            Command::SetSceneMusic {
+                scene: level1_id,
+                music: Some(music_id),
             },
         ],
     )?;
@@ -472,6 +493,10 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                     }],
                     ..CameraSettings::default()
                 },
+            },
+            Command::SetSceneMusic {
+                scene: level2_id,
+                music: Some(level2_music_id),
             },
         ],
     )?;
@@ -586,6 +611,12 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         vec![
             sprite(checkpoint_asset),
             trigger_body(32.0, 48.0, 16),
+            Component::SoundEmitter(SoundEmitter {
+                clip: "checkpoint".into(),
+                volume: 0.35,
+                looping: false,
+                spatial: true,
+            }),
             tag(&["checkpoint"]),
         ],
     )?;
@@ -673,6 +704,12 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         vec![
             sprite(checkpoint_asset),
             trigger_body(32.0, 48.0, 16),
+            Component::SoundEmitter(SoundEmitter {
+                clip: "checkpoint".into(),
+                volume: 0.35,
+                looping: false,
+                spatial: true,
+            }),
             tag(&["checkpoint"]),
         ],
     )?;

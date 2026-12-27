@@ -378,6 +378,17 @@ impl Default for CameraRuntime {
 }
 
 #[derive(Debug, Clone)]
+struct EmitterRuntime {
+    id: Id,
+    clip: String,
+    volume: f32,
+    looping: bool,
+    spatial: bool,
+    pan: f32,
+    out_volume: f32,
+}
+
+#[derive(Debug, Clone)]
 pub struct RuntimeEngine {
     sim: Simulation,
     data: BakedData,
@@ -397,6 +408,13 @@ pub struct RuntimeEngine {
     changed_scene: Option<Id>,
     sound_serial: u32,
     last_sound: String,
+    last_sound_kind: u32,
+    last_sound_volume: f32,
+    last_sound_pan: f32,
+    last_sound_crossfade: f32,
+    stop_serial: u32,
+    last_stop: String,
+    emitters: Vec<EmitterRuntime>,
     seed: u64,
     active_scene: usize,
     pending_scene: Option<usize>,
@@ -458,6 +476,13 @@ impl RuntimeEngine {
             changed_scene: None,
             sound_serial: 0,
             last_sound: String::new(),
+            last_sound_kind: 0,
+            last_sound_volume: 1.0,
+            last_sound_pan: 0.0,
+            last_sound_crossfade: 0.0,
+            stop_serial: 0,
+            last_stop: String::new(),
+            emitters: Vec::new(),
             seed,
             active_scene: 0,
             pending_scene: None,
@@ -470,6 +495,7 @@ impl RuntimeEngine {
             camera: CameraRuntime::default(),
         };
         engine.reset_camera();
+        engine.reset_emitters();
         engine.machines = engine.build_machines();
         engine.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         engine.flush_pending_deaths();
@@ -736,6 +762,7 @@ impl RuntimeEngine {
         self.damage_cooldown = 0;
         self.reset_animations();
         self.reset_camera();
+        self.reset_emitters();
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
         self.pending_scene = None;
@@ -761,6 +788,31 @@ impl RuntimeEngine {
             zoom_override: None,
             follow_override: None,
         };
+    }
+
+    fn reset_emitters(&mut self) {
+        self.emitters.clear();
+        let Some(scene) = self.data.scenes.get(self.active_scene) else {
+            return;
+        };
+        for entity in &scene.entities {
+            if let Some(Component::SoundEmitter(emitter)) = entity
+                .components
+                .iter()
+                .find(|component| matches!(component, Component::SoundEmitter(_)))
+            {
+                let volume = emitter.volume.clamp(0.0, 1.0);
+                self.emitters.push(EmitterRuntime {
+                    id: entity.id,
+                    clip: emitter.clip.clone(),
+                    volume,
+                    looping: emitter.looping,
+                    spatial: emitter.spatial,
+                    pan: 0.0,
+                    out_volume: volume,
+                });
+            }
+        }
     }
 
     fn resolve_follow_target(&self, target: &str) -> Option<Option<Id>> {
@@ -974,6 +1026,30 @@ impl RuntimeEngine {
         } else {
             self.camera.shake_x = 0.0;
             self.camera.shake_y = 0.0;
+        }
+
+        // Positional sound emitters pan/attenuate relative to the view.
+        let cam_cx = self.camera.x + view_w * 0.5;
+        let half_view = (view_w * 0.5).max(1.0);
+        let sim_entities = self.sim.entities();
+        for emitter in self.emitters.iter_mut() {
+            if self.destroyed.contains(&emitter.id) {
+                emitter.out_volume = 0.0;
+                continue;
+            }
+            let Some(entity) = sim_entities.iter().find(|entity| entity.id == emitter.id) else {
+                emitter.out_volume = 0.0;
+                continue;
+            };
+            if emitter.spatial {
+                let (cx, _) = entity_center(entity);
+                let pan = ((cx - cam_cx) / half_view).clamp(-1.0, 1.0);
+                emitter.pan = pan;
+                emitter.out_volume = emitter.volume * (1.0 - 0.45 * pan.abs()).max(0.15);
+            } else {
+                emitter.pan = 0.0;
+                emitter.out_volume = emitter.volume;
+            }
         }
     }
 
@@ -1190,7 +1266,23 @@ impl RuntimeEngine {
                 if *volume > 0.0 {
                     self.sound_serial = self.sound_serial.wrapping_add(1);
                     self.last_sound = clip.clone();
+                    self.last_sound_kind = 0;
+                    self.last_sound_volume = volume.clamp(0.0, 1.0);
+                    self.last_sound_pan = 0.0;
+                    self.last_sound_crossfade = 0.0;
                 }
+            }
+            BehaviourAction::StopSound { clip } => {
+                self.stop_serial = self.stop_serial.wrapping_add(1);
+                self.last_stop = clip.clone();
+            }
+            BehaviourAction::PlayMusic { clip, crossfade } => {
+                self.sound_serial = self.sound_serial.wrapping_add(1);
+                self.last_sound = clip.clone();
+                self.last_sound_kind = 1;
+                self.last_sound_volume = 1.0;
+                self.last_sound_pan = 0.0;
+                self.last_sound_crossfade = crossfade.clamp(0.0, 5.0);
             }
             BehaviourAction::DestroySelf => {
                 if let Some(id) = owner.or(event_entity) {
@@ -1360,6 +1452,87 @@ impl RuntimeEngine {
 
     pub fn last_sound_len(&self) -> usize {
         self.last_sound.len()
+    }
+
+    pub fn last_sound_kind(&self) -> u32 {
+        self.last_sound_kind
+    }
+
+    pub fn last_sound_volume(&self) -> f32 {
+        self.last_sound_volume
+    }
+
+    pub fn last_sound_pan(&self) -> f32 {
+        self.last_sound_pan
+    }
+
+    pub fn last_sound_crossfade(&self) -> f32 {
+        self.last_sound_crossfade
+    }
+
+    pub fn sound_stop_serial(&self) -> u32 {
+        self.stop_serial
+    }
+
+    pub fn last_stop(&self) -> &str {
+        &self.last_stop
+    }
+
+    pub fn last_stop_ptr(&self) -> *const u8 {
+        self.last_stop.as_ptr()
+    }
+
+    pub fn last_stop_len(&self) -> usize {
+        self.last_stop.len()
+    }
+
+    pub fn sound_emitter_count(&self) -> usize {
+        self.emitters.len()
+    }
+
+    pub fn sound_emitter_id(&self, index: usize) -> Option<Id> {
+        self.emitters.get(index).map(|emitter| emitter.id)
+    }
+
+    pub fn sound_emitter_clip(&self, index: usize) -> Option<&str> {
+        self.emitters
+            .get(index)
+            .map(|emitter| emitter.clip.as_str())
+    }
+
+    pub fn sound_emitter_clip_ptr(&self, index: usize) -> *const u8 {
+        self.emitters
+            .get(index)
+            .map(|emitter| emitter.clip.as_ptr())
+            .unwrap_or(std::ptr::null())
+    }
+
+    pub fn sound_emitter_clip_len(&self, index: usize) -> usize {
+        self.emitters
+            .get(index)
+            .map(|emitter| emitter.clip.len())
+            .unwrap_or(0)
+    }
+
+    pub fn sound_emitter_volume(&self, index: usize) -> f32 {
+        self.emitters
+            .get(index)
+            .map(|emitter| emitter.out_volume)
+            .unwrap_or(0.0)
+    }
+
+    pub fn sound_emitter_pan(&self, index: usize) -> f32 {
+        self.emitters
+            .get(index)
+            .map(|emitter| emitter.pan)
+            .unwrap_or(0.0)
+    }
+
+    pub fn sound_emitter_looping(&self, index: usize) -> bool {
+        self.emitters
+            .get(index)
+            .map(|emitter| emitter.looping)
+            .unwrap_or(false)
     }
 
     pub fn player_health(&self) -> f32 {

@@ -37,10 +37,12 @@
     ChangeEventDto,
     CommandDto,
     EntityDto,
+    FieldValueDto,
     PlatformerMotorDto,
     ProjectDto,
     ConditionCatalogueEntryDto,
     SessionSnapshotDto,
+    SoundEmitterDto,
     SpriteDto,
     TileLayerDto,
     TilePropertiesDto,
@@ -167,6 +169,7 @@
   let AgentPanelComp = $state<LazyComp | null>(null);
   let AssetImportDialogComp = $state<LazyComp | null>(null);
   let AnimationPanelComp = $state<LazyComp | null>(null);
+  let SoundPanelComp = $state<LazyComp | null>(null);
   let PixelEditorComp = $state<LazyComp | null>(null);
   let importSeedFiles = $state<File[]>([]);
   let assetSearch = $state('');
@@ -612,6 +615,13 @@
         ) ?? null)
       : null,
   );
+  const selectedSoundEmitter = $derived<SoundEmitterDto | null>(
+    selectedEntity
+      ? (selectedEntity.components.find(
+          (component): component is SoundEmitterDto => component.type === 'soundEmitter',
+        ) ?? null)
+      : null,
+  );
   const selectedAssetUrl = $derived.by(() => {
     if (!selectedSprite || !project || selectedSprite.asset === null) return undefined;
     const asset = project.assets.find((item) => item.id === selectedSprite.asset);
@@ -633,6 +643,11 @@
     if (lastPanel === 'ai' && !AgentPanelComp) {
       void import('./AgentPanel.svelte').then((module) => {
         AgentPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'sound' && !SoundPanelComp) {
+      void import('./SoundPanel.svelte').then((module) => {
+        SoundPanelComp = module.default as unknown as LazyComp;
       });
     }
   });
@@ -1024,6 +1039,56 @@
           kind: 'cameraTarget',
           field,
           value: { type: 'number', value: clamped },
+        },
+      ],
+      `تغییر ${label}`,
+      `Edit ${label}`,
+    );
+  }
+
+  function addSoundEmitter(): void {
+    if (!selectedEntity) return;
+    const component: SoundEmitterDto = {
+      type: 'soundEmitter',
+      clip: 'coin',
+      volume: 0.8,
+      loop: false,
+      spatial: true,
+    };
+    void applyCommands(
+      [{ type: 'addComponent', entity: selectedEntity.id, component }],
+      'افزودن منبع صدا',
+      'Add sound emitter',
+    );
+  }
+
+  function editSoundEmitterField(
+    field: 'clip' | 'volume' | 'loop' | 'spatial',
+    value: string | number | boolean,
+  ): void {
+    if (!selectedEntity || !selectedSoundEmitter) return;
+    let typed: FieldValueDto;
+    if (field === 'clip') {
+      const text = String(value).trim();
+      if (text === '') return;
+      typed = { type: 'text', value: text };
+    } else if (field === 'volume') {
+      const volume = Math.max(0, Math.min(1, Number(value)));
+      if (!Number.isFinite(volume)) return;
+      typed = { type: 'number', value: volume };
+    } else {
+      typed = { type: 'bool', value: Boolean(value) };
+    }
+    if (selectedSoundEmitter[field] === typed.value) return;
+    const label = field === 'clip' ? t.emitterClip : field === 'volume' ? t.emitterVolume : field === 'loop' ? t.emitterLoop : t.emitterSpatial;
+    void applyCommands(
+      [
+        {
+          type: 'setComponentField',
+          entity: selectedEntity.id,
+          kind: 'soundEmitter',
+          field,
+          value: typed,
         },
       ],
       `تغییر ${label}`,
@@ -1817,6 +1882,67 @@
                 <span>{t.addCameraTarget}</span>
               </button>
             {/if}
+            {#if selectedSoundEmitter}
+              <section class="component-card" data-testid="sound-emitter-card">
+                <h3>{t.soundEmitterTitle}</h3>
+                <label class="field field-wide">
+                  <span>{t.emitterClip}</span>
+                  <input
+                    type="text"
+                    value={selectedSoundEmitter.clip}
+                    data-testid="emitter-clip"
+                    onchange={(event) =>
+                      editSoundEmitterField('clip', event.currentTarget.value)}
+                  />
+                </label>
+                <label class="slider-field">
+                  <span class="slider-head">
+                    <span>{t.emitterVolume}</span>
+                    <em dir="ltr">{Math.round(selectedSoundEmitter.volume * 100)}%</em>
+                  </span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={selectedSoundEmitter.volume}
+                    data-testid="emitter-volume"
+                    onchange={(event) =>
+                      editSoundEmitterField('volume', Number(event.currentTarget.value))}
+                  />
+                </label>
+                <label class="check-field">
+                  <input
+                    type="checkbox"
+                    checked={selectedSoundEmitter.loop}
+                    data-testid="emitter-loop"
+                    onchange={(event) =>
+                      editSoundEmitterField('loop', event.currentTarget.checked)}
+                  />
+                  <span>{t.emitterLoop}</span>
+                </label>
+                <label class="check-field">
+                  <input
+                    type="checkbox"
+                    checked={selectedSoundEmitter.spatial}
+                    data-testid="emitter-spatial"
+                    onchange={(event) =>
+                      editSoundEmitterField('spatial', event.currentTarget.checked)}
+                  />
+                  <span>{t.emitterSpatial}</span>
+                </label>
+              </section>
+            {:else}
+              <button
+                type="button"
+                class="component-add"
+                data-testid="add-sound-emitter"
+                onclick={addSoundEmitter}
+              >
+                <Icon name="plus" size={15} />
+                <span>{t.addSoundEmitter}</span>
+              </button>
+            {/if}
           </section>
         {:else if selection.length > 1}
           <div class="stat-card">
@@ -2402,7 +2528,14 @@
           />
         {/if}
       {:else if lastPanel === 'sound'}
-        <span class="coming-badge">{t.comingSoon}</span>
+        {#if project && SoundPanelComp}
+          <SoundPanelComp
+            {lang}
+            {project}
+            activeSceneId={activeScene?.id ?? null}
+            onApply={applyCommands}
+          ></SoundPanelComp>
+        {/if}
       {:else if lastPanel === 'ai'}
         {#if project}
           {#if AgentPanelComp}
