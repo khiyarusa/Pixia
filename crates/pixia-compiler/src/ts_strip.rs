@@ -616,25 +616,25 @@ mod tests {
     fn strips_interfaces_aliases_params_returns_vars_and_casts() {
         let src = "interface Ctx { value: number; name: string }\ntype Handler = (ctx: Ctx) => void;\nconst base: number = 2;\nfunction bump(game: GameApi, ctx: Ctx, extra?: number): void {\n  const n = (ctx.value as number) + base;\n  game.variables.set('quest', n);\n}\ngame.on('start', (g: GameApi): void => { bump(g, { value: 3, name: 'x' }); });\n";
         let js = strip_typescript(src).unwrap();
-        let compact = js.split_whitespace().collect::<Vec<_>>().join(" ");
+        let tight: String = js.chars().filter(|c| !c.is_whitespace()).collect();
         assert!(!js.contains("interface Ctx"));
         assert!(!js.contains("type Handler"));
-        assert!(compact.contains("function bump(game, ctx, extra)"));
-        assert!(compact.contains("const base = 2;"));
-        assert!(compact.contains("const n = (ctx.value) + base;"));
-        assert!(compact.contains("(g) => {"));
+        assert!(tight.contains("functionbump(game,ctx,extra)"));
+        assert!(tight.contains("constbase=2;"));
+        assert!(tight.contains("constn=(ctx.value)+base;"));
+        assert!(tight.contains("(g)=>{"));
         assert_eq!(js.lines().count(), src.lines().count());
         // JS keywords/colons in object literals survive untouched.
-        assert!(compact.contains("{ value: 3, name: 'x' }"));
+        assert!(tight.contains("{value:3,name:'x'}"));
     }
 
     #[test]
     fn keeps_object_literals_and_ternaries_intact() {
         let src = "const cfg: Cfg = { a: 1, b: cond ? 2 : 3 };\ngame.on('update', (ctx: Ctx) => {\n  game.variables.set('x', ctx.hp > 0 ? 1 : 0);\n});\n";
         let js = strip_typescript(src).unwrap();
-        let compact = js.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(compact.contains("const cfg = { a: 1, b: cond ? 2 : 3 };"));
-        assert!(compact.contains("ctx.hp > 0 ? 1 : 0"));
+        let tight: String = js.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(tight.contains("constcfg={a:1,b:cond?2:3};"));
+        assert!(tight.contains("ctx.hp>0?1:0"));
     }
 
     #[test]
