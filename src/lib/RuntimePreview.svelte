@@ -163,13 +163,37 @@
           height: image?.naturalHeight || 128,
         };
       });
-      const engine = await compileRuntime(project, sizes);
+      const params = new URLSearchParams(window.location.search);
+      const seedVariable = project.variables.find((variable) => variable.name === 'seed');
+      const templateSeed =
+        seedVariable && seedVariable.value.type === 'number' ? seedVariable.value.value : 0;
+      const querySeed = Number(params.get('seed') ?? '');
+      const runSeed =
+        Number.isFinite(querySeed) && querySeed > 0
+          ? Math.floor(querySeed) % 16_777_216
+          : templateSeed > 0
+            ? Math.floor(templateSeed) % 16_777_216
+            : undefined;
+      const engine = await compileRuntime(project, sizes, runSeed);
       if (cancelled()) return;
+      const bestIndex = project.variables.findIndex((variable) => variable.name === 'best');
+      const bestKey = `pixia.runner.best.${project.name}`;
+      let lastBest = 0;
+      if (bestIndex >= 0) {
+        try {
+          const stored = Number(window.localStorage.getItem(bestKey) ?? '0');
+          if (Number.isFinite(stored) && stored > 0) {
+            engine.setVariable(bestIndex, stored);
+          }
+          lastBest = Number.isFinite(stored) && stored > 0 ? stored : 0;
+        } catch {
+          lastBest = 0;
+        }
+      }
       const atlas = buildAtlasCanvas(engine.data, engine.atlas, images);
       const canvas = canvasEl;
       const wrapper = shellEl;
       if (!canvas || !wrapper) return;
-      const params = new URLSearchParams(window.location.search);
       const force2d =
         params.get('renderer') === '2d' || params.get('renderer') === 'canvas2d';
       const renderer = new RuntimeRenderer(canvas, engine.data, atlas, force2d);
@@ -189,6 +213,17 @@
           stats = next;
           rendererKind = next.renderer;
           drawMinimap(next);
+          if (bestIndex >= 0 && Number.isFinite(next.variables[bestIndex])) {
+            const bestNow = next.variables[bestIndex] ?? 0;
+            if (bestNow > lastBest + 0.001) {
+              lastBest = bestNow;
+              try {
+                window.localStorage.setItem(bestKey, String(Math.floor(bestNow * 100) / 100));
+              } catch {
+                // Persistence is best-effort (private mode / quota).
+              }
+            }
+          }
           uiController?.refresh();
           if (watchOpen) refreshWatch();
           if (next.goalReached) runtime.stop();

@@ -1,0 +1,2876 @@
+{
+  "schemaVersion": 9,
+  "pixiaVersion": "0.1.0",
+  "gameApiVersion": 1,
+  "name": "Endless Runner",
+  "nextId": 108,
+  "scenes": [
+    {
+      "id": 34,
+      "name": "Sunset Run",
+      "size": {
+        "width": 1920,
+        "height": 544
+      },
+      "background": "#16202e",
+      "entities": [
+        {
+          "id": 36,
+          "name": "Runner Hero",
+          "components": [
+            {
+              "type": "transform",
+              "x": 96.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 11,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "dynamic",
+              "shape": "aabb",
+              "width": 24.0,
+              "height": 40.0,
+              "offsetX": 4.0,
+              "offsetY": -8.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "runnerMotor",
+              "baseSpeed": 240.0,
+              "maxSpeed": 340.0,
+              "speedRamp": 1.8,
+              "jumpPower": 640.0,
+              "gravity": 1900.0,
+              "slideSeconds": 0.55
+            },
+            {
+              "type": "health",
+              "max": 1.0,
+              "current": 1.0,
+              "invincibleTime": 0.2
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "player",
+                "runner"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 37,
+          "name": "Ground Segment 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": 0.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 38,
+          "name": "Ground Segment 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": 110.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 39,
+          "name": "Ground Segment 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": 220.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 40,
+          "name": "Ground Segment 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": 330.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 41,
+          "name": "Ground Segment 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": 440.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 42,
+          "name": "Ground Segment 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": 550.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 43,
+          "name": "Ground Segment 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": 660.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 44,
+          "name": "Ground Segment 8",
+          "components": [
+            {
+              "type": "transform",
+              "x": 770.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 45,
+          "name": "Ground Segment 9",
+          "components": [
+            {
+              "type": "transform",
+              "x": 880.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 46,
+          "name": "Ground Segment 10",
+          "components": [
+            {
+              "type": "transform",
+              "x": 990.0,
+              "y": 448.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 64.0,
+              "height": 96.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 1,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerGround"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 47,
+          "name": "Jump Block 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": 900.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 48,
+          "name": "Jump Block 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": 944.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 49,
+          "name": "Jump Block 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": 988.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 50,
+          "name": "Jump Block 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1032.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 51,
+          "name": "Jump Block 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1076.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 52,
+          "name": "Jump Block 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1120.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 53,
+          "name": "Jump Block 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1164.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 54,
+          "name": "Jump Block 8",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1208.0,
+              "y": 416.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerHazard"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 55,
+          "name": "Slide Beam 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1220.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 56,
+          "name": "Slide Beam 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1272.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 57,
+          "name": "Slide Beam 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1324.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 58,
+          "name": "Slide Beam 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1376.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 59,
+          "name": "Slide Beam 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1428.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 60,
+          "name": "Slide Beam 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1480.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 61,
+          "name": "Slide Beam 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1532.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 62,
+          "name": "Slide Beam 8",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1584.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 48.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerBar"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 63,
+          "name": "Runner Coin 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1530.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 64,
+          "name": "Runner Coin 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1564.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 65,
+          "name": "Runner Coin 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1598.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 66,
+          "name": "Runner Coin 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1632.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 67,
+          "name": "Runner Coin 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1666.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 68,
+          "name": "Runner Coin 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1700.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 69,
+          "name": "Runner Coin 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1734.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 70,
+          "name": "Runner Coin 8",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1768.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 71,
+          "name": "Runner Coin 9",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1802.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 72,
+          "name": "Runner Coin 10",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1836.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 73,
+          "name": "Runner Coin 11",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1870.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 74,
+          "name": "Runner Coin 12",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1904.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 75,
+          "name": "Runner Coin 13",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1938.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 76,
+          "name": "Runner Coin 14",
+          "components": [
+            {
+              "type": "transform",
+              "x": 1972.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 77,
+          "name": "Runner Coin 15",
+          "components": [
+            {
+              "type": "transform",
+              "x": 2006.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 78,
+          "name": "Runner Coin 16",
+          "components": [
+            {
+              "type": "transform",
+              "x": 2040.0,
+              "y": 384.0,
+              "rotation": 0.0,
+              "scaleX": 1.25,
+              "scaleY": 1.25,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 20.0,
+              "height": 20.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 16,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "collectible",
+              "variable": 10,
+              "amount": 1.0,
+              "respawn": true
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "runnerCoin",
+                "coin"
+              ]
+            }
+          ]
+        }
+      ],
+      "layers": [
+        {
+          "id": 35,
+          "name": "Ground",
+          "kind": "ground",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": []
+        }
+      ],
+      "camera": {
+        "follow": true,
+        "stiffness": 8.0,
+        "lookahead": 0.0,
+        "deadzoneX": 0.0,
+        "deadzoneY": 0.0,
+        "bounds": true,
+        "zoom": 1.0,
+        "pixelPerfect": true,
+        "shakeDecay": 1.8
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": 5,
+      "name": "Hero",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-kenney.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 6,
+      "name": "Grass Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-grass.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 7,
+      "name": "Spike Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-spikes.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 8,
+      "name": "Gem Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-gem.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 9,
+      "name": "Sparkle",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/particles/sparkle.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 11,
+      "name": "Runner Hero",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/hero-sheet.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0",
+      "frames": 5
+    },
+    {
+      "id": 12,
+      "name": "Runner Ground",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/topdown-floor.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 13,
+      "name": "Runner Block",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/topdown-wall.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 14,
+      "name": "Runner Beam",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/topdown-door.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 15,
+      "name": "Runner Coin",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/coin.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 16,
+      "name": "Jump SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/jump.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 17,
+      "name": "Coin SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/coin.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 18,
+      "name": "Hurt SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/hurt.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 19,
+      "name": "Win SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/win.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 20,
+      "name": "Music",
+      "kind": "music",
+      "path": "assets-cc0/pixia-original/audio/music.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    }
+  ],
+  "variables": [
+    {
+      "id": 10,
+      "name": "coins",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 21,
+      "name": "score",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 22,
+      "name": "best",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 23,
+      "name": "distance",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 24,
+      "name": "bonus",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 25,
+      "name": "seed",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 424242.0
+      }
+    }
+  ],
+  "behaviours": [
+    {
+      "id": 79,
+      "name": "Runner Rules",
+      "owner": null,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "runnerHazard"
+          },
+          "action": {
+            "type": "takeDamage",
+            "amount": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "runnerHazard"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "hurt",
+            "volume": 0.8
+          }
+        },
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "runnerBar"
+          },
+          "action": {
+            "type": "takeDamage",
+            "amount": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onTriggerEnter",
+            "tag": "runnerBar"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "hurt",
+            "volume": 0.8
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollect"
+          },
+          "action": {
+            "type": "changeVariable",
+            "variable": 10,
+            "op": "add",
+            "value": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollect"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "coin",
+            "volume": 0.8
+          }
+        },
+        {
+          "trigger": {
+            "type": "onKeyPressed",
+            "action": "jump"
+          },
+          "action": {
+            "type": "playSound",
+            "clip": "jump",
+            "volume": 0.7
+          }
+        }
+      ]
+    }
+  ],
+  "uiScreens": [
+    {
+      "id": 80,
+      "name": "HUD",
+      "kind": "hud",
+      "widgets": [
+        {
+          "id": 85,
+          "name": "score",
+          "kind": "text",
+          "x": 0.0,
+          "y": 18.0,
+          "width": 260.0,
+          "height": 34.0,
+          "anchor": "topCenter",
+          "text": "امتیاز",
+          "textEn": "Score",
+          "binding": {
+            "type": "variable",
+            "variable": 21
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 24.0,
+          "visible": true
+        },
+        {
+          "id": 86,
+          "name": "best",
+          "kind": "text",
+          "x": 22.0,
+          "y": 18.0,
+          "width": 190.0,
+          "height": 28.0,
+          "anchor": "topLeft",
+          "text": "رکورد",
+          "textEn": "Best",
+          "binding": {
+            "type": "variable",
+            "variable": 22
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 17.0,
+          "visible": true
+        },
+        {
+          "id": 87,
+          "name": "distance",
+          "kind": "text",
+          "x": 22.0,
+          "y": 18.0,
+          "width": 190.0,
+          "height": 28.0,
+          "anchor": "topRight",
+          "text": "مسافت",
+          "textEn": "Distance",
+          "binding": {
+            "type": "variable",
+            "variable": 23
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 17.0,
+          "visible": true
+        },
+        {
+          "id": 88,
+          "name": "coins",
+          "kind": "text",
+          "x": 0.0,
+          "y": 56.0,
+          "width": 160.0,
+          "height": 26.0,
+          "anchor": "topCenter",
+          "text": "سکه",
+          "textEn": "Coins",
+          "binding": {
+            "type": "variable",
+            "variable": 10
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 15.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 81,
+      "name": "Main Menu",
+      "kind": "mainMenu",
+      "widgets": [
+        {
+          "id": 89,
+          "name": "menu-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 170.0,
+          "width": 680.0,
+          "height": 66.0,
+          "anchor": "topCenter",
+          "text": "دوندهٔ بی‌پایان",
+          "textEn": "Endless Runner",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 44.0,
+          "visible": true
+        },
+        {
+          "id": 90,
+          "name": "menu-subtitle",
+          "kind": "text",
+          "x": 0.0,
+          "y": 250.0,
+          "width": 720.0,
+          "height": 36.0,
+          "anchor": "topCenter",
+          "text": "بپر، سرسره کن، سکه جمع کن و تا می‌تونی دور برو.",
+          "textEn": "Jump, slide and grab coins — see how far you can run.",
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 18.0,
+          "visible": true
+        },
+        {
+          "id": 91,
+          "name": "menu-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 302.0,
+          "width": 700.0,
+          "height": 28.0,
+          "anchor": "topCenter",
+          "text": "Space یا بالا برای پرش · پایین برای سرسره",
+          "textEn": "Space or Up to jump · Down to slide",
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 15.0,
+          "visible": true
+        },
+        {
+          "id": 92,
+          "name": "start",
+          "kind": "button",
+          "x": 0.0,
+          "y": 376.0,
+          "width": 250.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "شروع دویدن",
+          "textEn": "Start running",
+          "action": {
+            "type": "startGame"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 93,
+          "name": "open-settings",
+          "kind": "button",
+          "x": 0.0,
+          "y": 444.0,
+          "width": 220.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "تنظیمات",
+          "textEn": "Settings",
+          "action": {
+            "type": "openScreen",
+            "screen": 84
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 82,
+      "name": "Pause",
+      "kind": "pause",
+      "widgets": [
+        {
+          "id": 94,
+          "name": "pause-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 170.0,
+          "width": 480.0,
+          "height": 58.0,
+          "anchor": "topCenter",
+          "text": "مکث",
+          "textEn": "Paused",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 42.0,
+          "visible": true
+        },
+        {
+          "id": 95,
+          "name": "resume",
+          "kind": "button",
+          "x": 0.0,
+          "y": 296.0,
+          "width": 240.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "ادامه",
+          "textEn": "Resume",
+          "action": {
+            "type": "resume"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 96,
+          "name": "restart",
+          "kind": "button",
+          "x": 0.0,
+          "y": 364.0,
+          "width": 220.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "از اول",
+          "textEn": "Restart",
+          "action": {
+            "type": "restart"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 97,
+          "name": "pause-menu",
+          "kind": "button",
+          "x": 0.0,
+          "y": 424.0,
+          "width": 220.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "منوی اصلی",
+          "textEn": "Main menu",
+          "action": {
+            "type": "openScreen",
+            "screen": 81
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 83,
+      "name": "Lose",
+      "kind": "lose",
+      "widgets": [
+        {
+          "id": 98,
+          "name": "lose-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 180.0,
+          "width": 480.0,
+          "height": 56.0,
+          "anchor": "topCenter",
+          "text": "باختی!",
+          "textEn": "Game over",
+          "action": {
+            "type": "none"
+          },
+          "style": "danger",
+          "fontSize": 40.0,
+          "visible": true
+        },
+        {
+          "id": 99,
+          "name": "lose-score",
+          "kind": "text",
+          "x": 0.0,
+          "y": 262.0,
+          "width": 320.0,
+          "height": 40.0,
+          "anchor": "topCenter",
+          "text": "امتیاز",
+          "textEn": "Score",
+          "binding": {
+            "type": "variable",
+            "variable": 21
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 24.0,
+          "visible": true
+        },
+        {
+          "id": 100,
+          "name": "lose-best",
+          "kind": "text",
+          "x": 0.0,
+          "y": 306.0,
+          "width": 320.0,
+          "height": 32.0,
+          "anchor": "topCenter",
+          "text": "رکورد",
+          "textEn": "Best",
+          "binding": {
+            "type": "variable",
+            "variable": 22
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 18.0,
+          "visible": true
+        },
+        {
+          "id": 101,
+          "name": "retry",
+          "kind": "button",
+          "x": 0.0,
+          "y": 372.0,
+          "width": 240.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "دوباره امتحان کن",
+          "textEn": "Try again",
+          "action": {
+            "type": "restart"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 102,
+          "name": "lose-menu",
+          "kind": "button",
+          "x": 0.0,
+          "y": 442.0,
+          "width": 210.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "منوی اصلی",
+          "textEn": "Main menu",
+          "action": {
+            "type": "openScreen",
+            "screen": 81
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 84,
+      "name": "Settings",
+      "kind": "settings",
+      "widgets": [
+        {
+          "id": 103,
+          "name": "settings-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 180.0,
+          "width": 480.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "تنظیمات",
+          "textEn": "Settings",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 38.0,
+          "visible": true
+        },
+        {
+          "id": 104,
+          "name": "toggle-language",
+          "kind": "button",
+          "x": 0.0,
+          "y": 300.0,
+          "width": 260.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "تغییر زبان",
+          "textEn": "Switch language",
+          "action": {
+            "type": "toggleLanguage"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 105,
+          "name": "volume-down",
+          "kind": "button",
+          "x": -90.0,
+          "y": 372.0,
+          "width": 170.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "صدای کمتر",
+          "textEn": "Volume down",
+          "action": {
+            "type": "volumeDown"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 106,
+          "name": "volume-up",
+          "kind": "button",
+          "x": 90.0,
+          "y": 372.0,
+          "width": 170.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "صدای بیشتر",
+          "textEn": "Volume up",
+          "action": {
+            "type": "volumeUp"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 107,
+          "name": "settings-back",
+          "kind": "button",
+          "x": 0.0,
+          "y": 458.0,
+          "width": 220.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "برگشت",
+          "textEn": "Back",
+          "action": {
+            "type": "closeScreen"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    }
+  ],
+  "runnerChunks": [
+    {
+      "id": 26,
+      "name": "Warm Up",
+      "widthTiles": 20,
+      "difficulty": 0.05,
+      "gapStart": 5,
+      "gapTiles": 0,
+      "obstacleTile": 11,
+      "obstacleHeight": 1,
+      "slideTile": 0,
+      "slideClearance": 0,
+      "coins": 2
+    },
+    {
+      "id": 27,
+      "name": "First Leap",
+      "widthTiles": 20,
+      "difficulty": 0.15,
+      "gapStart": 5,
+      "gapTiles": 1,
+      "obstacleTile": 0,
+      "obstacleHeight": 0,
+      "slideTile": 12,
+      "slideClearance": 1,
+      "coins": 2
+    },
+    {
+      "id": 28,
+      "name": "Double Step",
+      "widthTiles": 22,
+      "difficulty": 0.3,
+      "gapStart": 4,
+      "gapTiles": 2,
+      "obstacleTile": 11,
+      "obstacleHeight": 1,
+      "slideTile": 15,
+      "slideClearance": 1,
+      "coins": 2
+    },
+    {
+      "id": 29,
+      "name": "Duck Run",
+      "widthTiles": 24,
+      "difficulty": 0.45,
+      "gapStart": 4,
+      "gapTiles": 2,
+      "obstacleTile": 10,
+      "obstacleHeight": 1,
+      "slideTile": 15,
+      "slideClearance": 1,
+      "coins": 3
+    },
+    {
+      "id": 30,
+      "name": "Tall Wall",
+      "widthTiles": 24,
+      "difficulty": 0.6,
+      "gapStart": 5,
+      "gapTiles": 2,
+      "obstacleTile": 13,
+      "obstacleHeight": 2,
+      "slideTile": 18,
+      "slideClearance": 1,
+      "coins": 2
+    },
+    {
+      "id": 31,
+      "name": "Long Jump",
+      "widthTiles": 26,
+      "difficulty": 0.7,
+      "gapStart": 4,
+      "gapTiles": 3,
+      "obstacleTile": 14,
+      "obstacleHeight": 1,
+      "slideTile": 19,
+      "slideClearance": 1,
+      "coins": 3
+    },
+    {
+      "id": 32,
+      "name": "Gauntlet",
+      "widthTiles": 28,
+      "difficulty": 0.85,
+      "gapStart": 4,
+      "gapTiles": 3,
+      "obstacleTile": 13,
+      "obstacleHeight": 2,
+      "slideTile": 18,
+      "slideClearance": 1,
+      "coins": 2
+    },
+    {
+      "id": 33,
+      "name": "Skyline",
+      "widthTiles": 30,
+      "difficulty": 0.95,
+      "gapStart": 4,
+      "gapTiles": 3,
+      "obstacleTile": 14,
+      "obstacleHeight": 2,
+      "slideTile": 19,
+      "slideClearance": 1,
+      "coins": 3
+    }
+  ]
+}

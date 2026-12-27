@@ -133,6 +133,9 @@ pub struct BakedScene {
     pub y_sort: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub show_minimap: bool,
+    /// True when the scene has a `RunnerMotor` player (stage 21).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub runner: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -200,6 +203,8 @@ pub struct BakedData {
     pub audio: AudioSettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ui_screens: Vec<UiScreen>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runner_chunks: Vec<pixia_ir::RunnerChunk>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -221,6 +226,8 @@ pub enum CompileError {
     Serialize(String),
     #[error("script error: {0}")]
     InvalidScript(String),
+    #[error("runner chunk is unreachable: {0}")]
+    UnreachableRunnerChunk(String),
 }
 
 fn default_game_api_version() -> u32 {
@@ -241,6 +248,12 @@ fn tile_asset_filename(tile: u16) -> Option<&'static str> {
 }
 
 fn bake_scene(scene: &Scene) -> BakedScene {
+    let runner = scene.entities.iter().any(|entity| {
+        entity
+            .components
+            .iter()
+            .any(|component| matches!(component, Component::RunnerMotor(_)))
+    });
     BakedScene {
         id: scene.id,
         name: scene.name.clone(),
@@ -252,6 +265,7 @@ fn bake_scene(scene: &Scene) -> BakedScene {
         rooms: scene.rooms.clone(),
         y_sort: scene.y_sort,
         show_minimap: scene.show_minimap,
+        runner,
         layers: scene
             .layers
             .iter()
@@ -470,6 +484,7 @@ fn bake_data(
             sorted.sort_by_key(|screen| screen.id.raw());
             sorted
         },
+        runner_chunks: project.runner_chunks.clone(),
     }
 }
 
@@ -487,6 +502,29 @@ pub fn compile_with_sizes(
     sizes: &[AssetSize],
 ) -> Result<RuntimeBundle, CompileError> {
     project.validate()?;
+    if !project.runner_chunks.is_empty() {
+        let config = project
+            .scenes
+            .iter()
+            .flat_map(|scene| scene.entities.iter())
+            .flat_map(|entity| entity.components.iter())
+            .find_map(|component| match component {
+                Component::RunnerMotor(motor) => Some(pixia_physics::RunnerConfig {
+                    base_speed: motor.base_speed,
+                    max_speed: motor.max_speed,
+                    speed_ramp: motor.speed_ramp,
+                    jump_power: motor.jump_power,
+                    gravity: motor.gravity,
+                    slide_seconds: motor.slide_seconds,
+                }),
+                _ => None,
+            })
+            .unwrap_or_default();
+        for chunk in &project.runner_chunks {
+            pixia_physics::runner_chunk_reachable(chunk, &config)
+                .map_err(CompileError::UnreachableRunnerChunk)?;
+        }
+    }
     let scripts = compile_scripts(project)?;
     let atlas = pack_atlas(project, sizes);
     let data = bake_data(project, &atlas, &scripts);

@@ -13,10 +13,10 @@ use pixia_ir::{
     VariableValue,
 };
 use pixia_physics::{
-    BodyConfig, MotorConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation,
-    TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER,
-    TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT,
-    TILE_SOLID, TILE_TRIGGER,
+    BodyConfig, MotorConfig, RunnerConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind,
+    Simulation, TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT,
+    LAYER_TRIGGER, TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT,
+    TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -67,7 +67,9 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                 entity.components.iter().any(|component| {
                     matches!(
                         component,
-                        Component::PlatformerMotor(_) | Component::TopDownMotor(_)
+                        Component::PlatformerMotor(_)
+                            | Component::TopDownMotor(_)
+                            | Component::RunnerMotor(_)
                     )
                 })
             });
@@ -144,6 +146,20 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                         None
                     }
                 });
+                let runner = entity.components.iter().find_map(|component| {
+                    if let Component::RunnerMotor(motor) = component {
+                        Some(RunnerConfig {
+                            base_speed: motor.base_speed,
+                            max_speed: motor.max_speed,
+                            speed_ramp: motor.speed_ramp,
+                            jump_power: motor.jump_power,
+                            gravity: motor.gravity,
+                            slide_seconds: motor.slide_seconds,
+                        })
+                    } else {
+                        None
+                    }
+                });
                 let body = entity.components.iter().find_map(|component| {
                     if let Component::Body(body) = component {
                         Some(BodyConfig {
@@ -178,9 +194,25 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                 );
                 let is_tagged_player = tags.iter().any(|tag| tag == "player");
                 sim_entity.body = body;
-                sim_entity.motor = motor;
+                sim_entity.motor = motor.or_else(|| {
+                    runner.map(|_| MotorConfig {
+                        move_speed: 240.0,
+                        jump_power: 640.0,
+                        coyote_time: 0.1,
+                        jump_buffer: 0.12,
+                        max_fall: 900.0,
+                        gravity: 1900.0,
+                        fall_multiplier: 1.6,
+                        apex_hang: 1.0,
+                        apex_threshold: 0.0,
+                        ground_accel: 2400.0,
+                        air_accel: 1800.0,
+                        friction: 2600.0,
+                    })
+                });
                 sim_entity.topdown = topdown;
-                if is_tagged_player || (motor.is_some() && topdown.is_none()) {
+                sim_entity.runner = runner;
+                if is_tagged_player || runner.is_some() || (motor.is_some() && topdown.is_none()) {
                     sim_entity.is_player = true;
                     if sim_entity.body.is_none() {
                         sim_entity.body = Some(BodyConfig::default());
@@ -247,7 +279,17 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
         .iter()
         .find(|entity| entity.is_player)
         .map(|entity| entity.id);
-    let mut sim = Simulation::new_with_tiles(width, height, entities, seed, tilemap);
+    let runner_scene = data
+        .scenes
+        .get(scene_index)
+        .map(|scene| scene.runner)
+        .unwrap_or(false);
+    let sim_width = if runner_scene {
+        width.max(200_000.0)
+    } else {
+        width
+    };
+    let mut sim = Simulation::new_with_tiles(sim_width, height, entities, seed, tilemap);
     for id in dormant_projectiles {
         sim.hide_entity(id);
     }
@@ -458,6 +500,51 @@ struct ScriptActionRequest {
 }
 
 #[derive(Debug, Clone)]
+struct RunnerPiece {
+    entity: Id,
+    /// 0 = ground, 1 = hazard, 2 = slide bar, 3 = coin.
+    kind: u8,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    scored: bool,
+}
+
+#[derive(Debug, Clone)]
+struct RunnerDirector {
+    start_x: f32,
+    ground_y: f32,
+    ground_height: f32,
+    next_chunk_x: f32,
+    rng: u64,
+    chunk_seq: u32,
+    pool_ground: Vec<Id>,
+    pool_hazard: Vec<Id>,
+    pool_bar: Vec<Id>,
+    pool_coin: Vec<Id>,
+    ground_body: BodyConfig,
+    hazard_body: BodyConfig,
+    bar_body: BodyConfig,
+    coin_body: BodyConfig,
+    pieces: Vec<RunnerPiece>,
+    bonus: u32,
+    bonus_idx: Option<usize>,
+    distance_idx: Option<usize>,
+    score_idx: Option<usize>,
+    best_idx: Option<usize>,
+    coins_idx: Option<usize>,
+}
+
+fn runner_rand(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+#[derive(Debug, Clone)]
 pub struct RuntimeEngine {
     sim: Simulation,
     data: BakedData,
@@ -502,6 +589,7 @@ pub struct RuntimeEngine {
     tweens: Vec<TweenRuntime>,
     timers_fired: Vec<bool>,
     script_events: VecDeque<ScriptTriggerEvent>,
+    runner: Option<RunnerDirector>,
 }
 
 impl RuntimeEngine {
@@ -579,7 +667,9 @@ impl RuntimeEngine {
             tweens: Vec::new(),
             timers_fired: vec![false; timer_slots],
             script_events: VecDeque::new(),
+            runner: None,
         };
+        engine.setup_runner();
         engine.reset_camera();
         engine.reset_emitters();
         engine.machines = engine.build_machines();
@@ -589,6 +679,431 @@ impl RuntimeEngine {
         // world until a gameplay trigger changes scenes.
         engine.pending_scene = None;
         engine
+    }
+
+    fn setup_runner(&mut self) {
+        self.runner = None;
+        let Some(scene) = self.data.scenes.get(self.active_scene).cloned() else {
+            return;
+        };
+        if !scene.runner || self.data.runner_chunks.is_empty() {
+            return;
+        }
+        let tagged = |tag: &str| -> Vec<Id> {
+            scene
+                .entities
+                .iter()
+                .filter(|entity| {
+                    entity.components.iter().any(|component| {
+                        matches!(component, Component::Tag(t) if t.tags.iter().any(|t| t == tag))
+                    })
+                })
+                .map(|entity| entity.id)
+                .collect()
+        };
+        let body_of = |id: Id| -> Option<BodyConfig> {
+            scene
+                .entities
+                .iter()
+                .find(|entity| entity.id == id)
+                .and_then(|entity| {
+                    entity
+                        .components
+                        .iter()
+                        .find_map(|component| match component {
+                            Component::Body(body) => Some(BodyConfig {
+                                kind: match body.kind {
+                                    BodyKind::Static => SimBodyKind::Static,
+                                    BodyKind::Kinematic => SimBodyKind::Kinematic,
+                                    BodyKind::Dynamic => SimBodyKind::Dynamic,
+                                },
+                                width: body.width,
+                                height: body.height,
+                                offset_x: body.offset_x,
+                                offset_y: body.offset_y,
+                                layer: body.layer,
+                                mask: body.mask,
+                                trigger: body.trigger,
+                            }),
+                            _ => None,
+                        })
+                })
+        };
+        let config = scene.entities.iter().find_map(|entity| {
+            entity.components.iter().find_map(|component| {
+                if let Component::RunnerMotor(motor) = component {
+                    Some(RunnerConfig {
+                        base_speed: motor.base_speed,
+                        max_speed: motor.max_speed,
+                        speed_ramp: motor.speed_ramp,
+                        jump_power: motor.jump_power,
+                        gravity: motor.gravity,
+                        slide_seconds: motor.slide_seconds,
+                    })
+                } else {
+                    None
+                }
+            })
+        });
+        let Some(_config) = config else {
+            return;
+        };
+        let pool_ground = tagged("runnerGround");
+        let pool_hazard = tagged("runnerHazard");
+        let pool_bar = tagged("runnerBar");
+        let pool_coin = tagged("runnerCoin");
+        let (Some(ground_body), Some(hazard_body), Some(bar_body), Some(coin_body)) = (
+            pool_ground.first().copied().and_then(body_of),
+            pool_hazard.first().copied().and_then(body_of),
+            pool_bar.first().copied().and_then(body_of),
+            pool_coin.first().copied().and_then(body_of),
+        ) else {
+            return;
+        };
+        for id in pool_ground
+            .iter()
+            .chain(pool_hazard.iter())
+            .chain(pool_bar.iter())
+            .chain(pool_coin.iter())
+        {
+            self.sim.hide_entity(*id);
+        }
+        let var_idx = |name: &str| {
+            self.data
+                .variables
+                .iter()
+                .position(|variable| variable.name == name)
+        };
+        let seed_idx = var_idx("seed");
+        let bonus_idx = var_idx("bonus");
+        let distance_idx = var_idx("distance");
+        let score_idx = var_idx("score");
+        let best_idx = var_idx("best");
+        let coins_idx = var_idx("coins");
+        let ground_height = 96.0_f32;
+        let ground_y = scene.height - ground_height;
+        let mut dir = RunnerDirector {
+            start_x: 96.0,
+            ground_y,
+            ground_height,
+            next_chunk_x: 640.0,
+            rng: self.seed ^ 0x5255_4e4e_4552_0001,
+            chunk_seq: 0,
+            pool_ground,
+            pool_hazard,
+            pool_bar,
+            pool_coin,
+            ground_body,
+            hazard_body,
+            bar_body,
+            coin_body,
+            pieces: Vec::with_capacity(64),
+            bonus: 0,
+            bonus_idx,
+            distance_idx,
+            score_idx,
+            best_idx,
+            coins_idx,
+        };
+        for index in [bonus_idx, distance_idx, score_idx, coins_idx]
+            .into_iter()
+            .flatten()
+        {
+            if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
+                *slot = 0.0;
+            }
+        }
+        if let Some(index) = seed_idx {
+            if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
+                *slot = (self.seed % 16_777_216) as f32;
+            }
+        }
+        if let Some(index) = best_idx {
+            if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
+                *slot = slot.max(0.0);
+            }
+        }
+        self.spawn_runner_ground(&mut dir, 0.0, 640.0);
+        self.runner = Some(dir);
+    }
+
+    fn runner_alloc(pool: &[Id], pieces: &[RunnerPiece]) -> Option<Id> {
+        pool.iter()
+            .copied()
+            .find(|id| !pieces.iter().any(|piece| piece.entity == *id))
+    }
+
+    fn spawn_runner_ground(&mut self, dir: &mut RunnerDirector, x: f32, w: f32) -> Option<Id> {
+        let id = Self::runner_alloc(&dir.pool_ground, &dir.pieces)?;
+        let mut body = dir.ground_body;
+        body.kind = SimBodyKind::Static;
+        body.trigger = false;
+        body.offset_x = 0.0;
+        body.offset_y = 0.0;
+        body.width = w;
+        body.height = dir.ground_height;
+        self.sim
+            .respawn_entity(id, x, dir.ground_y, Some(body), None);
+        self.sim
+            .set_entity_scale(id, w / 32.0, dir.ground_height / 32.0);
+        dir.pieces.push(RunnerPiece {
+            entity: id,
+            kind: 0,
+            x,
+            y: dir.ground_y,
+            w,
+            h: dir.ground_height,
+            scored: true,
+        });
+        Some(id)
+    }
+
+    fn spawn_runner_hazard(&mut self, dir: &mut RunnerDirector, x: f32, h: f32) -> Option<Id> {
+        let id = Self::runner_alloc(&dir.pool_hazard, &dir.pieces)?;
+        let mut body = dir.hazard_body;
+        body.kind = SimBodyKind::Static;
+        body.trigger = true;
+        body.offset_x = 0.0;
+        body.offset_y = 0.0;
+        body.width = 32.0;
+        body.height = h;
+        let y = dir.ground_y - h;
+        self.sim.respawn_entity(id, x, y, Some(body), None);
+        self.sim.set_entity_scale(id, 1.0, h / 32.0);
+        dir.pieces.push(RunnerPiece {
+            entity: id,
+            kind: 1,
+            x,
+            y,
+            w: 32.0,
+            h,
+            scored: false,
+        });
+        Some(id)
+    }
+
+    fn spawn_runner_bar(&mut self, dir: &mut RunnerDirector, x: f32, clearance: u32) -> Option<Id> {
+        let id = Self::runner_alloc(&dir.pool_bar, &dir.pieces)?;
+        let mut body = dir.bar_body;
+        body.kind = SimBodyKind::Static;
+        body.trigger = true;
+        body.offset_x = 0.0;
+        body.offset_y = 0.0;
+        body.width = 48.0;
+        body.height = 32.0;
+        let y = dir.ground_y - clearance as f32 * 32.0 - 32.0;
+        self.sim.respawn_entity(id, x, y, Some(body), None);
+        self.sim.set_entity_scale(id, 1.5, 1.0);
+        dir.pieces.push(RunnerPiece {
+            entity: id,
+            kind: 2,
+            x,
+            y,
+            w: 48.0,
+            h: 32.0,
+            scored: false,
+        });
+        Some(id)
+    }
+
+    fn spawn_runner_coin(&mut self, dir: &mut RunnerDirector, x: f32, y: f32) -> Option<Id> {
+        let id = Self::runner_alloc(&dir.pool_coin, &dir.pieces)?;
+        let mut body = dir.coin_body;
+        body.kind = SimBodyKind::Static;
+        body.trigger = true;
+        body.offset_x = 0.0;
+        body.offset_y = 0.0;
+        self.collected.retain(|item| *item != id);
+        self.destroyed.retain(|item| *item != id);
+        self.sim.respawn_entity(id, x, y, Some(body), None);
+        self.sim.set_entity_scale(id, 1.25, 1.25);
+        dir.pieces.push(RunnerPiece {
+            entity: id,
+            kind: 3,
+            x,
+            y,
+            w: body.width,
+            h: body.height,
+            scored: true,
+        });
+        Some(id)
+    }
+
+    fn place_runner_chunk(&mut self, dir: &mut RunnerDirector, chunk: &pixia_ir::RunnerChunk) {
+        let tile = pixia_ir::RUNNER_TILE;
+        let chunk_x = dir.next_chunk_x;
+        let width = chunk.width_tiles as f32 * tile;
+        let gap_w = chunk.gap_tiles as f32 * tile;
+        if gap_w <= 0.0 {
+            self.spawn_runner_ground(dir, chunk_x, width);
+        } else {
+            let before = chunk.gap_start as f32 * tile;
+            if before > 0.0 {
+                self.spawn_runner_ground(dir, chunk_x, before);
+            }
+            let after = width - before - gap_w;
+            if after > 0.0 {
+                self.spawn_runner_ground(dir, chunk_x + before + gap_w, after);
+            }
+        }
+        if chunk.obstacle_height > 0 && chunk.obstacle_tile > 0 {
+            self.spawn_runner_hazard(
+                dir,
+                chunk_x + chunk.obstacle_tile as f32 * tile,
+                chunk.obstacle_height as f32 * tile,
+            );
+        }
+        if chunk.slide_tile > 0 && chunk.slide_clearance > 0 {
+            self.spawn_runner_bar(
+                dir,
+                chunk_x + chunk.slide_tile as f32 * tile,
+                chunk.slide_clearance,
+            );
+        }
+        for index in 0..chunk.coins {
+            let tile_pos = (chunk.gap_start + chunk.gap_tiles + 1 + index * 2)
+                .min(chunk.width_tiles.saturating_sub(2));
+            let x = chunk_x + tile_pos as f32 * tile;
+            let y = dir.ground_y - 44.0 - (index % 2) as f32 * 32.0 - (index / 2) as f32 * 16.0;
+            self.spawn_runner_coin(dir, x, y);
+        }
+        dir.next_chunk_x += width;
+        dir.chunk_seq += 1;
+    }
+
+    fn set_number_variable(&mut self, index: Option<usize>, value: f32) {
+        if let Some(index) = index {
+            if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
+                *slot = value;
+            }
+        }
+    }
+
+    fn update_runner(&mut self) {
+        let Some(mut dir) = self.runner.take() else {
+            return;
+        };
+        let Some(player) = self.player_id else {
+            self.runner = Some(dir);
+            return;
+        };
+        let alive = self
+            .health
+            .iter()
+            .find(|(id, _, _)| *id == player)
+            .map(|(_, hp, _)| *hp > 0.0)
+            .unwrap_or(true);
+        let Some((px, py, _pw, ph)) = self.sim.effective_bounds(player) else {
+            self.runner = Some(dir);
+            return;
+        };
+        if !alive {
+            self.runner = Some(dir);
+            return;
+        }
+        let mut spawned = 0;
+        while dir.next_chunk_x < px + 1600.0 && dir.chunk_seq < 20000 && spawned < 8 {
+            let difficulty = ((px - dir.start_x).max(0.0) / 2600.0).clamp(0.0, 1.0);
+            let candidates: Vec<pixia_ir::RunnerChunk> = self
+                .data
+                .runner_chunks
+                .iter()
+                .filter(|chunk| (chunk.difficulty - difficulty).abs() <= 0.34)
+                .cloned()
+                .collect();
+            let pool = if candidates.is_empty() {
+                &self.data.runner_chunks
+            } else {
+                &candidates
+            };
+            if pool.is_empty() {
+                break;
+            }
+            let pick = (runner_rand(&mut dir.rng) % pool.len() as u64) as usize;
+            let chunk = pool[pick].clone();
+            self.place_runner_chunk(&mut dir, &chunk);
+            spawned += 1;
+        }
+        let cutoff = px - 520.0;
+        let mut kept = Vec::with_capacity(dir.pieces.len());
+        for piece in dir.pieces.drain(..) {
+            if piece.x + piece.w < cutoff {
+                self.sim.hide_entity(piece.entity);
+            } else {
+                kept.push(piece);
+            }
+        }
+        dir.pieces = kept;
+        let player_bottom = py + ph;
+        for piece in &mut dir.pieces {
+            if piece.scored || piece.x + piece.w > px {
+                continue;
+            }
+            piece.scored = true;
+            match piece.kind {
+                1 => {
+                    let clearance = piece.y - player_bottom;
+                    if (0.0..=18.0).contains(&clearance) {
+                        dir.bonus += 25;
+                    }
+                }
+                2 => {
+                    let clearance = py - (piece.y + piece.h);
+                    if (0.0..=12.0).contains(&clearance) {
+                        dir.bonus += 25;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let distance = ((px - dir.start_x).max(0.0) / pixia_ir::RUNNER_TILE).floor();
+        let coins = dir
+            .coins_idx
+            .and_then(|index| match self.variables.get(index) {
+                Some(VariableValue::Number(value)) => Some(*value),
+                _ => None,
+            })
+            .unwrap_or(0.0);
+        let score = distance + coins * 10.0 + dir.bonus as f32;
+        self.set_number_variable(dir.distance_idx, distance);
+        self.set_number_variable(dir.score_idx, score);
+        self.set_number_variable(dir.bonus_idx, dir.bonus as f32);
+        let best = dir
+            .best_idx
+            .and_then(|index| match self.variables.get(index) {
+                Some(VariableValue::Number(value)) => Some(*value),
+                _ => None,
+            })
+            .unwrap_or(0.0)
+            .max(score);
+        self.set_number_variable(dir.best_idx, best);
+        if py + ph > dir.ground_y + 40.0 {
+            let mut died = false;
+            if let Some((_, hp, _)) = self.health.iter_mut().find(|(id, _, _)| *id == player) {
+                if *hp > 0.0 {
+                    *hp = 0.0;
+                    died = true;
+                }
+            }
+            if died && !self.pending_deaths.contains(&player) {
+                self.pending_deaths.push(player);
+            }
+        }
+        self.runner = Some(dir);
+    }
+
+    /// Sets a numeric variable by index (used by the shell to restore the
+    /// persisted runner best score from local storage).
+    pub fn set_variable_number(&mut self, index: u32, value: f64) -> u32 {
+        if !value.is_finite() {
+            return 0;
+        }
+        if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index as usize) {
+            *slot = value as f32;
+            1
+        } else {
+            0
+        }
     }
 
     pub fn set_input(&mut self, mask: u32) {
@@ -635,6 +1150,7 @@ impl RuntimeEngine {
         self.process_pending_actions();
         self.fire_timers();
         self.update_tweens();
+        self.update_runner();
         self.flush_pending_deaths();
         if let Some(scene_index) = self.pending_scene.take() {
             self.switch_scene(scene_index);
@@ -869,6 +1385,7 @@ impl RuntimeEngine {
         self.reset_animations();
         self.reset_camera();
         self.reset_emitters();
+        self.setup_runner();
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
         self.pending_scene = None;
@@ -1131,6 +1648,10 @@ impl RuntimeEngine {
         if settings.bounds {
             let mut max_x = (scene_w - view_w).max(0.0);
             let mut max_y = (scene_h - view_h).max(0.0);
+            if self.runner.is_some() {
+                // Runner chunks extend past the editor scene bounds forever.
+                max_x = 190_000.0;
+            }
             if settings.pixel_perfect {
                 // Pixel-perfect rounding must never push the view past the scene.
                 max_x = max_x.floor();
@@ -2402,6 +2923,7 @@ pub fn handle_compile_request(
                 CompileError::InvalidProject(_) => "validation",
                 CompileError::Serialize(_) => "compile",
                 CompileError::InvalidScript(_) => "script",
+                CompileError::UnreachableRunnerChunk(_) => "validation",
             };
             RuntimeCompileResponse::error(RuntimeErrorInfo::new(code, error.to_string()))
         }

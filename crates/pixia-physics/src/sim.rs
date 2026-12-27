@@ -115,6 +115,48 @@ impl Default for TopDownConfig {
     }
 }
 
+/// Endless-runner auto-run parameters baked from IR `RunnerMotor` (stage 21).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RunnerConfig {
+    pub base_speed: f32,
+    pub max_speed: f32,
+    pub speed_ramp: f32,
+    pub jump_power: f32,
+    pub gravity: f32,
+    pub slide_seconds: f32,
+}
+
+impl Default for RunnerConfig {
+    fn default() -> Self {
+        Self {
+            base_speed: 240.0,
+            max_speed: 440.0,
+            speed_ramp: 4.0,
+            jump_power: 640.0,
+            gravity: 1900.0,
+            slide_seconds: 0.55,
+        }
+    }
+}
+
+impl RunnerConfig {
+    /// Current auto-run speed after `seconds` of running (speed ramp).
+    pub fn speed_at(&self, seconds: f32) -> f32 {
+        (self.base_speed + self.speed_ramp * seconds.max(0.0)).min(self.max_speed)
+    }
+
+    /// Apex height of a jump in pixels (used by chunk reachability checks).
+    pub fn jump_height(&self) -> f32 {
+        self.jump_power * self.jump_power / (2.0 * self.gravity)
+    }
+
+    /// Conservative horizontal jump distance at base speed (air time back to
+    /// the same height), the shortest jump the runner can make.
+    pub fn min_jump_distance(&self) -> f32 {
+        self.base_speed * (2.0 * self.jump_power / self.gravity)
+    }
+}
+
 /// Platformer feel parameters baked from the IR `PlatformerMotor` component.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MotorConfig {
@@ -329,6 +371,12 @@ pub struct SimEntity {
     pub body: Option<BodyConfig>,
     pub motor: Option<MotorConfig>,
     pub topdown: Option<TopDownConfig>,
+    pub runner: Option<RunnerConfig>,
+    /// Seconds spent auto-running (drives the speed ramp).
+    pub runner_clock: f32,
+    /// Remaining slide time in seconds.
+    pub slide_timer: f32,
+    pub sliding: bool,
     /// Separate aim direction (unit vector) for top-down shooters.
     pub aim_x: f32,
     pub aim_y: f32,
@@ -353,6 +401,10 @@ impl SimEntity {
             body: None,
             motor: None,
             topdown: None,
+            runner: None,
+            runner_clock: 0.0,
+            slide_timer: 0.0,
+            sliding: false,
             aim_x: 1.0,
             aim_y: 0.0,
             grounded: false,
@@ -374,6 +426,11 @@ impl SimEntity {
 
     pub fn with_topdown(mut self, motor: TopDownConfig) -> Self {
         self.topdown = Some(motor);
+        self
+    }
+
+    pub fn with_runner(mut self, runner: RunnerConfig) -> Self {
+        self.runner = Some(runner);
         self
     }
 
@@ -529,6 +586,7 @@ pub struct Simulation {
     tick: u64,
     input: u32,
     prev_jump_down: bool,
+    prev_down_down: bool,
     rng: Pcg32,
     state_buffer: Vec<f32>,
     tick_hash: u32,
@@ -588,6 +646,7 @@ impl Simulation {
             tick: 0,
             input: 0,
             prev_jump_down: false,
+            prev_down_down: false,
             rng: Pcg32::new(seed, 0x5049_5849),
             state_buffer,
             tick_hash: 0,
@@ -657,6 +716,43 @@ impl Simulation {
             })
     }
 
+    /// Effective world bounds including the half-height slide box (stage 21).
+    pub fn effective_bounds(&self, id: Id) -> Option<(f32, f32, f32, f32)> {
+        self.entities
+            .iter()
+            .find(|entity| entity.id == id)
+            .map(|entity| {
+                let body = entity.body.unwrap_or_default();
+                if entity.sliding {
+                    let slide_h = (body.height * 0.5).max(1.0);
+                    (
+                        entity.x + body.offset_x,
+                        entity.y + body.offset_y + (body.height - slide_h),
+                        body.width,
+                        slide_h,
+                    )
+                } else {
+                    (
+                        entity.x + body.offset_x,
+                        entity.y + body.offset_y,
+                        body.width,
+                        body.height,
+                    )
+                }
+            })
+    }
+
+    /// Sets an entity's visual scale (pooled runner segments/obstacles).
+    pub fn set_entity_scale(&mut self, id: Id, scale_x: f32, scale_y: f32) {
+        if !scale_x.is_finite() || !scale_y.is_finite() {
+            return;
+        }
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            entity.scale_x = scale_x;
+            entity.scale_y = scale_y;
+        }
+    }
+
     /// Behaviour action: set horizontal velocity directly (patrol enemies).
     pub fn set_velocity_x(&mut self, id: Id, vx: f32) {
         if !vx.is_finite() {
@@ -686,6 +782,8 @@ impl Simulation {
             entity.body = None;
             entity.motor = None;
             entity.grounded = false;
+            entity.sliding = false;
+            entity.slide_timer = 0.0;
         }
     }
 
@@ -926,6 +1024,9 @@ impl Simulation {
         let jump_down = self.input & ACTION_JUMP != 0;
         let jump_pressed = jump_down && !self.prev_jump_down;
         self.prev_jump_down = jump_down;
+        let down_down = self.input & ACTION_DOWN != 0;
+        let down_pressed = down_down && !self.prev_down_down;
+        self.prev_down_down = down_down;
         let axis = {
             let mut value = 0.0_f32;
             if self.input & ACTION_LEFT != 0 {
@@ -963,6 +1064,36 @@ impl Simulation {
             if body.kind != SimBodyKind::Dynamic {
                 continue;
             }
+            let runner = entity.runner;
+            let mut runner_clock = entity.runner_clock;
+            let mut slide_timer = entity.slide_timer;
+            let mut sliding = entity.sliding;
+            if let Some(rc) = runner {
+                if entity.is_player {
+                    runner_clock += FIXED_DT;
+                    if down_pressed && !sliding && slide_timer <= 0.0 {
+                        sliding = true;
+                        slide_timer = rc.slide_seconds;
+                    }
+                    if sliding {
+                        slide_timer = (slide_timer - FIXED_DT).max(0.0);
+                        if slide_timer <= 0.0 {
+                            sliding = false;
+                        }
+                    }
+                }
+            }
+            // Sliding halves the collision height while keeping the feet fixed.
+            let body = if sliding {
+                let slide_h = (body.height * 0.5).max(1.0);
+                BodyConfig {
+                    height: slide_h,
+                    offset_y: body.offset_y + (body.height - slide_h),
+                    ..body
+                }
+            } else {
+                body
+            };
             if entity.topdown.is_some() {
                 self.step_topdown(
                     index,
@@ -1009,7 +1140,35 @@ impl Simulation {
                 let ice = grounded && foot_flags & TILE_ICE != 0;
                 let friction_scale = if ice { 0.18 } else { 1.0 };
                 let accel_scale = if ice { 0.45 } else { 1.0 };
-                if entity.is_player {
+                let mut gravity = motor.gravity;
+                if let Some(rc) = runner {
+                    if entity.is_player {
+                        let target = rc.speed_at(runner_clock);
+                        vx = move_towards(vx, target, 3200.0 * FIXED_DT);
+                        if grounded {
+                            coyote = 0.1;
+                        } else {
+                            coyote = (coyote - FIXED_DT).max(0.0);
+                        }
+                        if jump_pressed {
+                            buffer = motor.jump_buffer;
+                        } else {
+                            buffer = (buffer - FIXED_DT).max(0.0);
+                        }
+                        if buffer > 0.0 && (grounded || coyote > 0.0) {
+                            vy = -rc.jump_power;
+                            grounded = false;
+                            coyote = 0.0;
+                            buffer = 0.0;
+                            jumping = true;
+                            sliding = false;
+                            slide_timer = 0.0;
+                        }
+                        gravity = rc.gravity;
+                    } else {
+                        vx = move_towards(vx, 0.0, motor.friction * FIXED_DT);
+                    }
+                } else if entity.is_player {
                     let belt = if grounded { foot_belt } else { 0.0 };
                     let target = axis * motor.move_speed * speed_scale + belt;
                     if axis != 0.0 || belt != 0.0 {
@@ -1047,7 +1206,6 @@ impl Simulation {
                 } else {
                     vx = move_towards(vx, 0.0, motor.friction * FIXED_DT);
                 }
-                let mut gravity = motor.gravity;
                 if vy > 0.0 {
                     gravity *= motor.fall_multiplier;
                 }
@@ -1151,6 +1309,9 @@ impl Simulation {
             updated.coyote = coyote;
             updated.jump_buffer = buffer;
             updated.jumping = jumping;
+            updated.runner_clock = runner_clock;
+            updated.slide_timer = slide_timer;
+            updated.sliding = sliding;
 
             if !grounded_before && grounded {
                 self.events.push(SimEvent {
@@ -1493,7 +1654,7 @@ impl Simulation {
             let Some(body) = entity.body else {
                 continue;
             };
-            let rect = Rect::from_entity(&entity);
+            let rect = effective_rect(&entity);
             self.spatial.query(rect, &mut self.candidates);
             for candidate_index in 0..self.candidates.len() {
                 let other_index = self.candidates[candidate_index];
@@ -1510,7 +1671,7 @@ impl Simulation {
                 if !layers_collide(body.layer, body.mask, other_body.layer, other_body.mask) {
                     continue;
                 }
-                if !rect.overlaps(&Rect::from_entity(other)) {
+                if !rect.overlaps(&effective_rect(other)) {
                     continue;
                 }
                 let a = entity.id.raw();
@@ -1623,8 +1784,30 @@ impl Simulation {
             mix(&mut hash, entity.vx.to_bits());
             mix(&mut hash, entity.vy.to_bits());
             mix(&mut hash, u32::from(entity.grounded));
+            if entity.runner.is_some() {
+                mix(&mut hash, entity.runner_clock.to_bits());
+                mix(&mut hash, entity.slide_timer.to_bits());
+                mix(&mut hash, u32::from(entity.sliding));
+            }
         }
         hash
+    }
+}
+
+fn effective_rect(entity: &SimEntity) -> Rect {
+    let mut body = entity.body.unwrap_or_default();
+    if entity.sliding {
+        let slide_h = (body.height * 0.5).max(1.0);
+        body.offset_y += body.height - slide_h;
+        body.height = slide_h;
+    }
+    let left = entity.x + body.offset_x;
+    let top = entity.y + body.offset_y;
+    Rect {
+        left,
+        top,
+        right: left + body.width,
+        bottom: top + body.height,
     }
 }
 

@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 11;
+  var ABI = 12;
   var SCRIPT_WORKER_SOURCE = /*__PIXIA_SCRIPT_WORKER__*/ '';
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
@@ -403,7 +403,7 @@
   }
   GameRenderer.prototype.initWebGL = function (gl) {
     var vs = '#version 300 es\nin vec2 a_position; in vec2 a_uv; in vec4 a_color; out vec2 v_uv; out vec4 v_color;\nvoid main(){ gl_Position = vec4(a_position, 0.0, 1.0); v_uv = a_uv; v_color = a_color; }';
-    var fs = '#version 300 es\nprecision mediump float; uniform sampler2D u_texture; in vec2 v_uv; in vec4 v_color; out vec4 o;\nvoid main(){ o = v_color.a < 0.0 ? vec4(v_color.rgb, 1.0) : texture(u_texture, v_uv) * v_color; }';
+    var fs = '#version 300 es\nprecision mediump float; uniform sampler2D u_texture; in vec2 v_uv; in vec4 v_color; out vec4 o;\nvoid main(){ o = v_color.a < 0.0 ? vec4(v_color.rgb, -v_color.a) : texture(u_texture, v_uv) * v_color; }';
     function compile(type, src) {
       var sh = gl.createShader(type);
       if (!sh) return null;
@@ -465,6 +465,8 @@
     this.sceneHeight = Math.max(1, (scene && scene.height) || 540);
     this.sceneBackground = scene && scene.background ? hexRgb(scene.background) : [12 / 255, 14 / 255, 20 / 255];
     this.ySort = !!(scene && scene.ySort);
+    this.runnerMode = !!(scene && scene.runner);
+    this.lastPlayerVx = 0;
     this.rooms = (scene && scene.rooms) || [];
     this.showMinimap = !!(scene && scene.showMinimap && this.rooms.length > 0);
     this.tiles = [];
@@ -610,6 +612,8 @@
         this.burst(lx + 20, ly + 44, tick, 6, false);
       }
       this.lastPlayerVy = pvy;
+      var pvxEx = (prev[po + 3] || 0) + ((cur[po + 3] || 0) - (prev[po + 3] || 0)) * alpha;
+      this.lastPlayerVx = pvxEx;
     }
     if (this.ySort && this.entities.length > 1) {
       var feetFor = function (visual) {
@@ -734,6 +738,23 @@
         vc += 1;
       }
     }
+    if (this.runnerMode && Math.abs(this.lastPlayerVx) > 180 && vc + 12 * 6 <= MAX_VERTICES) {
+      var speedRatio = Math.min(1, (Math.abs(this.lastPlayerVx) - 180) / 160);
+      var lineAlpha = -(0.1 + 0.16 * speedRatio);
+      for (var sl = 0; sl < 12 && vc + 6 <= MAX_VERTICES; sl += 1) {
+        var ly = (((sl * 37) % 100) / 100) * 2 - 1;
+        var lphase = ((tick * 0.055 * (0.6 + speedRatio) + sl * 0.173) % 1.3) - 1.25;
+        var llen = 0.1 + 0.18 * speedRatio + (sl % 3) * 0.03;
+        var lx1 = lphase, lx2 = lphase + llen, ly1 = ly, ly2 = ly + 0.006;
+        for (var q5 = 0; q5 < 6; q5 += 1) {
+          var ux5 = QUAD[q5][0], uy5 = QUAD[q5][1], o5 = vc * VERTEX_FLOATS;
+          arr[o5] = ux5 === 0 ? lx1 : lx2; arr[o5 + 1] = uy5 === 0 ? ly1 : ly2;
+          arr[o5 + 2] = 0; arr[o5 + 3] = 0;
+          arr[o5 + 4] = 0.86; arr[o5 + 5] = 0.94; arr[o5 + 6] = 1; arr[o5 + 7] = lineAlpha;
+          vc += 1;
+        }
+      }
+    }
     if (vc === 0) { this.drawCalls = 0; return; }
     gl.useProgram(this.program);
     gl.bindVertexArray(this.vao);
@@ -817,6 +838,23 @@
       ctx.fillStyle = 'rgb(' + Math.round(p.color[0] * 255) + ',' + Math.round(p.color[1] * 255) + ',' + Math.round(p.color[2] * 255) + ')';
       ctx.fillRect((ppx - size / 2) * scale, (ppy - size / 2) * scale, size * scale, size * scale);
     }
+    if (this.runnerMode && Math.abs(this.lastPlayerVx) > 180) {
+      var sRatio = Math.min(1, (Math.abs(this.lastPlayerVx) - 180) / 160);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(220,238,255,' + (0.14 + 0.22 * sRatio).toFixed(3) + ')';
+      ctx.lineWidth = 1.5;
+      for (var s2 = 0; s2 < 12; s2 += 1) {
+        var sy = (((s2 * 41) % 100) / 100) * this.cssHeight;
+        var sPhase = ((tick * 0.055 * (0.6 + sRatio) + s2 * 0.193) % 1.3) - 1.25;
+        var sx = sPhase * this.cssWidth;
+        var sLen = (0.08 + 0.14 * sRatio) * this.cssWidth;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + sLen, sy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     this.drawCalls = calls;
   };
 
@@ -832,9 +870,19 @@
   var raf = 0, lastTime = 0, accumulator = 0;
   var fpsFrames = 0, fpsElapsed = 0, frameWorkTotal = 0, fps = 0, frameMs = 0, statsLast = 0;
   var lastScene = -1;
+  var bestVarIndex = -1, bestKey = '', lastBest = 0;
 
   function readState() {
-    if (!stateView || stateView.buffer !== wasm.memory.buffer) {
+    if (wasm && wasm.pixia_runtime_state_ptr && wasm.pixia_runtime_state_len) {
+      statePtr = wasm.pixia_runtime_state_ptr();
+      stateLen = wasm.pixia_runtime_state_len();
+    }
+    if (
+      !stateView ||
+      stateView.buffer !== wasm.memory.buffer ||
+      stateView.byteOffset !== statePtr ||
+      stateView.length !== stateLen
+    ) {
       stateView = new Float32Array(wasm.memory.buffer, statePtr, stateLen);
     }
     current.set(stateView);
@@ -843,13 +891,35 @@
     var bytes = new TextEncoder().encode(JSON.stringify(data));
     var ptr = wasm.pixia_alloc(bytes.length);
     new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
-    var out = wasm.pixia_runtime_load_baked(ptr, bytes.length);
+    var vars = data.variables || [];
+    var templateSeed = 0;
+    bestVarIndex = -1;
+    for (var vi = 0; vi < vars.length; vi += 1) {
+      if (vars[vi].name === 'seed' && vars[vi].value && vars[vi].value.type === 'number') templateSeed = vars[vi].value.value;
+      if (vars[vi].name === 'best') bestVarIndex = vi;
+    }
+    var querySeed = Number(new URLSearchParams(window.location.search).get('seed') || '');
+    var runSeed = Number.isFinite(querySeed) && querySeed > 0 ? Math.floor(querySeed) % 16777216 : (templateSeed > 0 ? Math.floor(templateSeed) % 16777216 : 0x50495849);
+    var out = wasm.pixia_runtime_load_baked_seed
+      ? wasm.pixia_runtime_load_baked_seed(ptr, bytes.length, runSeed)
+      : wasm.pixia_runtime_load_baked(ptr, bytes.length);
     var view = new DataView(wasm.memory.buffer);
     var len = view.getUint32(out, true);
     var text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, out + 4, len));
     wasm.pixia_free(out, 4 + len);
     var res = JSON.parse(text);
     if (!res.ok) throw new Error((res.error && res.error.message) || 'load failed');
+    bestKey = 'pixia.runner.best.' + (data.projectName || 'Pixia Game');
+    lastBest = 0;
+    if (bestVarIndex >= 0 && wasm.pixia_runtime_set_variable) {
+      try {
+        var storedBest = Number(window.localStorage.getItem(bestKey) || '0');
+        if (Number.isFinite(storedBest) && storedBest > 0) {
+          lastBest = storedBest;
+          wasm.pixia_runtime_set_variable(bestVarIndex, storedBest);
+        }
+      } catch (e) { lastBest = 0; }
+    }
     statePtr = wasm.pixia_runtime_state_ptr();
     stateLen = wasm.pixia_runtime_state_len();
     stateView = null;
@@ -1851,6 +1921,13 @@
       var coins = wasm.pixia_runtime_variable_value(0);
       if (coins > lastCoin + 0.001) renderer.spawnCollectBurst(prev, current, tick);
       lastCoin = coins;
+    }
+    if (steps > 0 && bestVarIndex >= 0 && bestVarIndex < wasm.pixia_runtime_variable_count()) {
+      var bestNow = wasm.pixia_runtime_variable_value(bestVarIndex);
+      if (bestNow > lastBest + 0.001) {
+        lastBest = bestNow;
+        try { window.localStorage.setItem(bestKey, String(Math.floor(bestNow * 100) / 100)); } catch (e) { /* best effort */ }
+      }
     }
     var alpha = Math.min(1, Math.max(0, accumulator / FIXED_DT));
     if (wasm.pixia_runtime_goal_reached() !== 0) {

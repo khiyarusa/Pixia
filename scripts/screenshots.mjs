@@ -1792,7 +1792,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 8'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 9'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -4121,6 +4121,216 @@ game.on('start', (ctx: EventCtx): void => {
       'topdown win screen comes from the IR win widgets',
     );
 
+    await context.close();
+  }
+
+  // ---- Stage 21: endless runner template, seeded chunks, score/best/restart ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`runner: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`runner: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=runner', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 10);
+    await waitForPaint(page);
+    const rnInfo = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return {
+        title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+        entities: Number(root?.getAttribute('data-entity-count')),
+        share: canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0,
+      };
+    });
+    check(rnInfo.title === 'Endless Runner', `runner template loads (${rnInfo.title})`);
+    check(rnInfo.entities >= 30, `runner scene has pooled ground/hazards/beams/coins (${rnInfo.entities})`);
+    check(rnInfo.share >= 0.9, `runner editor canvas >= 90% (${rnInfo.share.toFixed(2)})`);
+    captureAndCompare('runner-editor-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('runner-editor-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    // Deterministic fa/en menu goldens above the real runner scene.
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await page.waitForSelector('[data-testid="runtime-start-screen"]');
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'دوندهٔ بی‌پایان',
+      'runner fa menu title from IR widgets',
+    );
+    await waitForPaint(page);
+    captureAndCompare('runner-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'Endless Runner',
+      'runner en menu title from IR widgets',
+    );
+    captureAndCompare('runner-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = false;
+    });
+
+    await startRuntime(page);
+    // Wait until score grows, then unattended run ends at the first obstacle.
+    await page.waitForFunction(
+      () => {
+        const root = document.querySelector('[data-testid="runtime-shell"]');
+        const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+        return vars[1] > 5;
+      },
+      undefined,
+      { timeout: 8000 },
+    );
+    const runnerSeedText = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+      return { seed: vars[5], coins: vars[0] };
+    });
+    check(
+      Math.abs(runnerSeedText.seed - 424242) < 1,
+      `runner uses template seed 424242 (${runnerSeedText.seed})`,
+    );
+    await page.waitForSelector('[data-testid="runtime-lose"]', { timeout: 15000 });
+    const deadInfo = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+      let stored = 0;
+      try {
+        stored = Number(localStorage.getItem('pixia.runner.best.Endless Runner') ?? '0');
+      } catch {
+        stored = 0;
+      }
+      return { score: vars[1], best: vars[2], stored, health: Number(root?.getAttribute('data-player-health')) };
+    });
+    check(deadInfo.score > 5 && deadInfo.best >= deadInfo.score - 0.01, `runner score and best increase (${deadInfo.score}/${deadInfo.best})`);
+    check(deadInfo.stored >= deadInfo.best - 0.01 && deadInfo.health <= 0, `runner best persists to localStorage (${deadInfo.stored})`);
+
+    // Retry restarts cleanly in < 1s and keeps best.
+    const restartStarted = Date.now();
+    await page.locator('[data-testid="ui-retry"]').click();
+    await page.waitForFunction(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      if (!root) return false;
+      const vars = (root.getAttribute('data-variables') ?? '').split(',').map(Number);
+      return (
+        root.getAttribute('data-player-health') === '1.0' &&
+        (root.getAttribute('data-player-x') ?? '0') !== '' &&
+        Number(root.getAttribute('data-player-x')) < 300 &&
+        vars[1] < 60 &&
+        document.querySelector('[data-testid="runtime-hud"]') !== null
+      );
+    });
+    const restartMs = Date.now() - restartStarted;
+    check(restartMs < 1000, `runner restart from game over is clean in ${restartMs}ms`);
+    const restartedBest = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+      return vars[2];
+    });
+    check(restartedBest >= deadInfo.best - 0.01, `runner best survives restart (${restartedBest})`);
+
+    // Stop preview, export the runner template, and play the exported build.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const runnerZip = '/tmp/opencode/pixia-runner-export.zip';
+    const runnerDir = '/tmp/opencode/pixia-runner-export';
+    const downloadPromise = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    await (await downloadPromise).saveAs(runnerZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    execFileSync('rm', ['-rf', runnerDir]);
+    execFileSync('mkdir', ['-p', runnerDir]);
+    execFileSync('unzip', ['-q', runnerZip, '-d', runnerDir]);
+    const rnExportPage = await context.newPage();
+    rnExportPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`runner-export: ${msg.text()}`);
+    });
+    rnExportPage.on('pageerror', (err) => errors.push(`runner-export: ${err.message}`));
+    await rnExportPage.goto(`file://${join(runnerDir, 'index.html')}?seed=777`);
+    await rnExportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-renderer') !== null,
+      undefined,
+      { timeout: 15000 },
+    );
+    await waitForPaint(rnExportPage);
+    await rnExportPage.locator('[data-testid="runtime-start"]').click();
+    await rnExportPage.waitForFunction(
+      () => {
+        const root = document.getElementById('game-root');
+        const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+        return vars[1] > 3 && Math.abs(vars[5] - 777) < 1;
+      },
+      undefined,
+      { timeout: 15000 },
+    );
+    const rnExportState = await rnExportPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+      let stored = 0;
+      try {
+        stored = Number(localStorage.getItem('pixia.runner.best.Endless Runner') ?? '0');
+      } catch {
+        stored = 0;
+      }
+      return { seed: vars[5], score: vars[1], best: vars[2], stored, renderer: root?.getAttribute('data-renderer') };
+    });
+    check(
+      Math.abs(rnExportState.seed - 777) < 1 && rnExportState.score > 3,
+      `exported runner boots from file:// with ?seed=777 and scores (${rnExportState.score})`,
+    );
+    check(
+      Math.abs(rnExportState.best - rnExportState.score) < 0.01 || rnExportState.best >= rnExportState.score,
+      `exported runner tracks best (${rnExportState.best})`,
+    );
+    await rnExportPage.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-lose"]') !== null,
+      undefined,
+      { timeout: 15000 },
+    );
+    const rnExportBest = await rnExportPage.evaluate(() => {
+      let stored = 0;
+      try {
+        stored = Number(localStorage.getItem('pixia.runner.best.Endless Runner') ?? '0');
+      } catch {
+        stored = 0;
+      }
+      return stored;
+    });
+    check(rnExportBest > 0, `exported runner persists best score (${rnExportBest})`);
     await context.close();
   }
 

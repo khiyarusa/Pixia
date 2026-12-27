@@ -395,6 +395,13 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         music: Option<Id>,
     },
+    /// Replaces the whole procedural runner chunk table (stage 21). Validation
+    /// (geometry + id uniqueness) runs with the transaction before commit.
+    SetRunnerChunks {
+        chunks: Vec<pixia_ir::RunnerChunk>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
     AddUiScreen {
         screen: UiScreen,
     },
@@ -1044,6 +1051,22 @@ impl Command {
                 }
                 project.scenes[si].music = *music;
             }
+            Self::SetRunnerChunks {
+                chunks,
+                restore_next_id,
+            } => {
+                if project.runner_chunks == *chunks && restore_next_id.is_none() {
+                    return Err(CommandError::NoChange);
+                }
+                project.runner_chunks = chunks.clone();
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                } else if let Some(max) = chunks.iter().map(|chunk| chunk.id.raw()).max() {
+                    if project.next_id <= max {
+                        project.next_id = max + 1;
+                    }
+                }
+            }
             Self::AddUiScreen { screen } => {
                 if screen.id.is_zero() {
                     return Err(CommandError::Validation(ValidationError::InvalidId(
@@ -1188,6 +1211,7 @@ impl IrCommand for Command {
             Self::SetSceneCamera { .. } => "تنظیم دوربین صحنه".to_string(),
             Self::SetAudioSettings { .. } => "تنظیم صدای بازی".to_string(),
             Self::SetSceneMusic { .. } => "انتخاب موسیقی صحنه".to_string(),
+            Self::SetRunnerChunks { .. } => "تنظیم قطعه‌های دونده".to_string(),
             Self::AddUiScreen { screen } => format!("ساختن صفحهٔ «{}»", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("برداشتن صفحهٔ «{}»", screen.name),
             Self::SetUiScreen { screen } => format!("ویرایش صفحهٔ «{}»", screen.name),
@@ -1251,6 +1275,7 @@ impl IrCommand for Command {
             Self::SetSceneCamera { .. } => "Adjust scene camera".to_string(),
             Self::SetAudioSettings { .. } => "Adjust game audio".to_string(),
             Self::SetSceneMusic { .. } => "Choose scene music".to_string(),
+            Self::SetRunnerChunks { .. } => "Edit runner chunks".to_string(),
             Self::AddUiScreen { screen } => format!("Create screen \"{}\"", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("Remove screen \"{}\"", screen.name),
             Self::SetUiScreen { screen } => format!("Edit screen \"{}\"", screen.name),
@@ -1553,6 +1578,10 @@ impl IrCommand for Command {
                     music: before.scenes[si].music,
                 })
             }
+            Self::SetRunnerChunks { .. } => Ok(Self::SetRunnerChunks {
+                chunks: before.runner_chunks.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
             Self::AddUiScreen { screen } => Ok(Self::RemoveUiScreen {
                 screen: screen.clone(),
                 restore_next_id: Some(before.next_id),
@@ -1755,6 +1784,7 @@ impl IrCommand for Command {
             Self::SetSceneMusic { scene, .. } => {
                 vec![ChangeEvent::new(ChangeKind::SceneMusicUpdated).in_scene(*scene)]
             }
+            Self::SetRunnerChunks { .. } => Vec::new(),
             Self::AddUiScreen { screen } => {
                 vec![ChangeEvent::new(ChangeKind::UiScreenAdded).on_ui_screen(screen.id)]
             }

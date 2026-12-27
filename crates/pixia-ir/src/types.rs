@@ -285,6 +285,128 @@ impl Default for TopDownMotor {
     }
 }
 
+/// Endless-runner auto-run motor preset (stage 21): auto-runs right, ramps
+/// from `baseSpeed` to `maxSpeed`, jumps on jump press and slides on down.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerMotor {
+    #[serde(default = "default_runner_base_speed")]
+    pub base_speed: f32,
+    #[serde(default = "default_runner_max_speed")]
+    pub max_speed: f32,
+    #[serde(default = "default_runner_ramp")]
+    pub speed_ramp: f32,
+    #[serde(default = "default_runner_jump")]
+    pub jump_power: f32,
+    #[serde(default = "default_runner_gravity")]
+    pub gravity: f32,
+    #[serde(default = "default_runner_slide")]
+    pub slide_seconds: f32,
+}
+
+fn default_runner_base_speed() -> f32 {
+    240.0
+}
+
+fn default_runner_max_speed() -> f32 {
+    440.0
+}
+
+fn default_runner_ramp() -> f32 {
+    4.0
+}
+
+fn default_runner_jump() -> f32 {
+    640.0
+}
+
+fn default_runner_gravity() -> f32 {
+    1900.0
+}
+
+fn default_runner_slide() -> f32 {
+    0.55
+}
+
+impl Default for RunnerMotor {
+    fn default() -> Self {
+        Self {
+            base_speed: default_runner_base_speed(),
+            max_speed: default_runner_max_speed(),
+            speed_ramp: default_runner_ramp(),
+            jump_power: default_runner_jump(),
+            gravity: default_runner_gravity(),
+            slide_seconds: default_runner_slide(),
+        }
+    }
+}
+
+/// Maximum gap width (tiles) the runner jump can clear at base speed.
+pub const RUNNER_MAX_GAP_TILES: u32 = 4;
+/// Maximum ground obstacle height (tiles) the runner jump can clear.
+pub const RUNNER_MAX_JUMP_TILES: u32 = 2;
+/// Runner chunk tile size in pixels.
+pub const RUNNER_TILE: f32 = 32.0;
+
+/// One procedural runner chunk template (stage 21). Chunks are selected by
+/// difficulty band and laid end to end by the seeded runtime spawner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunnerChunk {
+    pub id: Id,
+    pub name: String,
+    /// Total chunk length in 32px tiles (12..=40).
+    pub width_tiles: u32,
+    /// Difficulty band 0..=1 used by the spawner curve.
+    pub difficulty: f32,
+    /// Tile offset where the gap starts (must leave a landing run before it).
+    pub gap_start: u32,
+    /// Gap width in tiles (0..=RUNNER_MAX_GAP_TILES).
+    pub gap_tiles: u32,
+    /// Tile offset of the ground obstacle to jump over (0 = none).
+    pub obstacle_tile: u32,
+    /// Obstacle height in tiles (0..=RUNNER_MAX_JUMP_TILES).
+    pub obstacle_height: u32,
+    /// Tile offset of the overhead bar to slide under (0 = none).
+    pub slide_tile: u32,
+    /// Clearance under the overhead bar in tiles (1..=2).
+    pub slide_clearance: u32,
+    /// Number of coins placed over the chunk (0..=3).
+    pub coins: u32,
+}
+
+impl RunnerChunk {
+    /// Requires: caller supplies valid geometry; used by tests/templates.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        id: Id,
+        name: impl Into<String>,
+        width_tiles: u32,
+        difficulty: f32,
+        gap_start: u32,
+        gap_tiles: u32,
+        obstacle_tile: u32,
+        obstacle_height: u32,
+        slide_tile: u32,
+        slide_clearance: u32,
+        coins: u32,
+    ) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            width_tiles,
+            difficulty,
+            gap_start,
+            gap_tiles,
+            obstacle_tile,
+            obstacle_height,
+            slide_tile,
+            slide_clearance,
+            coins,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Health {
@@ -409,6 +531,7 @@ pub enum ComponentKind {
     Body,
     PlatformerMotor,
     TopDownMotor,
+    RunnerMotor,
     Health,
     Damage,
     Collectible,
@@ -418,12 +541,13 @@ pub enum ComponentKind {
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
         Self::PlatformerMotor,
         Self::TopDownMotor,
+        Self::RunnerMotor,
         Self::Health,
         Self::Damage,
         Self::Collectible,
@@ -439,6 +563,7 @@ impl ComponentKind {
             Self::Body => "body",
             Self::PlatformerMotor => "platformerMotor",
             Self::TopDownMotor => "topDownMotor",
+            Self::RunnerMotor => "runnerMotor",
             Self::Health => "health",
             Self::Damage => "damage",
             Self::Collectible => "collectible",
@@ -463,6 +588,7 @@ pub enum Component {
     Body(Body),
     PlatformerMotor(PlatformerMotor),
     TopDownMotor(TopDownMotor),
+    RunnerMotor(RunnerMotor),
     Health(Health),
     Damage(Damage),
     Collectible(Collectible),
@@ -479,6 +605,7 @@ impl Component {
             Self::Body(_) => ComponentKind::Body,
             Self::PlatformerMotor(_) => ComponentKind::PlatformerMotor,
             Self::TopDownMotor(_) => ComponentKind::TopDownMotor,
+            Self::RunnerMotor(_) => ComponentKind::RunnerMotor,
             Self::Health(_) => ComponentKind::Health,
             Self::Damage(_) => ComponentKind::Damage,
             Self::Collectible(_) => ComponentKind::Collectible,
@@ -639,6 +766,15 @@ impl Component {
                 "pushStrength" => Ok(Number(c.push_strength)),
                 _ => Err(unknown()),
             },
+            Self::RunnerMotor(c) => match field {
+                "baseSpeed" => Ok(Number(c.base_speed)),
+                "maxSpeed" => Ok(Number(c.max_speed)),
+                "speedRamp" => Ok(Number(c.speed_ramp)),
+                "jumpPower" => Ok(Number(c.jump_power)),
+                "gravity" => Ok(Number(c.gravity)),
+                "slideSeconds" => Ok(Number(c.slide_seconds)),
+                _ => Err(unknown()),
+            },
             Self::Health(c) => match field {
                 "max" => Ok(Number(c.max)),
                 "current" => Ok(Number(c.current)),
@@ -764,6 +900,20 @@ impl Component {
                 "acceleration" => c.acceleration = expect_number(field, value)?,
                 "friction" => c.friction = expect_number(field, value)?,
                 "pushStrength" => c.push_strength = expect_number(field, value)?,
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::RunnerMotor(c) => match field {
+                "baseSpeed" => c.base_speed = expect_number(field, value)?,
+                "maxSpeed" => c.max_speed = expect_number(field, value)?,
+                "speedRamp" => c.speed_ramp = expect_number(field, value)?,
+                "jumpPower" => c.jump_power = expect_number(field, value)?,
+                "gravity" => c.gravity = expect_number(field, value)?,
+                "slideSeconds" => c.slide_seconds = expect_number(field, value)?,
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,

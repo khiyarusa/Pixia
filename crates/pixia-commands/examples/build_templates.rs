@@ -1,5 +1,5 @@
 //! Regenerates committed templates from the Command Bus (no hand-edited JSON).
-use pixia_commands::{platformer_template, topdown_template};
+use pixia_commands::{platformer_template, runner_template, topdown_template};
 use pixia_ir::serialize_project;
 use std::path::PathBuf;
 
@@ -20,4 +20,6 @@ fn main() {
     write_template("platformer", "platformer", &platformer);
     let topdown = topdown_template("Top-Down Adventure").expect("topdown template builds");
     write_template("topdown", "topdown", &topdown);
+    let runner = runner_template("Endless Runner").expect("runner template builds");
+    write_template("runner", "runner", &runner);
 }

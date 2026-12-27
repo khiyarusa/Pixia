@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 11;
+pub const ABI_VERSION: u32 = 12;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -150,6 +150,12 @@ pub extern "C" fn pixia_runtime_variable_count() -> u32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_variable_value(index: u32) -> f64 {
     with_engine(|| 0.0, |engine| engine.variable_value(index as usize))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_set_variable(index: u32, value: f64) -> u32 {
+    with_engine(|| 0, |engine| engine.set_variable_number(index, value))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -512,6 +518,29 @@ pub extern "C" fn pixia_runtime_last_anim_event_len() -> u32 {
 /// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
 #[no_mangle]
 pub unsafe extern "C" fn pixia_runtime_load_baked(ptr: *mut u8, len: usize) -> *mut u8 {
+    unsafe { load_baked_impl(ptr, len, 0x5049_5849) }
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Same as `pixia_runtime_load_baked` with a shareable runner seed (stage 21).
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_load_baked_seed(
+    ptr: *mut u8,
+    len: usize,
+    seed: f64,
+) -> *mut u8 {
+    let seed = if seed.is_finite() && seed >= 0.0 {
+        (seed as u64) % 16_777_216
+    } else {
+        0x5049_5849
+    };
+    unsafe { load_baked_impl(ptr, len, seed) }
+}
+
+unsafe fn load_baked_impl(ptr: *mut u8, len: usize, seed: u64) -> *mut u8 {
     let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
     let response = match std::str::from_utf8(&input_box)
         .ok()
@@ -519,7 +548,7 @@ pub unsafe extern "C" fn pixia_runtime_load_baked(ptr: *mut u8, len: usize) -> *
     {
         Some(data) => {
             ENGINE.with(|cell| {
-                *cell.borrow_mut() = Some(RuntimeEngine::from_baked(data, 0x5049_5849));
+                *cell.borrow_mut() = Some(RuntimeEngine::from_baked(data, seed));
             });
             "{\"ok\":true}".to_string()
         }

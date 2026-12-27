@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 8;
+export const IR_SCHEMA_VERSION = 9;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -82,6 +82,30 @@ export interface TopDownMotorDto {
   pushStrength: number;
 }
 
+export interface RunnerMotorDto {
+  type: 'runnerMotor';
+  baseSpeed: number;
+  maxSpeed: number;
+  speedRamp: number;
+  jumpPower: number;
+  gravity: number;
+  slideSeconds: number;
+}
+
+export interface RunnerChunkDto {
+  id: IdDto;
+  name: string;
+  widthTiles: number;
+  difficulty: number;
+  gapStart: number;
+  gapTiles: number;
+  obstacleTile: number;
+  obstacleHeight: number;
+  slideTile: number;
+  slideClearance: number;
+  coins: number;
+}
+
 export interface HealthDto {
   type: 'health';
   max: number;
@@ -128,6 +152,7 @@ export type ComponentDto =
   | BodyDto
   | PlatformerMotorDto
   | TopDownMotorDto
+  | RunnerMotorDto
   | HealthDto
   | DamageDto
   | CollectibleDto
@@ -470,6 +495,7 @@ export interface ProjectDto {
   tileProperties?: TilePropertiesEntryDto[];
   audio?: AudioSettingsDto;
   uiScreens?: UiScreenDto[];
+  runnerChunks?: RunnerChunkDto[];
 }
 
 export type FieldValueDto =
@@ -726,6 +752,7 @@ const COMPONENT_KINDS: readonly string[] = [
   'body',
   'platformerMotor',
   'topDownMotor',
+  'runnerMotor',
   'health',
   'damage',
   'collectible',
@@ -789,6 +816,15 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isFiniteNumber(value.acceleration) &&
         isFiniteNumber(value.friction) &&
         isFiniteNumber(value.pushStrength)
+      );
+    case 'runnerMotor':
+      return (
+        isFiniteNumber(value.baseSpeed) &&
+        isFiniteNumber(value.maxSpeed) &&
+        isFiniteNumber(value.speedRamp) &&
+        isFiniteNumber(value.jumpPower) &&
+        isFiniteNumber(value.gravity) &&
+        isFiniteNumber(value.slideSeconds)
       );
     case 'health':
       return (
@@ -1271,7 +1307,24 @@ export function isProjectDto(value: unknown): value is ProjectDto {
         value.tileProperties.every(isTilePropertiesEntryDto))) &&
     (value.audio === undefined || isAudioSettingsDto(value.audio)) &&
     (value.uiScreens === undefined ||
-      (Array.isArray(value.uiScreens) && value.uiScreens.every(isUiScreenDto)))
+      (Array.isArray(value.uiScreens) && value.uiScreens.every(isUiScreenDto))) &&
+    (value.runnerChunks === undefined ||
+      (Array.isArray(value.runnerChunks) &&
+        value.runnerChunks.every(
+          (chunk) =>
+            isRecord(chunk) &&
+            isFiniteNumber(chunk.id) &&
+            isString(chunk.name) &&
+            isFiniteNumber(chunk.widthTiles) &&
+            isFiniteNumber(chunk.difficulty) &&
+            isFiniteNumber(chunk.gapStart) &&
+            isFiniteNumber(chunk.gapTiles) &&
+            isFiniteNumber(chunk.obstacleTile) &&
+            isFiniteNumber(chunk.obstacleHeight) &&
+            isFiniteNumber(chunk.slideTile) &&
+            isFiniteNumber(chunk.slideClearance) &&
+            isFiniteNumber(chunk.coins),
+        )))
   );
 }
 

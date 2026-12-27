@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 8;
+pub const SCHEMA_VERSION: u32 = 9;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -85,6 +85,8 @@ pub enum ValidationError {
     InvalidCamera { scene: Id, reason: String },
     #[error("scene {scene} rooms are invalid: {reason}")]
     InvalidRooms { scene: Id, reason: String },
+    #[error("runner chunk {chunk} is invalid: {reason}")]
+    InvalidRunnerChunk { chunk: Id, reason: String },
     #[error("audio settings are invalid: {reason}")]
     InvalidAudio { reason: String },
     #[error("UI screen {screen} is invalid: {reason}")]
@@ -121,6 +123,8 @@ pub struct Project {
     pub audio: AudioSettings,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ui_screens: Vec<UiScreen>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runner_chunks: Vec<RunnerChunk>,
 }
 
 impl Default for Project {
@@ -147,6 +151,7 @@ impl Project {
             tile_properties: Vec::new(),
             audio: AudioSettings::default(),
             ui_screens: Vec::new(),
+            runner_chunks: Vec::new(),
         }
     }
 
@@ -384,6 +389,81 @@ impl Project {
             ui_screen_ids.insert(screen.id);
             for widget in &screen.widgets {
                 register(widget.id, &mut seen_ids, &mut max_id)?;
+            }
+        }
+        if self.runner_chunks.len() > 64 {
+            return Err(ValidationError::InvalidRunnerChunk {
+                chunk: Id(0),
+                reason: "at most 64 runner chunks are allowed".to_string(),
+            });
+        }
+        for chunk in &self.runner_chunks {
+            register(chunk.id, &mut seen_ids, &mut max_id)?;
+            let fail = |reason: &str| ValidationError::InvalidRunnerChunk {
+                chunk: chunk.id,
+                reason: reason.to_string(),
+            };
+            if chunk.name.trim().is_empty() || chunk.name.len() > 60 {
+                return Err(fail("name must not be empty or too long"));
+            }
+            if !(12..=40).contains(&chunk.width_tiles) {
+                return Err(fail("widthTiles must be between 12 and 40"));
+            }
+            if !chunk.difficulty.is_finite() || !(0.0..=1.0).contains(&chunk.difficulty) {
+                return Err(fail("difficulty must be between 0 and 1"));
+            }
+            if chunk.gap_start < 3 {
+                return Err(fail("gapStart must leave at least 3 tiles of run-up"));
+            }
+            if chunk.gap_tiles > RUNNER_MAX_GAP_TILES {
+                return Err(fail("gapTiles exceeds the runner jump reach"));
+            }
+            if chunk.gap_start + chunk.gap_tiles + 3 > chunk.width_tiles {
+                return Err(fail("gap must leave at least 3 tiles of landing room"));
+            }
+            if chunk.obstacle_height > RUNNER_MAX_JUMP_TILES {
+                return Err(fail("obstacleHeight exceeds the runner jump reach"));
+            }
+            if (chunk.obstacle_height == 0) != (chunk.obstacle_tile == 0) {
+                return Err(fail("obstacleTile and obstacleHeight must be set together"));
+            }
+            if chunk.obstacle_tile > 0 && chunk.obstacle_tile + 1 >= chunk.width_tiles {
+                return Err(fail("obstacleTile must stay inside the chunk"));
+            }
+            if chunk.slide_tile > 0 && chunk.slide_tile + 2 >= chunk.width_tiles {
+                return Err(fail("slideTile must leave room for the 2-tile bar"));
+            }
+            if chunk.slide_tile > 0 && !(1..=2).contains(&chunk.slide_clearance) {
+                return Err(fail("slideClearance must be 1 or 2 tiles"));
+            }
+            let in_gap = |tile: u32| {
+                chunk.gap_tiles > 0
+                    && tile >= chunk.gap_start
+                    && tile < chunk.gap_start + chunk.gap_tiles
+            };
+            if chunk.obstacle_tile > 0 {
+                if in_gap(chunk.obstacle_tile) {
+                    return Err(fail("obstacle must not sit inside a gap"));
+                }
+                if chunk.gap_tiles > 0
+                    && chunk.obstacle_tile + 1 >= chunk.gap_start
+                    && chunk.obstacle_tile <= chunk.gap_start + chunk.gap_tiles
+                {
+                    return Err(fail("obstacle must be at least 1 tile away from a gap"));
+                }
+            }
+            if chunk.slide_tile > 0 {
+                if in_gap(chunk.slide_tile) || in_gap(chunk.slide_tile + 1) {
+                    return Err(fail("slide bar must not sit inside a gap"));
+                }
+                if chunk.obstacle_tile > 0 && chunk.obstacle_tile.abs_diff(chunk.slide_tile) < 3 {
+                    return Err(fail(
+                        "obstacle and slide bar must be at least 3 tiles apart",
+                    ));
+                }
+            }
+            if chunk.coins > 3 {
+                return Err(fail("coins must be at most 3"));
             }
         }
         if self.next_id <= max_id {
@@ -988,6 +1068,21 @@ impl Project {
                             .to_string(),
                     });
                 }
+                let motor_count = [
+                    ComponentKind::PlatformerMotor,
+                    ComponentKind::TopDownMotor,
+                    ComponentKind::RunnerMotor,
+                ]
+                .iter()
+                .filter(|kind| kinds.contains(kind))
+                .count();
+                if motor_count > 1 {
+                    return Err(ValidationError::InvalidComponent {
+                        entity: entity.id,
+                        path: "runnerMotor".to_string(),
+                        reason: "an entity can only have one movement motor".to_string(),
+                    });
+                }
             }
         }
         Ok(())
@@ -1350,6 +1445,21 @@ fn validate_component(
             non_negative(entity, "topDownMotor.acceleration", c.acceleration)?;
             non_negative(entity, "topDownMotor.friction", c.friction)?;
             non_negative(entity, "topDownMotor.pushStrength", c.push_strength)?;
+        }
+        Component::RunnerMotor(c) => {
+            positive(entity, "runnerMotor.baseSpeed", c.base_speed)?;
+            positive(entity, "runnerMotor.maxSpeed", c.max_speed)?;
+            if c.max_speed < c.base_speed {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "runnerMotor.maxSpeed".to_string(),
+                    reason: "must be at least baseSpeed".to_string(),
+                });
+            }
+            non_negative(entity, "runnerMotor.speedRamp", c.speed_ramp)?;
+            positive(entity, "runnerMotor.jumpPower", c.jump_power)?;
+            positive(entity, "runnerMotor.gravity", c.gravity)?;
+            positive(entity, "runnerMotor.slideSeconds", c.slide_seconds)?;
         }
         Component::Health(c) => {
             positive(entity, "health.max", c.max)?;

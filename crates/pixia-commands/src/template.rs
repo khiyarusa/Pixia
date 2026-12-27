@@ -2632,6 +2632,794 @@ pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError
     Ok(project)
 }
 
+/// Complete playable endless-runner template (stage 21) built through the
+/// Command Bus: auto-run/jump/slide, seeded procedural chunks, score/best,
+/// near-miss bonus, menu/run/game-over/restart.
+pub fn runner_template(name: impl Into<String>) -> Result<Project, CommandError> {
+    let base = starter_project(name);
+    let mut bus = CommandBus::new(base).map_err(CommandError::Validation)?;
+
+    let hero_asset = add_asset(
+        &mut bus,
+        "Runner Hero",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/hero-sheet.png",
+        5,
+    )?;
+    let ground_asset = add_asset(
+        &mut bus,
+        "Runner Ground",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-floor.png",
+        1,
+    )?;
+    let hazard_asset = add_asset(
+        &mut bus,
+        "Runner Block",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-wall.png",
+        1,
+    )?;
+    let bar_asset = add_asset(
+        &mut bus,
+        "Runner Beam",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-door.png",
+        1,
+    )?;
+    let coin_asset = add_asset(
+        &mut bus,
+        "Runner Coin",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/coin.png",
+        1,
+    )?;
+    for (asset_name, path, kind) in [
+        (
+            "Jump SFX",
+            "assets-cc0/pixia-original/audio/jump.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Coin SFX",
+            "assets-cc0/pixia-original/audio/coin.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Hurt SFX",
+            "assets-cc0/pixia-original/audio/hurt.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Win SFX",
+            "assets-cc0/pixia-original/audio/win.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Music",
+            "assets-cc0/pixia-original/audio/music.wav",
+            AssetKind::Music,
+        ),
+    ] {
+        add_asset(&mut bus, asset_name, kind, path, 1)?;
+    }
+
+    // Variables: coins (starter variable renamed), score, best, distance,
+    // bonus (near-miss points) and the shareable run seed.
+    let coins_id = bus
+        .project()
+        .variables
+        .iter()
+        .find(|variable| variable.name == "coins")
+        .map(|variable| variable.id)
+        .expect("starter project has coins variable");
+    let variable = |bus: &mut CommandBus, name: &str, value: f32| -> Result<Id, CommandError> {
+        let id = next_id(bus);
+        apply(
+            bus,
+            &format!("Add variable {name}"),
+            vec![Command::SetVariable {
+                variable: Variable::global(id, name, VariableValue::Number(value)),
+            }],
+        )?;
+        Ok(id)
+    };
+    let score_id = variable(&mut bus, "score", 0.0)?;
+    let best_id = variable(&mut bus, "best", 0.0)?;
+    let distance_id = variable(&mut bus, "distance", 0.0)?;
+    let _bonus_id = variable(&mut bus, "bonus", 0.0)?;
+    let seed_id = variable(&mut bus, "seed", 424242.0)?;
+    let _ = (score_id, best_id, distance_id, seed_id);
+
+    // Seeded chunk table (difficulty 0.05..0.95, all reachable).
+    let chunk_base = next_id(&bus).raw();
+    type ChunkSpec = (&'static str, u32, f32, u32, u32, u32, u32, u32, u32, u32);
+    let chunk_specs: [ChunkSpec; 8] = [
+        ("Warm Up", 20, 0.05, 5, 0, 11, 1, 0, 0, 2),
+        ("First Leap", 20, 0.15, 5, 1, 0, 0, 12, 1, 2),
+        ("Double Step", 22, 0.3, 4, 2, 11, 1, 15, 1, 2),
+        ("Duck Run", 24, 0.45, 4, 2, 10, 1, 15, 1, 3),
+        ("Tall Wall", 24, 0.6, 5, 2, 13, 2, 18, 1, 2),
+        ("Long Jump", 26, 0.7, 4, 3, 14, 1, 19, 1, 3),
+        ("Gauntlet", 28, 0.85, 4, 3, 13, 2, 18, 1, 2),
+        ("Skyline", 30, 0.95, 4, 3, 14, 2, 19, 1, 3),
+    ];
+    let chunks: Vec<pixia_ir::RunnerChunk> = chunk_specs
+        .iter()
+        .enumerate()
+        .map(|(index, spec)| {
+            pixia_ir::RunnerChunk::new(
+                Id(chunk_base + index as u64),
+                spec.0,
+                spec.1,
+                spec.2,
+                spec.3,
+                spec.4,
+                spec.5,
+                spec.6,
+                spec.7,
+                spec.8,
+                spec.9,
+            )
+        })
+        .collect();
+    apply(
+        &mut bus,
+        "Set runner chunk table",
+        vec![Command::SetRunnerChunks {
+            chunks,
+            restore_next_id: None,
+        }],
+    )?;
+
+    // Single scrolling runner scene (wide camera bounds, 544px tall).
+    let scene_id = next_id(&bus);
+    let layer_id = Id(scene_id.raw() + 1);
+    let mut scene = Scene::new(scene_id, "Sunset Run");
+    scene.size = Size {
+        width: 1920,
+        height: 544,
+    };
+    scene.background = Some("#16202e".to_string());
+    scene.camera = CameraSettings {
+        follow: true,
+        stiffness: 8.0,
+        lookahead: 0.0,
+        deadzone_x: 0.0,
+        deadzone_y: 0.0,
+        bounds: true,
+        zoom: 1.0,
+        pixel_perfect: true,
+        shake_decay: 1.8,
+        zoom_zones: Vec::new(),
+        room_mode: false,
+    };
+    scene
+        .layers
+        .push(TileLayer::new(layer_id, "Ground", TileLayerKind::Ground));
+    let old_scene = bus.project().scenes[0].clone();
+    apply(
+        &mut bus,
+        "Create runner scene",
+        vec![
+            Command::CreateScene { scene },
+            Command::DeleteScene {
+                scene: old_scene,
+                restore_next_id: None,
+            },
+        ],
+    )?;
+
+    let hero = create_entity(
+        &mut bus,
+        scene_id,
+        "Runner Hero",
+        Transform {
+            x: 96.0,
+            y: 416.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(hero_asset),
+            Component::Body(Body {
+                kind: BodyKind::Dynamic,
+                width: 24.0,
+                height: 40.0,
+                offset_x: 4.0,
+                offset_y: -8.0,
+                layer: 1,
+                mask: u32::MAX,
+                trigger: false,
+                ..Body::default()
+            }),
+            Component::RunnerMotor(pixia_ir::RunnerMotor {
+                base_speed: 240.0,
+                max_speed: 340.0,
+                speed_ramp: 1.8,
+                ..Default::default()
+            }),
+            Component::Health(Health {
+                max: 1.0,
+                current: 1.0,
+                invincible_time: 0.2,
+            }),
+            tag(&["player", "runner"]),
+        ],
+    )?;
+
+    // Pooled entities: ground segments, jump blocks, slide beams, coins.
+    for index in 0..10_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Ground Segment {}", index + 1),
+            Transform {
+                x: f32::from(index as u16) * 110.0,
+                y: 448.0,
+                ..Transform::default()
+            },
+            vec![
+                sprite(ground_asset),
+                Component::Body(Body {
+                    kind: BodyKind::Static,
+                    width: 64.0,
+                    height: 96.0,
+                    offset_x: 0.0,
+                    offset_y: 0.0,
+                    layer: 1,
+                    mask: u32::MAX,
+                    trigger: false,
+                    ..Body::default()
+                }),
+                tag(&["runnerGround"]),
+            ],
+        )?;
+    }
+    for index in 0..8_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Jump Block {}", index + 1),
+            Transform {
+                x: 900.0 + f32::from(index as u16) * 44.0,
+                y: 416.0,
+                ..Transform::default()
+            },
+            vec![
+                sprite(hazard_asset),
+                trigger_body(32.0, 32.0, 16),
+                tag(&["runnerHazard"]),
+            ],
+        )?;
+    }
+    for index in 0..8_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Slide Beam {}", index + 1),
+            Transform {
+                x: 1220.0 + f32::from(index as u16) * 52.0,
+                y: 384.0,
+                ..Transform::default()
+            },
+            vec![
+                sprite(bar_asset),
+                trigger_body(48.0, 32.0, 16),
+                tag(&["runnerBar"]),
+            ],
+        )?;
+    }
+    for index in 0..16_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Runner Coin {}", index + 1),
+            Transform {
+                x: 1530.0 + f32::from(index as u16) * 34.0,
+                y: 384.0,
+                scale_x: 1.25,
+                scale_y: 1.25,
+                ..Transform::default()
+            },
+            vec![
+                sprite(coin_asset),
+                trigger_body(20.0, 20.0, 16),
+                Component::Collectible(Collectible {
+                    variable: Some(coins_id),
+                    amount: 1.0,
+                    respawn: true,
+                }),
+                tag(&["runnerCoin", "coin"]),
+            ],
+        )?;
+    }
+
+    // Global rules: hazards/beams cost the single heart, coins add score.
+    attach(
+        &mut bus,
+        None,
+        "Runner Rules",
+        vec![
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "runnerHazard".into(),
+                },
+                BehaviourAction::TakeDamage { amount: 1.0 },
+            ),
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "runnerHazard".into(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "hurt".into(),
+                    volume: 0.8,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "runnerBar".into(),
+                },
+                BehaviourAction::TakeDamage { amount: 1.0 },
+            ),
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "runnerBar".into(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "hurt".into(),
+                    volume: 0.8,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnCollect,
+                BehaviourAction::ChangeVariable {
+                    variable: coins_id,
+                    op: pixia_ir::VariableOp::Add,
+                    value: 1.0,
+                    value_max: None,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnCollect,
+                BehaviourAction::PlaySound {
+                    clip: "coin".into(),
+                    volume: 0.8,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnKeyPressed {
+                    action: "jump".into(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "jump".into(),
+                    volume: 0.7,
+                },
+            ),
+        ],
+    )?;
+    let _ = hero;
+
+    // UI screens: HUD, menu, pause, game over (restart), settings.
+    let mut ui_id = bus.project().next_id;
+    let mut alloc_ui = || {
+        let id = Id(ui_id);
+        ui_id += 1;
+        id
+    };
+    let hud_id = alloc_ui();
+    let main_menu_id = alloc_ui();
+    let pause_id = alloc_ui();
+    let lose_id = alloc_ui();
+    let settings_id = alloc_ui();
+
+    let mut hud_widgets = Vec::new();
+    let mut score_hud = ui_widget(
+        alloc_ui(),
+        "score",
+        UiWidgetKind::Text,
+        0.0,
+        18.0,
+        260.0,
+        34.0,
+        UiAnchor::TopCenter,
+        "امتیاز",
+        "Score",
+    );
+    score_hud.binding = Some(UiBinding::Variable { variable: score_id });
+    score_hud.font_size = 24.0;
+    score_hud.style = UiStyle::Primary;
+    hud_widgets.push(score_hud);
+    let mut best_hud = ui_widget(
+        alloc_ui(),
+        "best",
+        UiWidgetKind::Text,
+        22.0,
+        18.0,
+        190.0,
+        28.0,
+        UiAnchor::TopLeft,
+        "رکورد",
+        "Best",
+    );
+    best_hud.binding = Some(UiBinding::Variable { variable: best_id });
+    best_hud.font_size = 17.0;
+    hud_widgets.push(best_hud);
+    let mut distance_hud = ui_widget(
+        alloc_ui(),
+        "distance",
+        UiWidgetKind::Text,
+        22.0,
+        18.0,
+        190.0,
+        28.0,
+        UiAnchor::TopRight,
+        "مسافت",
+        "Distance",
+    );
+    distance_hud.binding = Some(UiBinding::Variable {
+        variable: distance_id,
+    });
+    distance_hud.font_size = 17.0;
+    hud_widgets.push(distance_hud);
+    let mut coins_hud = ui_widget(
+        alloc_ui(),
+        "coins",
+        UiWidgetKind::Text,
+        0.0,
+        56.0,
+        160.0,
+        26.0,
+        UiAnchor::TopCenter,
+        "سکه",
+        "Coins",
+    );
+    coins_hud.binding = Some(UiBinding::Variable { variable: coins_id });
+    coins_hud.font_size = 15.0;
+    hud_widgets.push(coins_hud);
+
+    let mut menu_widgets = Vec::new();
+    let mut menu_title = ui_widget(
+        alloc_ui(),
+        "menu-title",
+        UiWidgetKind::Text,
+        0.0,
+        170.0,
+        680.0,
+        66.0,
+        UiAnchor::TopCenter,
+        "دوندهٔ بی‌پایان",
+        "Endless Runner",
+    );
+    menu_title.font_size = 44.0;
+    menu_title.style = UiStyle::Primary;
+    menu_widgets.push(menu_title);
+    let mut menu_subtitle = ui_widget(
+        alloc_ui(),
+        "menu-subtitle",
+        UiWidgetKind::Text,
+        0.0,
+        250.0,
+        720.0,
+        36.0,
+        UiAnchor::TopCenter,
+        "بپر، سرسره کن، سکه جمع کن و تا می‌تونی دور برو.",
+        "Jump, slide and grab coins — see how far you can run.",
+    );
+    menu_subtitle.font_size = 18.0;
+    menu_widgets.push(menu_subtitle);
+    let mut menu_hint = ui_widget(
+        alloc_ui(),
+        "menu-hint",
+        UiWidgetKind::Text,
+        0.0,
+        302.0,
+        700.0,
+        28.0,
+        UiAnchor::TopCenter,
+        "Space یا بالا برای پرش · پایین برای سرسره",
+        "Space or Up to jump · Down to slide",
+    );
+    menu_hint.font_size = 15.0;
+    menu_widgets.push(menu_hint);
+    let mut menu_start = ui_widget(
+        alloc_ui(),
+        "start",
+        UiWidgetKind::Button,
+        0.0,
+        376.0,
+        250.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "شروع دویدن",
+        "Start running",
+    );
+    menu_start.action = UiAction::StartGame;
+    menu_start.style = UiStyle::Primary;
+    menu_widgets.push(menu_start);
+    let mut menu_settings = ui_widget(
+        alloc_ui(),
+        "open-settings",
+        UiWidgetKind::Button,
+        0.0,
+        444.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    menu_settings.action = UiAction::OpenScreen {
+        screen: settings_id,
+    };
+    menu_widgets.push(menu_settings);
+
+    let mut pause_widgets = Vec::new();
+    let mut pause_title = ui_widget(
+        alloc_ui(),
+        "pause-title",
+        UiWidgetKind::Text,
+        0.0,
+        170.0,
+        480.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "مکث",
+        "Paused",
+    );
+    pause_title.font_size = 42.0;
+    pause_title.style = UiStyle::Primary;
+    pause_widgets.push(pause_title);
+    let mut resume = ui_widget(
+        alloc_ui(),
+        "resume",
+        UiWidgetKind::Button,
+        0.0,
+        296.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "ادامه",
+        "Resume",
+    );
+    resume.action = UiAction::Resume;
+    resume.style = UiStyle::Primary;
+    pause_widgets.push(resume);
+    let mut restart = ui_widget(
+        alloc_ui(),
+        "restart",
+        UiWidgetKind::Button,
+        0.0,
+        364.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "از اول",
+        "Restart",
+    );
+    restart.action = UiAction::Restart;
+    pause_widgets.push(restart);
+    let mut pause_menu = ui_widget(
+        alloc_ui(),
+        "pause-menu",
+        UiWidgetKind::Button,
+        0.0,
+        424.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    pause_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    pause_widgets.push(pause_menu);
+
+    let mut lose_widgets = Vec::new();
+    let mut lose_title = ui_widget(
+        alloc_ui(),
+        "lose-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        480.0,
+        56.0,
+        UiAnchor::TopCenter,
+        "باختی!",
+        "Game over",
+    );
+    lose_title.font_size = 40.0;
+    lose_title.style = UiStyle::Danger;
+    lose_widgets.push(lose_title);
+    let mut lose_score = ui_widget(
+        alloc_ui(),
+        "lose-score",
+        UiWidgetKind::Text,
+        0.0,
+        262.0,
+        320.0,
+        40.0,
+        UiAnchor::TopCenter,
+        "امتیاز",
+        "Score",
+    );
+    lose_score.binding = Some(UiBinding::Variable { variable: score_id });
+    lose_score.font_size = 24.0;
+    lose_score.style = UiStyle::Primary;
+    lose_widgets.push(lose_score);
+    let mut lose_best = ui_widget(
+        alloc_ui(),
+        "lose-best",
+        UiWidgetKind::Text,
+        0.0,
+        306.0,
+        320.0,
+        32.0,
+        UiAnchor::TopCenter,
+        "رکورد",
+        "Best",
+    );
+    lose_best.binding = Some(UiBinding::Variable { variable: best_id });
+    lose_best.font_size = 18.0;
+    lose_widgets.push(lose_best);
+    let mut lose_retry = ui_widget(
+        alloc_ui(),
+        "retry",
+        UiWidgetKind::Button,
+        0.0,
+        372.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "دوباره امتحان کن",
+        "Try again",
+    );
+    lose_retry.action = UiAction::Restart;
+    lose_retry.style = UiStyle::Primary;
+    lose_widgets.push(lose_retry);
+    let mut lose_menu = ui_widget(
+        alloc_ui(),
+        "lose-menu",
+        UiWidgetKind::Button,
+        0.0,
+        442.0,
+        210.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    lose_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    lose_widgets.push(lose_menu);
+
+    let mut settings_widgets = Vec::new();
+    let mut settings_title = ui_widget(
+        alloc_ui(),
+        "settings-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        480.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    settings_title.font_size = 38.0;
+    settings_title.style = UiStyle::Primary;
+    settings_widgets.push(settings_title);
+    let mut settings_lang = ui_widget(
+        alloc_ui(),
+        "toggle-language",
+        UiWidgetKind::Button,
+        0.0,
+        300.0,
+        260.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "تغییر زبان",
+        "Switch language",
+    );
+    settings_lang.action = UiAction::ToggleLanguage;
+    settings_widgets.push(settings_lang);
+    let mut settings_down = ui_widget(
+        alloc_ui(),
+        "volume-down",
+        UiWidgetKind::Button,
+        -90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای کمتر",
+        "Volume down",
+    );
+    settings_down.action = UiAction::VolumeDown;
+    settings_widgets.push(settings_down);
+    let mut settings_up = ui_widget(
+        alloc_ui(),
+        "volume-up",
+        UiWidgetKind::Button,
+        90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای بیشتر",
+        "Volume up",
+    );
+    settings_up.action = UiAction::VolumeUp;
+    settings_widgets.push(settings_up);
+    let mut settings_back = ui_widget(
+        alloc_ui(),
+        "settings-back",
+        UiWidgetKind::Button,
+        0.0,
+        458.0,
+        220.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "برگشت",
+        "Back",
+    );
+    settings_back.action = UiAction::CloseScreen;
+    settings_back.style = UiStyle::Primary;
+    settings_widgets.push(settings_back);
+
+    let screens = vec![
+        UiScreen {
+            id: settings_id,
+            name: "Settings".into(),
+            kind: UiScreenKind::Settings,
+            widgets: settings_widgets,
+        },
+        UiScreen {
+            id: main_menu_id,
+            name: "Main Menu".into(),
+            kind: UiScreenKind::MainMenu,
+            widgets: menu_widgets,
+        },
+        UiScreen {
+            id: pause_id,
+            name: "Pause".into(),
+            kind: UiScreenKind::Pause,
+            widgets: pause_widgets,
+        },
+        UiScreen {
+            id: lose_id,
+            name: "Lose".into(),
+            kind: UiScreenKind::Lose,
+            widgets: lose_widgets,
+        },
+        UiScreen {
+            id: hud_id,
+            name: "HUD".into(),
+            kind: UiScreenKind::Hud,
+            widgets: hud_widgets,
+        },
+    ];
+    apply(
+        &mut bus,
+        "Add UI screens",
+        screens
+            .into_iter()
+            .map(|screen| Command::AddUiScreen { screen })
+            .collect(),
+    )?;
+
+    let project = bus.project().clone();
+    project.validate().map_err(CommandError::Validation)?;
+    Ok(project)
+}
+
+/// Convenience wrapper around the live command session for the runner template.
+pub fn runner_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
+    let project = runner_template(name)?;
+    CommandSession::new(project).map_err(CommandError::Validation)
+}
+
 /// Convenience wrapper around the live command session for the top-down template.
 pub fn topdown_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
     let project = topdown_template(name)?;
@@ -2687,6 +3475,32 @@ mod tests {
             .entities
             .iter()
             .any(|e| e.name == "Treasure"));
+    }
+
+    #[test]
+    fn committed_runner_template_matches_command_built_project() {
+        let committed: Project =
+            pixia_ir::deserialize_project(include_str!("../../../templates/runner/project.json"))
+                .expect("committed runner template parses");
+        let built = runner_template("Endless Runner").unwrap();
+        assert_eq!(committed, built);
+        committed.validate().unwrap();
+        assert_eq!(committed.scenes.len(), 1);
+        assert!(committed.scenes[0].camera.follow);
+        assert_eq!(committed.runner_chunks.len(), 8);
+        assert!(committed
+            .assets
+            .iter()
+            .all(|asset| asset.licence == "CC0-1.0" && !asset.source.is_empty()));
+        assert!(committed.scenes[0]
+            .entities
+            .iter()
+            .any(|e| e.name == "Runner Hero"));
+        assert!(committed.scenes[0].entities.iter().any(|e| {
+            e.components
+                .iter()
+                .any(|c| matches!(c, Component::RunnerMotor(_)))
+        }));
     }
 
     #[test]

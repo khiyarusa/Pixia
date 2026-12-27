@@ -11,11 +11,13 @@
 use pixia_ir::Id;
 
 mod rng;
+mod runner;
 mod sim;
 pub use rng::Pcg32;
+pub use runner::{generate_runner_chunk, runner_chunk_reachable};
 pub use sim::{
-    layers_collide, tile_flags, BodyConfig, MotorConfig, SimBodyKind, SimEntity, SimEvent,
-    SimEventKind, Simulation, TileMapCollision, TopDownConfig, ACTION_DOWN, ACTION_JUMP,
+    layers_collide, tile_flags, BodyConfig, MotorConfig, RunnerConfig, SimBodyKind, SimEntity,
+    SimEvent, SimEventKind, Simulation, TileMapCollision, TopDownConfig, ACTION_DOWN, ACTION_JUMP,
     ACTION_LEFT, ACTION_RIGHT, ACTION_RUN, ACTION_UP, ALL_ACTIONS, DEFAULT_SEED, LAYER_ENEMY,
     LAYER_PICKUP, LAYER_PLAYER, LAYER_TRIGGER, LAYER_WORLD, STATE_FLOATS_PER_ENTITY,
     TEMPLATE_MASK_ENEMY, TEMPLATE_MASK_PICKUP, TEMPLATE_MASK_PLAYER, TEMPLATE_MASK_WORLD,

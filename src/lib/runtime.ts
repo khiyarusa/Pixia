@@ -30,7 +30,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 11;
+export const RUNTIME_ABI_VERSION = 12;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -102,6 +102,7 @@ export interface BakedScene {
   rooms?: RoomDto[];
   ySort?: boolean;
   showMinimap?: boolean;
+  runner?: boolean;
 }
 
 export interface BakedVariable {
@@ -178,6 +179,7 @@ interface RuntimeWasmExports {
   pixia_runtime_state_len: () => number;
   pixia_runtime_variable_count: () => number;
   pixia_runtime_variable_value: (index: number) => number;
+  pixia_runtime_set_variable?: (index: number, value: number) => number;
   pixia_runtime_goal_reached: () => number;
   pixia_runtime_sound_serial: () => number;
   pixia_runtime_player_health: () => number;
@@ -298,6 +300,7 @@ export interface RuntimeEngine {
   memoryBuffer(): ArrayBuffer;
   variableCount(): number;
   variableValue(index: number): number;
+  setVariable(index: number, value: number): number;
   goalReached(): boolean;
   soundSerial(): number;
   playerHealth(): number;
@@ -359,19 +362,27 @@ export async function compileRuntime(
   const response = parseCompileResponse(JSON.parse(text));
   const data = parseBakedData(response.dataJson ?? '');
   const atlas: AtlasLayout = response.atlas ?? { width: 1, height: 1, rects: [] };
-  const statePtr = wasm.pixia_runtime_state_ptr();
-  const stateLen = wasm.pixia_runtime_state_len();
-  const stateView =
-    statePtr !== 0 && stateLen !== 0
-      ? new Float32Array(wasm.memory.buffer, statePtr, stateLen)
-      : new Float32Array(0);
+  let cachedStatePtr = -1;
+  let cachedStateLen = -1;
+  let cachedStateView = new Float32Array(0);
+  const stateFloats = (): Float32Array => {
+    const ptr = wasm.pixia_runtime_state_ptr();
+    const len = wasm.pixia_runtime_state_len();
+    if (ptr === 0 || len === 0) return cachedStateView;
+    if (ptr !== cachedStatePtr || len !== cachedStateLen) {
+      cachedStatePtr = ptr;
+      cachedStateLen = len;
+      cachedStateView = new Float32Array(wasm.memory.buffer, ptr, len);
+    }
+    return cachedStateView;
+  };
   return {
     data,
     atlas,
     tickHz: response.tickHz ?? TICK_HZ,
-    statePtr: () => statePtr,
-    stateLen: () => stateLen,
-    stateFloats: () => stateView,
+    statePtr: () => wasm.pixia_runtime_state_ptr(),
+    stateLen: () => wasm.pixia_runtime_state_len(),
+    stateFloats,
     memoryBuffer: () => wasm.memory.buffer,
     setInput: (mask: number) => wasm.pixia_runtime_set_input(mask & ALL_ACTIONS),
     step: () => wasm.pixia_runtime_step(),
@@ -379,6 +390,8 @@ export async function compileRuntime(
     tickHash: () => wasm.pixia_runtime_tick_hash(),
     variableCount: () => wasm.pixia_runtime_variable_count(),
     variableValue: (index: number) => wasm.pixia_runtime_variable_value(index),
+    setVariable: (index: number, value: number) =>
+      wasm.pixia_runtime_set_variable ? wasm.pixia_runtime_set_variable(index, value) : 0,
     goalReached: () => wasm.pixia_runtime_goal_reached() !== 0,
     soundSerial: () => wasm.pixia_runtime_sound_serial(),
     playerHealth: () => wasm.pixia_runtime_player_health(),
@@ -618,6 +631,8 @@ export class RuntimeRenderer {
   private tiles: TileVisual[] = [];
   private entities: EntityVisual[] = [];
   private ySort = false;
+  private runnerMode = false;
+  private lastPlayerVx = 0;
   private animationFrames = new Map<number, number>();
 
   setAnimationFrames(frames: Map<number, number>): void {
@@ -712,6 +727,8 @@ export class RuntimeRenderer {
     this.tiles = [];
     this.entities = [];
     this.ySort = scene?.ySort ?? false;
+    this.runnerMode = scene?.runner ?? false;
+    this.lastPlayerVx = 0;
     this.tileMap.clear();
     this.backgroundRect = null;
     this.playerStateIndex = null;
@@ -804,7 +821,7 @@ export class RuntimeRenderer {
       precision mediump float; uniform sampler2D u_texture;
       in vec2 v_uv; in vec4 v_color; out vec4 o;
       void main(){
-        o = v_color.a < 0.0 ? vec4(v_color.rgb, 1.0) : texture(u_texture, v_uv) * v_color;
+        o = v_color.a < 0.0 ? vec4(v_color.rgb, -v_color.a) : texture(u_texture, v_uv) * v_color;
       }`;
     const compile = (type: number, source: string): WebGLShader | null => {
       const shader = gl.createShader(type);
@@ -992,7 +1009,65 @@ export class RuntimeRenderer {
         this.spawnBurst(px + 20, py + 44, tick, 6, false);
       }
       this.lastPlayerVy = vy;
+      const pvx = prev[o + 3] ?? 0;
+      const cvx = current[o + 3] ?? pvx;
+      this.lastPlayerVx = pvx + (cvx - pvx) * alpha;
     }
+  }
+
+  /** Runner juice: pooled screen-space speed lines drawn at high speed. */
+  private emitSpeedLinesWebGL(
+    data: Float32Array,
+    vertexCount: number,
+    tick: number,
+  ): number {
+    if (!this.runnerMode || Math.abs(this.lastPlayerVx) <= 180) return vertexCount;
+    const ratio = Math.min(1, (Math.abs(this.lastPlayerVx) - 180) / 160);
+    for (let i = 0; i < 12; i += 1) {
+      if (vertexCount + 6 > MAX_VERTICES) break;
+      const y = (((i * 37) % 100) / 100) * 2 - 1;
+      const phase = ((tick * 0.055 * (0.6 + ratio) + i * 0.173) % 1.3) - 1.25;
+      const len = 0.1 + 0.18 * ratio + (i % 3) * 0.03;
+      const x1 = phase;
+      const x2 = phase + len;
+      const y1 = y;
+      const y2 = y + 0.006;
+      const alpha = -(0.1 + 0.16 * ratio);
+      for (let q = 0; q < 6; q += 1) {
+        const ux = QUAD_ORDER[q]![0];
+        const uy = QUAD_ORDER[q]![1];
+        const vo = vertexCount * VERTEX_FLOATS;
+        data[vo] = ux === 0 ? x1 : x2;
+        data[vo + 1] = uy === 0 ? y1 : y2;
+        data[vo + 2] = 0;
+        data[vo + 3] = 0;
+        data[vo + 4] = 0.86;
+        data[vo + 5] = 0.94;
+        data[vo + 6] = 1;
+        data[vo + 7] = alpha;
+        vertexCount += 1;
+      }
+    }
+    return vertexCount;
+  }
+
+  private drawSpeedLines2D(ctx: CanvasRenderingContext2D, tick: number): void {
+    if (!this.runnerMode || Math.abs(this.lastPlayerVx) <= 180) return;
+    const ratio = Math.min(1, (Math.abs(this.lastPlayerVx) - 180) / 160);
+    ctx.save();
+    ctx.strokeStyle = `rgba(220, 238, 255, ${(0.14 + 0.22 * ratio).toFixed(3)})`;
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 12; i += 1) {
+      const y = (((i * 41) % 100) / 100) * this.cssHeight;
+      const phase = ((tick * 0.055 * (0.6 + ratio) + i * 0.193) % 1.3) - 1.25;
+      const x = phase * this.cssWidth;
+      const len = (0.08 + 0.14 * ratio) * this.cssWidth;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + len, y);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   render(
@@ -1209,6 +1284,7 @@ export class RuntimeRenderer {
         vertexCount += 1;
       }
     }
+    vertexCount = this.emitSpeedLinesWebGL(data, vertexCount, tick);
     if (vertexCount === 0) {
       this.lastDrawCalls = 0;
       return;
@@ -1354,6 +1430,7 @@ export class RuntimeRenderer {
         size * worldScale,
       );
     }
+    this.drawSpeedLines2D(ctx, tick);
     this.lastDrawCalls = calls;
   }
 

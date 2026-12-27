@@ -1446,13 +1446,17 @@
       ? coreUseProject(initialProject)
       : (() => {
           const params = new URLSearchParams(window.location.search);
-          const templateKind = params.get('template') === 'topdown' ? 'topdown' : undefined;
+          const rawTemplate = params.get('template');
+          const templateKind: 'topdown' | 'runner' | undefined =
+            rawTemplate === 'topdown' || rawTemplate === 'runner' ? rawTemplate : undefined;
           const chosenName =
             choice !== 'template'
               ? COPY[lang].editor.emptyName
               : templateKind === 'topdown'
                 ? 'Top-Down Adventure'
-                : COPY[lang].editor.templateName;
+                : templateKind === 'runner'
+                  ? 'Endless Runner'
+                  : COPY[lang].editor.templateName;
           const create = choice === 'template' ? coreNewTemplate : coreNewProject;
           return choice === 'template'
             ? coreNewTemplate(chosenName, templateKind)

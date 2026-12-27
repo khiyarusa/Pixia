@@ -340,10 +340,10 @@ pub fn handle_core_request(
             }
         }
         CoreRequest::NewTemplateProject { name, template } => {
-            let result = if template.as_deref() == Some("topdown") {
-                crate::template::topdown_template_session(name)
-            } else {
-                crate::template::platformer_template_session(name)
+            let result = match template.as_deref() {
+                Some("topdown") => crate::template::topdown_template_session(name),
+                Some("runner") => crate::template::runner_template_session(name),
+                _ => crate::template::platformer_template_session(name),
             };
             match result {
                 Ok(new_session) => {
