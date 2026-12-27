@@ -3,6 +3,51 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 15 — Camera system (2026-12-27)
+
+- Code commit `31c53bc`; CI run `52071008768` green (docs, rust, frontend).
+- Finished the partial WIP commit (`4648e39`) and kept its camera foundation:
+  IR schema v3 `CameraSettings` per scene (`follow`, stiffness, lookahead,
+  deadzone X/Y, bounds, zoom, `pixelPerfect`, shake decay, zoom zones) with
+  typed validation; `CameraTarget { weight, lookahead }` component + inspector
+  card; `SetSceneCamera` Command Bus command with requires/ensures/inverse/
+  change event and undo/redo; behaviour cards `CameraShake`, `CameraPan`,
+  `CameraZoom` (duration tween) and `CameraFollow` (player/tag/name/id target)
+  in Rust validation, panel sentence builder and undo labels.
+- Deterministic camera in Rust/WASM (`pixia_runtime.wasm`, ABI 7): smooth
+  follow with lookahead/deadzone/stiffness, weighted `CameraTarget` focus
+  blending, zoom zones, bounds clamp (pixel-perfect floor so rounding never
+  leaves the scene), trauma-based shake seeded by tick, smoothstep pans,
+  zoom tweens, pixel-perfect integer camera X/Y by default and unrounded shake
+  so light shakes remain visible; replay-safe tick-identical camera trace.
+  Render interpolation of camera X/Y/zoom/shake added in the editor runtime
+  shell (`runtime.ts`) and standalone exported shell (`export-game.js`), both
+  with pixel-perfect camera snapping. Template platformer gets level cameras
+  with zoom zones, plus an `OnStart` shake and coin-collect shake built via
+  the Command Bus.
+- Editor: Scene → Camera tab with fa/en sliders/checkboxes/zone cards (add,
+  edit, remove, undo), CameraTarget add/edit, and a live dashed camera preview
+  frame overlay ("what the player sees") that follows zoom/zones/bounds. WIP
+  bugs fixed: stale clippy/rustfmt, canvas aspect camera bounds, preview
+  side-effect, missing render interpolation, weak-shake rounding. Release
+  profile switched to `opt-level = "z"` so the growing WASM bundle stays
+  under the docs/10 6 MB dist gate (5.79 MB).
+- Tests: `camera_playtest.rs` (4 Rust playtests: template bounds/zoom zone/
+  shake decay across 520 ticks, pan+zoom+follow behaviour cards replay-
+  identical, weighted CameraTarget focus + pixel-perfect rounding, typed
+  invalid settings/targets/behaviours + rejected command leaves IR untouched);
+  proptest random camera command undo/redo byte-identical and arbitrary f32
+  camera validation never panics; Playwright stage 15 checks preview frame
+  rectangle/label, zoom preview update, camera setting + zoom zone + undo,
+  CameraTarget inspector add/weight/undo, runtime camera bounds during play
+  (x 0..444), zoom zone trigger (max 1.15), shake fires and decays to zero,
+  exported standalone shell syncs Rust camera; zero console errors. New
+  goldens `camera-fa-1280x800.png`, `camera-en-1280x800.png`; refreshed
+  scene/tilemap/runtime/export/win goldens after camera overlay + real camera
+  path (all pixelmatch clean). Budgets: largest JS chunk 94.2 KB gzip (120),
+  total JS 136.8 KB gzip across 6 lazy chunks, CSS 15.7 KB gzip (40), dist
+  5.79 MB (6), runtime WASM 151.8 KB gzip (600).
+
 ## Stage 14 — Tilemap depth: autotile, parallax, layers (2026-12-26)
 
 - Code commit `edc8e82`; CI run `51982035907` green.
@@ -590,7 +635,7 @@ here (+ screenshots for visual stages). Newest first.
 | 12 Pixel-art editor inside Pixia | done | commit 3d63011, CI 51937907888 green; Canvas2D pixel editor tools/mirror/fill/line/rect/eyedropper, frames/onion/palettes/3200% zoom, PNG round-trip via one transaction, pixel-editor fa/en goldens |
 | 13 Animation timeline and state machines | done | commit ed49d28, CI 51961380809 green; IR v2 animations/state machines, Rust condition catalogue, compiler bake, runtime ABI 6 deterministic animation state + frame events, AnimationPanel with onion preview, animation fa/en goldens |
 | 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v2 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens |
-| 15 Camera system | not started | — |
+| 15 Camera system | done | commit 31c53bc, CI 52071008768 green; deterministic camera follow/lookahead/deadzone/bounds/shake/zoom zones, CameraTarget component, camera behaviour cards + inspector, preview frame overlay, interpolated camera runtime+export, 4 Rust camera playtests + camera proptests, Playwright bounds/zoom/shake + exported camera, camera fa/en goldens |
 | 16 Audio engine, SFX synth, music | not started | — |
 | 17 HUD and UI builder for games | not started | — |
 | 18 Variables, events, sentence builder depth | not started | — |
