@@ -3,6 +3,48 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 20 — Top-down genre: motor, rooms, template (2026-12-27)
+
+- Code commits `b883281` + fix `9dc0560`; CI run `52166341597` green
+  (docs, Rust fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/
+  budgets, full Playwright goldens/smoke suite).
+- IR schema v8: `TopDownMotor` component (moveSpeed/accel/friction/
+  pushStrength, mutually exclusive with PlatformerMotor), scene `rooms`
+  (validated non-overlapping in-bounds rectangles, max 64), `ySort`,
+  `showMinimap`, `camera.roomMode`; behaviour actions `chasePlayer`, `wander`,
+  `shootAtPlayer` (projectile entity validated) and `changeSceneIf`
+  (scene + numeric variable + threshold + optional consume); migration 7→8
+  in `pixia-store` (`CURRENT_SCHEMA_VERSION` 8) and docs/fixtures updated.
+- Physics shared core reuse: `pixia-physics` gains top-down 8-dir normalised
+  motor with separate aim vector, pushable dynamic blocks resolved through the
+  same swept AABB/tile sweep (no forked physics), trigger zones reuse the
+  existing enter/exit event path; `topdown.rs` covers normalised diagonal
+  speed, aim, crate push + wall stop, trigger enter/exit.
+- Runtime ABI: room camera mode pans/snaps per room, `ChasePlayer`/`Wander`/
+  `ShootAtPlayer` (dormant projectile respawn) and key-gated `ChangeSceneIf`
+  with locked-door event; compiler bakes rooms/ySort/showMinimap and all used
+  tile ids (top-down floor 5, wall 6, door 7) into runtime tile assets.
+- Editor + runtime + export: top-down behaviour cards/builder + inspector
+  fields, tile palette swatches for top-down tiles (fa/en), Y-sort by feet
+  with stable Id tie-break in runtime renderer and exported game, room
+  minimap overlay in preview and export; RuntimePreview lazy-loaded on Play
+  so the index chunk stays within the 120 KB gzip budget (largest 99.5 KB).
+- Template: complete playable Top-Down Adventure built via Command Bus
+  (`templates/topdown/project.json`, 2 scenes: Village with 2 rooms + Sunken
+  Vault; explore, key, locked door, slime chaser, pushable crate, vault
+  warden bullets, treasure goal; CC0-1.0 licence records + `assets-cc0/
+  SOURCE.md` entry for 6 new generated top-down sprites).
+- Tests/evidence: 3 `topdown.rs` physics tests + 2 `topdown_playtest.rs`
+  playtests (quest completes via key→room camera→door→treasure with identical
+  determinism hash across runs; enemy chase velocity + shoot bullet baked)
+  and baked tile assertion; Playwright topdown suite passes: template load,
+  editor canvas 100%, fa/en IR menu titles, minimap rooms/active room, key
+  collect, room camera pan, door transition, treasure win at tick 237,
+  single-room vault minimap; new fa/en goldens `topdown-editor-fa/en-
+  1280x800.png` and `topdown-fa/en-1280x800.png` plus refreshed goldens
+  checked (canvas share, RTL shaping, no vertical-letter bug, floor/wall
+  tiles visible).
+
 ## Stage 19 — Direct code mode (JS/TS scripting) (2026-12-27)
 
 - Code commit `48122d4` + fixes `673bc2d` (clippy-clean stripper,
@@ -837,7 +879,7 @@ here (+ screenshots for visual stages). Newest first.
 | 17 HUD and UI builder for games | done | commit 14615e1, CI 52095810787 green; IR v5 UiScreen/widgets/anchors/bindings/actions + commands, deterministic Rust bindings + UI actions, IR-rendered menus/HUD/pause/win/settings with RTL mirror + keyboard/gamepad focus, UiPanel frame presets/palette/drag/properties, gzip-shipped WASM (dist 2.55 MB), ui fa/en goldens |
 | 18 Variables, events, sentence builder depth | done | commit 9ade8cf + fixes c347c4f, CI 52124862364 green; IR v6 typed number/bool/text/list variables + scopes/persistence + SetVariable/RemoveVariable commands, typed sentence compiler with fa/en errors and rejected empty slots, seeded random/timers, global event bus broadcast/listen, F8 live variable watch (zero cost closed), template quest counter + persistent flag, 3 Rust playtests + 39 Vitest + 486 Playwright checks, variables fa/en goldens + refreshed behaviour fa/en 1280/1920 |
 | 19 Direct code mode (JS/TS scripting) | done | commit 48122d4 + fixes 673bc2d, CI 52147473775 green; IR v7 gameApiVersion + behaviour scripts, Rust TS-subset stripper compiler with line-preserving errors, runtime ABI 11 script trigger/action bridge, sandboxed Web Worker typed game API fa/en hover docs, lazy CodeMirror 6 editor, console panel + line-mapped error overlay safe pause, AI script tools with diff confirmation, standalone export worker, 3 Rust playtests + 4 stripper tests + Playwright, code + script-error fa/en goldens |
-| 20 Top-down genre: motor, rooms, template | not started | — |
+| 20 Top-down genre: motor, rooms, template | done | commit b883281 + fix 9dc0560, CI 52166341597 green; IR v8 TopDownMotor 8-dir + separate aim, pushable blocks + trigger zones on shared physics core, rooms + door transitions + minimap, Y-sort by feet (stable Id tie-break) in runtime/export, top-down cards (chase/wander/shoot) + tile palette, complete playable Top-Down Adventure template (explore/key/door/enemy/treasure, CC0 records), 3 physics + 2 deterministic playtest + Playwright topdown suite, topdown fa/en editor+template goldens |
 | 21 Endless runner template + procedural chunks | not started | — |
 | 22 Puzzle genre template | not started | — |
 | 23 2D shooter template | not started | — |
