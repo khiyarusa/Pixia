@@ -5,7 +5,7 @@
   import { assetUrl, loadAssetImages } from './assets';
   import { projectClipResolver } from './audio';
   import { defaultAudioBusSettings, GameAudio } from './gameAudio';
-  import Icon from './Icon.svelte';
+  import { GameUiController, type UiCopy } from './gameUi';
   import {
     buildAtlasCanvas,
     compileRuntime,
@@ -17,9 +17,10 @@
   interface Props {
     lang: Lang;
     project: ProjectDto;
+    onToggleLang?: () => void;
   }
 
-  let { lang, project }: Props = $props();
+  let { lang, project, onToggleLang = undefined }: Props = $props();
   const t = $derived(COPY[lang].editor);
 
   let shellEl = $state<HTMLDivElement | null>(null);
@@ -31,15 +32,44 @@
   let overlayVisible = $state(false);
   let stats = $state<RuntimeStats | null>(null);
   let rendererKind = $state<'webgl2' | 'canvas2d'>('canvas2d');
-  let variableNames = $state<string[]>([]);
 
   let runToken = 0;
   let cleanupRun: (() => void) | null = null;
   let audioEngine: GameAudio | null = null;
+  let uiController: GameUiController | null = null;
+  let uiMasterVolume = 1;
 
-  function formatVariable(value: number | undefined): string {
-    if (value === undefined || !Number.isFinite(value)) return '0';
-    return Number.isInteger(value) ? String(value) : value.toFixed(1);
+  function buildUiCopy(): UiCopy {
+    const e = COPY[lang].editor;
+    return {
+      projectName: e.templateName,
+      start: e.runtimeStart,
+      startSubtitle: e.runtimeStartSubtitle,
+      startHint: e.runtimeStartHint,
+      controls: e.runtimeControls,
+      coins: e.hudCoins,
+      hearts: '',
+      timer: '',
+      winTitle: e.runtimeWinTitle,
+      winSubtitle: e.runtimeWinSubtitle,
+      replay: e.runtimeReplay,
+      goal: e.runtimeGoal,
+      language: COPY[lang].languageLabel,
+      settings: lang === 'fa' ? 'تنظیمات' : 'Settings',
+      back: lang === 'fa' ? 'برگشت' : 'Back',
+      resume: lang === 'fa' ? 'ادامه' : 'Resume',
+      restart: lang === 'fa' ? 'از اول' : 'Restart',
+      pauseTitle: lang === 'fa' ? 'مکث' : 'Paused',
+      loseTitle: lang === 'fa' ? 'باختی!' : 'Game over',
+      mainMenu: lang === 'fa' ? 'منوی اصلی' : 'Main menu',
+      volumeUp: lang === 'fa' ? 'صدای بیشتر' : 'Volume up',
+      volumeDown: lang === 'fa' ? 'صدای کمتر' : 'Volume down',
+    };
+  }
+
+  function stopUi(): void {
+    uiController?.dispose();
+    uiController = null;
   }
 
   function canFreeze(): boolean {
@@ -79,6 +109,7 @@
     audioEngine?.unlock();
     if (canFreeze()) runtimeRef.renderStill();
     else runtimeRef.start();
+    uiController?.setPhase('play');
   }
 
   function replay(): void {
@@ -90,6 +121,7 @@
     cleanupRun?.();
     cleanupRun = null;
     runtimeRef = null;
+    stopUi();
     stopMusic();
     loading = true;
     ready = false;
@@ -121,7 +153,6 @@
         params.get('renderer') === '2d' || params.get('renderer') === 'canvas2d';
       const renderer = new RuntimeRenderer(canvas, engine.data, atlas, force2d);
       rendererKind = renderer.kind;
-      variableNames = engine.data.variables.map((variable) => variable.name);
       const audio = new GameAudio(
         { ...defaultAudioBusSettings(), ...(engine.data.audio ?? {}) },
         projectClipResolver(project.assets),
@@ -136,6 +167,7 @@
         (next) => {
           stats = next;
           rendererKind = next.renderer;
+          uiController?.refresh();
           if (next.goalReached) runtime.stop();
         },
         (camera) => {
@@ -150,6 +182,53 @@
         audio,
       );
       runtimeRef = runtime;
+      uiMasterVolume = engine.data.audio?.masterVolume ?? 1;
+      const bakedAssets = engine.data.assets.map((asset) => ({
+        id: asset.id,
+        name: asset.name,
+        kind: asset.frames > 0 ? ('sprite' as const) : ('sprite' as const),
+        path: asset.path,
+        source: asset.source,
+        licence: asset.licence,
+        frames: asset.frames,
+      }));
+      uiController = new GameUiController(
+        wrapper,
+        engine.data.uiScreens ?? [],
+        project.assets,
+        { nextId: project.nextId, assets: project.assets },
+        {
+          getLang: () => lang,
+          getCopy: () => buildUiCopy(),
+          getBindings: () => runtime.uiBindings(),
+          engineAction: (widgetId) => runtime.uiAction(widgetId),
+          onMenuStart: () => startGame(),
+          onReplay: () => replay(),
+          onGoMenu: () => replay(),
+          onToggleLanguage: () => {
+            onToggleLang?.();
+          },
+          onAdjustVolume: (delta) => {
+            uiMasterVolume = Math.max(0, Math.min(1, uiMasterVolume + delta));
+            audioEngine?.updateSettings({
+              ...defaultAudioBusSettings(),
+              ...(engine.data.audio ?? {}),
+              masterVolume: uiMasterVolume,
+            });
+          },
+          resolveImage: (assetId) => {
+            const asset = project.assets.find((item) => item.id === assetId);
+            return asset ? assetUrl(asset.path) : undefined;
+          },
+          variableIds: engine.data.variables.map((variable) => variable.id),
+          resolveVariableIndex: (variableId) =>
+            engine.data.variables.findIndex((variable) => variable.id === variableId) >= 0
+              ? engine.data.variables.findIndex((variable) => variable.id === variableId)
+              : variableId,
+        },
+      );
+      void bakedAssets;
+      uiController.setLanguage(lang);
       const resize = (): void => {
         const rect = wrapper.getBoundingClientRect();
         runtime.resize(
@@ -165,6 +244,7 @@
         observer.disconnect();
         runtime.dispose();
         runtimeRef = null;
+        stopUi();
         stopMusic();
       };
       loading = false;
@@ -184,6 +264,10 @@
       if (event.key === 'F9') {
         event.preventDefault();
         overlayVisible = !overlayVisible;
+      } else if ((event.key === 'p' || event.key === 'P') && started && ready && runtimeRef) {
+        event.preventDefault();
+        runtimeRef.togglePause();
+        uiController?.refresh();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -192,8 +276,19 @@
       window.removeEventListener('keydown', onKey);
       cleanupRun?.();
       cleanupRun = null;
+      stopUi();
       stopMusic();
     };
+  });
+
+  $effect(() => {
+    const currentLang = lang;
+    uiController?.setLanguage(currentLang);
+  });
+
+  $effect(() => {
+    const phase = started ? 'play' : 'menu';
+    uiController?.setPhase(phase);
   });
 </script>
 
@@ -237,80 +332,6 @@
     <div class="runtime-loading" role="alert" data-testid="runtime-error">
       <div class="loading-card error">
         <span class="loading-text">{t.runtimeError}</span>
-      </div>
-    </div>
-  {/if}
-
-  {#if ready && !started}
-    <div class="runtime-screen start-screen" data-testid="runtime-start-screen">
-      <div class="screen-card" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
-        <span class="screen-mark"><Icon name="logo" size={26} /> Pixia</span>
-        <h2>{t.templateName}</h2>
-        <p>{t.runtimeStartSubtitle}</p>
-        <p class="audio-start-hint" data-testid="audio-start-hint">{t.runtimeStartHint}</p>
-        <button
-          type="button"
-          class="screen-btn"
-          data-testid="runtime-start"
-          onclick={startGame}
-        >
-          <Icon name="play" size={18} />
-          <span>{t.runtimeStart}</span>
-        </button>
-        <p class="screen-controls">{t.runtimeControls}</p>
-      </div>
-    </div>
-  {/if}
-
-  {#if ready && started}
-    {#if variableNames.length > 0 || (stats?.playerMaxHealth ?? 0) > 0 || stats?.goalReached}
-      <div class="runtime-hud" data-testid="runtime-hud" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
-        {#if (stats?.playerMaxHealth ?? 0) > 0}
-          <span class="hud-hearts" data-testid="hud-hearts">
-            {#each Array(Math.max(0, Math.round(stats?.playerMaxHealth ?? 0))) as _, index (index)}
-              <span class="hud-heart {index < Math.ceil(stats?.playerHealth ?? 0) ? 'on' : ''}">
-                <Icon name="heart" size={17} />
-              </span>
-            {/each}
-          </span>
-        {/if}
-        {#each variableNames as name, index (index)}
-          <span class="hud-chip" data-testid="hud-var-{index}">
-            {#if name === 'coins'}
-              <span class="hud-coin"><Icon name="coin" size={16} /></span>
-            {/if}
-            <span class="hud-name">{name === 'coins' ? t.hudCoins : name}</span>
-            <strong>{formatVariable(stats?.variables[index])}</strong>
-          </span>
-        {/each}
-        {#if stats?.goalReached}
-          <span class="hud-chip goal" data-testid="hud-goal">{t.runtimeGoal}</span>
-        {/if}
-      </div>
-    {/if}
-    <div class="runtime-hint" dir={lang === 'fa' ? 'rtl' : 'ltr'}>{t.runtimeHint}</div>
-  {/if}
-
-  {#if ready && started && stats?.goalReached}
-    <div class="runtime-screen win-screen" data-testid="runtime-win">
-      <div class="screen-card win-card" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
-        <span class="screen-mark win-mark"><Icon name="sparkle" size={24} /> Pixia</span>
-        <h2>{t.runtimeWinTitle}</h2>
-        <p>{t.runtimeWinSubtitle}</p>
-        <span class="win-coins" data-testid="runtime-win-coins">
-          <Icon name="coin" size={18} />
-          <strong>{formatVariable(stats?.variables[0])}</strong>
-          <span>{t.hudCoins}</span>
-        </span>
-        <button
-          type="button"
-          class="screen-btn"
-          data-testid="runtime-replay"
-          onclick={replay}
-        >
-          <Icon name="reset" size={18} />
-          <span>{t.runtimeReplay}</span>
-        </button>
       </div>
     </div>
   {/if}
@@ -430,59 +451,6 @@
     }
   }
 
-  .runtime-hud {
-    position: absolute;
-    top: 54px;
-    inset-inline-end: 12px;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    pointer-events: none;
-  }
-
-  .hud-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 10px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: rgb(20 22 29 / 0.82);
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  .hud-chip strong {
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .hud-chip.goal {
-    border-color: rgb(62 207 110 / 0.55);
-    color: var(--good);
-    font-weight: 700;
-  }
-
-  .runtime-hint {
-    position: absolute;
-    left: 50%;
-    bottom: 44px;
-    transform: translateX(-50%);
-    padding: 6px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--border);
-    background: rgb(20 22 29 / 0.78);
-    color: var(--muted);
-    font-size: 12px;
-    white-space: nowrap;
-    pointer-events: none;
-    z-index: 3;
-    max-width: calc(100vw - 32px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
   .runtime-overlay {
     position: absolute;
     top: 54px;
@@ -532,172 +500,4 @@
     }
   }
 
-  .runtime-screen {
-    position: absolute;
-    inset: 0;
-    z-index: 6;
-    display: grid;
-    place-items: center;
-    background:
-      radial-gradient(circle at 50% 38%, rgb(77 163 255 / 0.18), transparent 58%),
-      rgb(8 10 16 / 0.72);
-    backdrop-filter: blur(3px);
-  }
-
-  .screen-card {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    width: min(440px, calc(100vw - 48px));
-    padding: 28px 32px;
-    border-radius: 20px;
-    border: 1px solid var(--border);
-    background: rgb(29 32 41 / 0.94);
-    box-shadow: var(--shadow-panel);
-    text-align: center;
-    animation: screen-card-in 220ms ease-out both;
-  }
-
-  @keyframes screen-card-in {
-    from {
-      opacity: 0;
-      transform: translateY(10px) scale(0.98);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
-  .screen-mark {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--accent);
-    font-family: 'Inter', 'Vazirmatn', sans-serif;
-    font-weight: 800;
-    font-size: 14px;
-    letter-spacing: 0.02em;
-  }
-
-  .screen-card h2 {
-    margin: 2px 0 0;
-    font-size: 28px;
-    line-height: 1.3;
-  }
-
-  .screen-card p {
-    margin: 0;
-    color: var(--muted);
-    font-size: 14px;
-    line-height: 1.8;
-  }
-
-  .screen-controls {
-    font-size: 12px !important;
-    color: var(--muted);
-  }
-
-  .screen-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 4px;
-    padding: 10px 22px;
-    border-radius: var(--pill);
-    border: 1px solid rgb(77 163 255 / 0.75);
-    background: linear-gradient(180deg, #5cb0ff, #3d86e0);
-    color: #07111f;
-    font: inherit;
-    font-size: 15px;
-    font-weight: 800;
-    cursor: pointer;
-    transition:
-      transform var(--dur-hover) ease-out,
-      filter var(--dur-hover) ease-out;
-  }
-
-  .screen-btn:hover {
-    transform: translateY(-1px);
-    filter: brightness(1.06);
-  }
-
-  .win-screen {
-    background:
-      radial-gradient(circle at 50% 36%, rgb(62 207 110 / 0.2), transparent 58%),
-      #0c0e14;
-    backdrop-filter: none;
-  }
-
-  .win-card {
-    border-color: rgb(62 207 110 / 0.55);
-  }
-
-  .win-mark {
-    color: var(--good);
-  }
-
-  .win-coins {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    padding: 6px 12px;
-    border-radius: var(--pill);
-    border: 1px solid var(--border);
-    background: var(--surface-2);
-    color: var(--warn, #ffb020);
-    font-size: 13px;
-  }
-
-  .win-coins strong {
-    color: var(--text);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .hud-hearts {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 6px 10px;
-    border-radius: var(--pill);
-    border: 1px solid var(--border);
-    background: rgb(20 22 29 / 0.82);
-  }
-
-  .hud-heart {
-    color: var(--muted);
-    opacity: 0.35;
-  }
-
-  .hud-heart.on {
-    color: #ff5d7a;
-    opacity: 1;
-  }
-
-  .hud-heart.on :global(svg) {
-    fill: currentColor;
-  }
-
-  .hud-coin {
-    color: #ffb020;
-    display: inline-flex;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .screen-card {
-      animation: none;
-    }
-    .screen-btn {
-      transition: none;
-    }
-  }
-
-  .audio-start-hint {
-    margin: -2px 0 10px;
-    font-size: 12px;
-    font-weight: 700;
-    color: #8fe3ff;
-    letter-spacing: 0.01em;
-  }
 </style>

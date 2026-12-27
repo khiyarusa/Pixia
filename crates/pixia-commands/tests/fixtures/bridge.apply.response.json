@@ -1,6 +1,6 @@
 {
   "project": {
-    "schemaVersion": 4,
+    "schemaVersion": 5,
     "pixiaVersion": "0.1.0",
     "name": "Golden Slice",
     "nextId": 8,

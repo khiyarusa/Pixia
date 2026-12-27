@@ -81,12 +81,13 @@
     { id: 'scene', icon: 'scene' },
     { id: 'assets', icon: 'assets' },
     { id: 'animation', icon: 'animation' },
+    { id: 'ui', icon: 'ui' },
     { id: 'behaviour', icon: 'behaviour' },
     { id: 'sound', icon: 'sound' },
     { id: 'ai', icon: 'ai' },
   ] as const satisfies ReadonlyArray<{
     id: RailSection;
-    icon: 'scene' | 'assets' | 'animation' | 'behaviour' | 'sound' | 'ai';
+    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'ai';
   }>;
 
   type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
@@ -170,6 +171,7 @@
   let AssetImportDialogComp = $state<LazyComp | null>(null);
   let AnimationPanelComp = $state<LazyComp | null>(null);
   let SoundPanelComp = $state<LazyComp | null>(null);
+  let UiPanelComp = $state<LazyComp | null>(null);
   let PixelEditorComp = $state<LazyComp | null>(null);
   let importSeedFiles = $state<File[]>([]);
   let assetSearch = $state('');
@@ -648,6 +650,11 @@
     if (lastPanel === 'sound' && !SoundPanelComp) {
       void import('./SoundPanel.svelte').then((module) => {
         SoundPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'ui' && !UiPanelComp) {
+      void import('./UiPanel.svelte').then((module) => {
+        UiPanelComp = module.default as unknown as LazyComp;
       });
     }
   });
@@ -1516,7 +1523,7 @@
     }}
   />
 {:else if project}
-  <RuntimePreview {lang} {project} />
+  <RuntimePreview {lang} {project} {onToggleLang} />
 {/if}
 
   <header class="topbar">
@@ -2526,6 +2533,15 @@
             selectedEntityName={selectedEntity?.name ?? null}
             onApply={applyCommands}
           />
+        {/if}
+      {:else if lastPanel === 'ui'}
+        {#if project && UiPanelComp}
+          <UiPanelComp
+            {lang}
+            {project}
+            activeSceneId={activeScene?.id ?? null}
+            onApply={applyCommands}
+          ></UiPanelComp>
         {/if}
       {:else if lastPanel === 'sound'}
         {#if project && SoundPanelComp}

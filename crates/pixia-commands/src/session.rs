@@ -235,6 +235,7 @@ pub fn starter_project(name: impl Into<String>) -> Project {
 }
 
 /// Typed request sent from the UI to either Tauri or the WASM core.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "method",

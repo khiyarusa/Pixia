@@ -1,7 +1,7 @@
 use pixia_ir::{
     Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, CameraSettings, Component,
     ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell,
-    TileLayer, TileProperties, TilePropertiesEntry, Transform, ValidationError,
+    TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen, ValidationError,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -74,6 +74,10 @@ pub enum CommandError {
     StateMachineNotFound(Id),
     #[error("state machine {0} already exists")]
     StateMachineAlreadyExists(Id),
+    #[error("UI screen {0} was not found")]
+    UiScreenNotFound(Id),
+    #[error("UI screen {0} already exists")]
+    UiScreenAlreadyExists(Id),
 }
 
 impl From<FieldError> for CommandError {
@@ -108,6 +112,8 @@ pub struct ChangeEvent {
     pub animation_id: Option<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub state_machine_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_screen_id: Option<Id>,
 }
 
 impl ChangeEvent {
@@ -123,6 +129,7 @@ impl ChangeEvent {
             tiles: Vec::new(),
             animation_id: None,
             state_machine_id: None,
+            ui_screen_id: None,
         }
     }
 
@@ -170,6 +177,11 @@ impl ChangeEvent {
         self.state_machine_id = Some(machine);
         self
     }
+
+    fn on_ui_screen(mut self, screen: Id) -> Self {
+        self.ui_screen_id = Some(screen);
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,6 +218,9 @@ pub enum ChangeKind {
     SceneCameraUpdated,
     AudioSettingsUpdated,
     SceneMusicUpdated,
+    UiScreenAdded,
+    UiScreenRemoved,
+    UiScreenUpdated,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -359,6 +374,17 @@ pub enum Command {
         scene: Id,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         music: Option<Id>,
+    },
+    AddUiScreen {
+        screen: UiScreen,
+    },
+    RemoveUiScreen {
+        screen: UiScreen,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    SetUiScreen {
+        screen: UiScreen,
     },
 }
 
@@ -979,6 +1005,61 @@ impl Command {
                 }
                 project.scenes[si].music = *music;
             }
+            Self::AddUiScreen { screen } => {
+                if screen.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        screen.id,
+                    )));
+                }
+                if project.ui_screens.iter().any(|item| item.id == screen.id) {
+                    return Err(CommandError::UiScreenAlreadyExists(screen.id));
+                }
+                project.ui_screens.push(screen.clone());
+                project.ui_screens.sort_by_key(|item| item.id.raw());
+                let max_id = screen
+                    .widgets
+                    .iter()
+                    .map(|widget| widget.id.raw())
+                    .chain(std::iter::once(screen.id.raw()))
+                    .max()
+                    .unwrap_or(0);
+                if max_id >= project.next_id {
+                    project.next_id = max_id + 1;
+                }
+            }
+            Self::RemoveUiScreen {
+                screen,
+                restore_next_id,
+            } => {
+                let before = project.ui_screens.len();
+                project.ui_screens.retain(|item| item.id != screen.id);
+                if project.ui_screens.len() == before {
+                    return Err(CommandError::UiScreenNotFound(screen.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::SetUiScreen { screen } => {
+                let target = project
+                    .ui_screens
+                    .iter_mut()
+                    .find(|item| item.id == screen.id)
+                    .ok_or(CommandError::UiScreenNotFound(screen.id))?;
+                if *target == *screen {
+                    return Err(CommandError::NoChange);
+                }
+                *target = screen.clone();
+                let max_id = screen
+                    .widgets
+                    .iter()
+                    .map(|widget| widget.id.raw())
+                    .max()
+                    .unwrap_or(0);
+                if max_id >= project.next_id {
+                    project.next_id = max_id + 1;
+                }
+            }
         }
         Ok(())
     }
@@ -1025,6 +1106,9 @@ impl IrCommand for Command {
             Self::SetSceneCamera { .. } => "تنظیم دوربین صحنه".to_string(),
             Self::SetAudioSettings { .. } => "تنظیم صدای بازی".to_string(),
             Self::SetSceneMusic { .. } => "انتخاب موسیقی صحنه".to_string(),
+            Self::AddUiScreen { screen } => format!("ساختن صفحهٔ «{}»", screen.name),
+            Self::RemoveUiScreen { screen, .. } => format!("برداشتن صفحهٔ «{}»", screen.name),
+            Self::SetUiScreen { screen } => format!("ویرایش صفحهٔ «{}»", screen.name),
         }
     }
 
@@ -1074,6 +1158,9 @@ impl IrCommand for Command {
             Self::SetSceneCamera { .. } => "Adjust scene camera".to_string(),
             Self::SetAudioSettings { .. } => "Adjust game audio".to_string(),
             Self::SetSceneMusic { .. } => "Choose scene music".to_string(),
+            Self::AddUiScreen { screen } => format!("Create screen \"{}\"", screen.name),
+            Self::RemoveUiScreen { screen, .. } => format!("Remove screen \"{}\"", screen.name),
+            Self::SetUiScreen { screen } => format!("Edit screen \"{}\"", screen.name),
         }
     }
 
@@ -1356,6 +1443,22 @@ impl IrCommand for Command {
                     music: before.scenes[si].music,
                 })
             }
+            Self::AddUiScreen { screen } => Ok(Self::RemoveUiScreen {
+                screen: screen.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveUiScreen { screen, .. } => Ok(Self::AddUiScreen {
+                screen: screen.clone(),
+            }),
+            Self::SetUiScreen { screen } => {
+                let old = before
+                    .ui_screens
+                    .iter()
+                    .find(|item| item.id == screen.id)
+                    .ok_or(CommandError::UiScreenNotFound(screen.id))?
+                    .clone();
+                Ok(Self::SetUiScreen { screen: old })
+            }
         }
     }
 
@@ -1523,6 +1626,15 @@ impl IrCommand for Command {
             }
             Self::SetSceneMusic { scene, .. } => {
                 vec![ChangeEvent::new(ChangeKind::SceneMusicUpdated).in_scene(*scene)]
+            }
+            Self::AddUiScreen { screen } => {
+                vec![ChangeEvent::new(ChangeKind::UiScreenAdded).on_ui_screen(screen.id)]
+            }
+            Self::RemoveUiScreen { screen, .. } => {
+                vec![ChangeEvent::new(ChangeKind::UiScreenRemoved).on_ui_screen(screen.id)]
+            }
+            Self::SetUiScreen { screen } => {
+                vec![ChangeEvent::new(ChangeKind::UiScreenUpdated).on_ui_screen(screen.id)]
             }
         }
     }

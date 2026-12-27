@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 4;
+export const IR_SCHEMA_VERSION = 5;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -339,6 +339,66 @@ export interface StateMachineDto {
   states: AnimStateDto[];
 }
 
+export type UiAnchorDto =
+  | 'topLeft'
+  | 'topCenter'
+  | 'topRight'
+  | 'middleLeft'
+  | 'center'
+  | 'middleRight'
+  | 'bottomLeft'
+  | 'bottomCenter'
+  | 'bottomRight';
+export type UiWidgetKindDto = 'text' | 'button' | 'bar' | 'image' | 'joystick';
+export type UiStyleDto = 'primary' | 'secondary' | 'ghost' | 'danger';
+export type UiScreenKindDto = 'hud' | 'mainMenu' | 'pause' | 'win' | 'lose' | 'settings';
+
+export type UiBindingDto =
+  | { type: 'variable'; variable: IdDto }
+  | { type: 'hearts' }
+  | { type: 'timer' };
+
+export type UiActionDto =
+  | { type: 'none' }
+  | { type: 'startGame' }
+  | { type: 'pause' }
+  | { type: 'resume' }
+  | { type: 'restart' }
+  | { type: 'win' }
+  | { type: 'changeScene'; scene: IdDto }
+  | { type: 'openScreen'; screen: IdDto }
+  | { type: 'closeScreen' }
+  | { type: 'toggleLanguage' }
+  | { type: 'volumeUp' }
+  | { type: 'volumeDown' };
+
+export interface UiWidgetDto {
+  id: IdDto;
+  name: string;
+  kind: UiWidgetKindDto;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  anchor: UiAnchorDto;
+  text: string;
+  textEn?: string;
+  binding?: UiBindingDto;
+  image?: IdDto;
+  action: UiActionDto;
+  style: UiStyleDto;
+  fontSize: number;
+  visible: boolean;
+  maxValue?: number;
+}
+
+export interface UiScreenDto {
+  id: IdDto;
+  name: string;
+  kind: UiScreenKindDto;
+  widgets: UiWidgetDto[];
+}
+
 export interface ProjectDto {
   schemaVersion: number;
   pixiaVersion: string;
@@ -352,6 +412,7 @@ export interface ProjectDto {
   stateMachines?: StateMachineDto[];
   tileProperties?: TilePropertiesEntryDto[];
   audio?: AudioSettingsDto;
+  uiScreens?: UiScreenDto[];
 }
 
 export type FieldValueDto =
@@ -420,7 +481,10 @@ export type CommandDto =
   | { type: 'setTileProperties'; tile: number; properties: TilePropertiesDto | null }
   | { type: 'setSceneCamera'; scene: IdDto; camera: CameraSettingsDto }
   | { type: 'setAudioSettings'; settings: AudioSettingsDto }
-  | { type: 'setSceneMusic'; scene: IdDto; music: IdDto | null };
+  | { type: 'setSceneMusic'; scene: IdDto; music: IdDto | null }
+  | { type: 'addUiScreen'; screen: UiScreenDto }
+  | { type: 'removeUiScreen'; screen: UiScreenDto; restoreNextId?: number }
+  | { type: 'setUiScreen'; screen: UiScreenDto };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -453,7 +517,10 @@ export type ChangeKindDto =
   | 'tilePropertiesUpdated'
   | 'sceneCameraUpdated'
   | 'audioSettingsUpdated'
-  | 'sceneMusicUpdated';
+  | 'sceneMusicUpdated'
+  | 'uiScreenAdded'
+  | 'uiScreenRemoved'
+  | 'uiScreenUpdated';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -466,6 +533,7 @@ export interface ChangeEventDto {
   tiles?: TileCellDto[];
   animationId?: IdDto;
   stateMachineId?: IdDto;
+  uiScreenId?: IdDto;
 }
 
 export interface TransactionDto {
@@ -957,6 +1025,78 @@ export function isStateMachineDto(value: unknown): value is StateMachineDto {
   );
 }
 
+export function isUiWidgetDto(value: unknown): value is UiWidgetDto {
+  if (!isRecord(value)) return false;
+  if (
+    !isFiniteNumber(value.id) ||
+    !isString(value.name) ||
+    !['text', 'button', 'bar', 'image', 'joystick'].includes(String(value.kind)) ||
+    !isFiniteNumber(value.x) ||
+    !isFiniteNumber(value.y) ||
+    !isFiniteNumber(value.width) ||
+    !isFiniteNumber(value.height) ||
+    ![
+      'topLeft',
+      'topCenter',
+      'topRight',
+      'middleLeft',
+      'center',
+      'middleRight',
+      'bottomLeft',
+      'bottomCenter',
+      'bottomRight',
+    ].includes(String(value.anchor)) ||
+    !isString(value.text) ||
+    !['primary', 'secondary', 'ghost', 'danger'].includes(String(value.style)) ||
+    !isFiniteNumber(value.fontSize) ||
+    !isBool(value.visible)
+  ) {
+    return false;
+  }
+  if (value.textEn !== undefined && !isString(value.textEn)) return false;
+  if (value.image !== undefined && !isFiniteNumber(value.image)) return false;
+  if (value.maxValue !== undefined && !isFiniteNumber(value.maxValue)) return false;
+  if (value.binding !== undefined) {
+    if (!isRecord(value.binding) || !isString(value.binding.type)) return false;
+    const ok =
+      (value.binding.type === 'variable' && isFiniteNumber(value.binding.variable)) ||
+      value.binding.type === 'hearts' ||
+      value.binding.type === 'timer';
+    if (!ok) return false;
+  }
+  if (!isRecord(value.action) || !isString(value.action.type)) return false;
+  switch (value.action.type) {
+    case 'none':
+    case 'startGame':
+    case 'pause':
+    case 'resume':
+    case 'restart':
+    case 'win':
+    case 'closeScreen':
+    case 'toggleLanguage':
+    case 'volumeUp':
+    case 'volumeDown':
+      return true;
+    case 'changeScene':
+      return isFiniteNumber(value.action.scene);
+    case 'openScreen':
+      return isFiniteNumber(value.action.screen);
+    default:
+      return false;
+  }
+}
+
+export function isUiScreenDto(value: unknown): value is UiScreenDto {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.id) &&
+    isString(value.name) &&
+    ['hud', 'mainMenu', 'pause', 'win', 'lose', 'settings'].includes(String(value.kind)) &&
+    Array.isArray(value.widgets) &&
+    value.widgets.every(isUiWidgetDto)
+  );
+}
+
 export function isProjectDto(value: unknown): value is ProjectDto {
   return (
     isRecord(value) &&
@@ -980,7 +1120,9 @@ export function isProjectDto(value: unknown): value is ProjectDto {
     (value.tileProperties === undefined ||
       (Array.isArray(value.tileProperties) &&
         value.tileProperties.every(isTilePropertiesEntryDto))) &&
-    (value.audio === undefined || isAudioSettingsDto(value.audio))
+    (value.audio === undefined || isAudioSettingsDto(value.audio)) &&
+    (value.uiScreens === undefined ||
+      (Array.isArray(value.uiScreens) && value.uiScreens.every(isUiScreenDto)))
   );
 }
 
@@ -1124,6 +1266,15 @@ export function isCommandDto(value: unknown): value is CommandDto {
         isFiniteNumber(value.scene) &&
         (value.music === null || isFiniteNumber(value.music))
       );
+    case 'addUiScreen':
+      return isUiScreenDto(value.screen);
+    case 'removeUiScreen':
+      return (
+        isUiScreenDto(value.screen) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
+    case 'setUiScreen':
+      return isUiScreenDto(value.screen);
     default:
       return false;
   }

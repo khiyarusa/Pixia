@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 8;
+pub const ABI_VERSION: u32 = 9;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -328,6 +328,54 @@ pub extern "C" fn pixia_runtime_sound_emitter_loop(index: u32) -> u32 {
         || 0,
         |engine| u32::from(engine.sound_emitter_looping(index as usize)),
     )
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_ui_bindings() -> *mut u8 {
+    let text = ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.ui_bindings_json(),
+        None => "{\"screens\":[],\"paused\":false,\"tick\":0}".to_string(),
+    });
+    let mut out = Vec::with_capacity(4 + text.len());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(text.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+/// # Safety
+/// `ptr` must come from `pixia_runtime_ui_bindings` and `len` must be 4 + payload len.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_ui_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    let slice = std::ptr::slice_from_raw_parts_mut(ptr, len);
+    unsafe {
+        drop(Box::from_raw(slice));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_ui_action(widget_id: u32) -> u32 {
+    with_engine(
+        || 0,
+        |engine| engine.ui_action(pixia_ir::Id(widget_id as u64)),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_ui_paused() -> u32 {
+    with_engine(|| 0, |engine| u32::from(engine.is_paused()))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_toggle_pause() -> u32 {
+    with_engine(|| 0, |engine| u32::from(engine.toggle_pause()))
 }
 
 #[cfg(target_arch = "wasm32")]

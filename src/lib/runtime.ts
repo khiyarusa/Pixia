@@ -2,7 +2,7 @@
 // accumulator + render interpolation, keyboard input map, and a batched
 // WebGL2 atlas renderer with Canvas2D fallback. All simulation truth lives in
 // pixia-runtime-wasm; this file is glue only.
-import runtimeWasmUrl from './wasm/pixia_runtime.wasm?url';
+import runtimeWasmUrl from './wasm/pixia_runtime.wasm.gz?url';
 import { assetUrl } from './assets';
 import type {
   AudioSettingsDto,
@@ -13,6 +13,7 @@ import type {
   TransformDto,
 } from './bridge';
 import { defaultAudioBusSettings, type AudioBusSettings, type EmitterSoundState } from './gameAudio';
+import { fetchGzipBytes } from './wasmLoad';
 
 export const ACTION_LEFT = 1 << 0;
 export const ACTION_RIGHT = 1 << 1;
@@ -21,7 +22,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 8;
+export const RUNTIME_ABI_VERSION = 9;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -122,6 +123,7 @@ export interface BakedData {
   animations?: unknown[];
   stateMachines?: unknown[];
   audio?: AudioSettingsDto;
+  uiScreens?: import('./bridge').UiScreenDto[];
   tileProperties?: Array<{
     tile: number;
     properties: {
@@ -178,6 +180,11 @@ interface RuntimeWasmExports {
   pixia_runtime_sound_emitter_volume: (index: number) => number;
   pixia_runtime_sound_emitter_pan: (index: number) => number;
   pixia_runtime_sound_emitter_loop: (index: number) => number;
+  pixia_runtime_ui_bindings: () => number;
+  pixia_runtime_ui_free: (ptr: number, len: number) => void;
+  pixia_runtime_ui_action: (widgetId: number) => number;
+  pixia_runtime_ui_paused: () => number;
+  pixia_runtime_toggle_pause: () => number;
   pixia_runtime_animation_count: () => number;
   pixia_runtime_animation_owner: (index: number) => number;
   pixia_runtime_animation_frame: (index: number) => number;
@@ -233,11 +240,7 @@ let runtimeWasmPromise: Promise<RuntimeWasmExports> | null = null;
 async function loadRuntimeWasm(): Promise<RuntimeWasmExports> {
   if (!runtimeWasmPromise) {
     runtimeWasmPromise = (async () => {
-      const response = await fetch(runtimeWasmUrl);
-      if (!response.ok) {
-        throw new Error(`Runtime WASM failed to load (${response.status})`);
-      }
-      const bytes = await response.arrayBuffer();
+      const bytes = await fetchGzipBytes(runtimeWasmUrl, 'Runtime WASM');
       const { instance } = await WebAssembly.instantiate(bytes, {});
       const exports = instance.exports as unknown as RuntimeWasmExports;
       if (exports.pixia_abi_version() !== RUNTIME_ABI_VERSION) {
@@ -289,6 +292,10 @@ export interface RuntimeEngine {
   soundEmitterVolume(index: number): number;
   soundEmitterPan(index: number): number;
   soundEmitterLoop(index: number): boolean;
+  uiBindings(): string;
+  uiAction(widgetId: number): number;
+  uiPaused(): boolean;
+  togglePause(): boolean;
   animationCount(): number;
   animationOwner(index: number): number;
   animationFrame(index: number): number;
@@ -379,6 +386,19 @@ export async function compileRuntime(
     soundEmitterVolume: (index: number) => wasm.pixia_runtime_sound_emitter_volume(index),
     soundEmitterPan: (index: number) => wasm.pixia_runtime_sound_emitter_pan(index),
     soundEmitterLoop: (index: number) => wasm.pixia_runtime_sound_emitter_loop(index) !== 0,
+    uiBindings: () => {
+      const ptr = wasm.pixia_runtime_ui_bindings();
+      if (ptr === 0) return '{}';
+      const view = new DataView(wasm.memory.buffer);
+      const len = view.getUint32(ptr, true);
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr + 4, len);
+      const text = new TextDecoder().decode(bytes);
+      wasm.pixia_runtime_ui_free(ptr, 4 + len);
+      return text;
+    },
+    uiAction: (widgetId: number) => wasm.pixia_runtime_ui_action(widgetId),
+    uiPaused: () => wasm.pixia_runtime_ui_paused() !== 0,
+    togglePause: () => wasm.pixia_runtime_toggle_pause() !== 0,
     animationCount: () => wasm.pixia_runtime_animation_count(),
     animationOwner: (index: number) => wasm.pixia_runtime_animation_owner(index),
     animationFrame: (index: number) => wasm.pixia_runtime_animation_frame(index),
@@ -1556,6 +1576,35 @@ export class RuntimeShell {
     this.renderer.render(this.prev, this.current, 0, 0);
     this.syncAudio();
     this.onStats(this.collectStats(0, 0, 0));
+  }
+
+  uiBindings(): string {
+    return this.engine.uiBindings();
+  }
+
+  uiAction(widgetId: number): number {
+    const code = this.engine.uiAction(widgetId);
+    if (code === 1 || code === 2) {
+      this.readState(this.current);
+      this.prev.set(this.current);
+      this.resetCameraInterpolation();
+      this.lastCoinValue =
+        this.engine.variableCount() > 0 ? this.engine.variableValue(0) : 0;
+      const sceneIndex = this.engine.activeScene();
+      if (sceneIndex !== this.lastScene) {
+        this.lastScene = sceneIndex;
+        this.renderer.setScene(this.engine.data, sceneIndex);
+      }
+    }
+    return code;
+  }
+
+  uiPaused(): boolean {
+    return this.engine.uiPaused();
+  }
+
+  togglePause(): boolean {
+    return this.engine.togglePause();
   }
 
   start(): void {

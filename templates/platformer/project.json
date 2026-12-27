@@ -1,8 +1,8 @@
 {
-  "schemaVersion": 4,
+  "schemaVersion": 5,
   "pixiaVersion": "0.1.0",
   "name": "Tiny Platformer",
-  "nextId": 68,
+  "nextId": 101,
   "scenes": [
     {
       "id": 1,
@@ -3224,6 +3224,554 @@
         "ice": false,
         "conveyor": 0.0
       }
+    }
+  ],
+  "uiScreens": [
+    {
+      "id": 68,
+      "name": "HUD",
+      "kind": "hud",
+      "widgets": [
+        {
+          "id": 74,
+          "name": "hearts",
+          "kind": "bar",
+          "x": 24.0,
+          "y": 22.0,
+          "width": 132.0,
+          "height": 28.0,
+          "anchor": "topLeft",
+          "text": "",
+          "binding": {
+            "type": "hearts"
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true,
+          "maxValue": 3.0
+        },
+        {
+          "id": 75,
+          "name": "coins",
+          "kind": "text",
+          "x": 24.0,
+          "y": 22.0,
+          "width": 150.0,
+          "height": 28.0,
+          "anchor": "topRight",
+          "text": "سکه",
+          "textEn": "Coins",
+          "binding": {
+            "type": "variable",
+            "variable": 10
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 18.0,
+          "visible": true
+        },
+        {
+          "id": 76,
+          "name": "timer",
+          "kind": "text",
+          "x": 0.0,
+          "y": 22.0,
+          "width": 120.0,
+          "height": 26.0,
+          "anchor": "topCenter",
+          "text": "",
+          "binding": {
+            "type": "timer"
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 15.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 69,
+      "name": "Main Menu",
+      "kind": "mainMenu",
+      "widgets": [
+        {
+          "id": 77,
+          "name": "menu-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 180.0,
+          "width": 640.0,
+          "height": 66.0,
+          "anchor": "topCenter",
+          "text": "پلتفرمر کوچولو",
+          "textEn": "Tiny Platformer",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 44.0,
+          "visible": true
+        },
+        {
+          "id": 78,
+          "name": "menu-subtitle",
+          "kind": "text",
+          "x": 0.0,
+          "y": 258.0,
+          "width": 680.0,
+          "height": 36.0,
+          "anchor": "topCenter",
+          "text": "دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.",
+          "textEn": "Two short levels — grab the coins and reach the flag.",
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 18.0,
+          "visible": true
+        },
+        {
+          "id": 79,
+          "name": "start",
+          "kind": "button",
+          "x": 0.0,
+          "y": 390.0,
+          "width": 250.0,
+          "height": 56.0,
+          "anchor": "topCenter",
+          "text": "شروع بازی",
+          "textEn": "Start game",
+          "action": {
+            "type": "startGame"
+          },
+          "style": "primary",
+          "fontSize": 20.0,
+          "visible": true
+        },
+        {
+          "id": 80,
+          "name": "settings",
+          "kind": "button",
+          "x": 0.0,
+          "y": 462.0,
+          "width": 200.0,
+          "height": 48.0,
+          "anchor": "topCenter",
+          "text": "تنظیمات",
+          "textEn": "Settings",
+          "action": {
+            "type": "openScreen",
+            "screen": 73
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 81,
+          "name": "audio-start-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 334.0,
+          "width": 320.0,
+          "height": 28.0,
+          "anchor": "topCenter",
+          "text": "برای شروع بزن",
+          "textEn": "Tap to start",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 14.0,
+          "visible": true
+        },
+        {
+          "id": 82,
+          "name": "menu-controls",
+          "kind": "text",
+          "x": 0.0,
+          "y": 70.0,
+          "width": 720.0,
+          "height": 30.0,
+          "anchor": "bottomCenter",
+          "text": "با کلیدهای جهت‌نما یا A/D بدو، Space بپر، Shift سریع‌تر بدو.",
+          "textEn": "Run with ← → or A/D, jump with Space, hold Shift to sprint.",
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 14.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 70,
+      "name": "Pause",
+      "kind": "pause",
+      "widgets": [
+        {
+          "id": 83,
+          "name": "pause-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 220.0,
+          "width": 480.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "مکث",
+          "textEn": "Paused",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 38.0,
+          "visible": true
+        },
+        {
+          "id": 84,
+          "name": "resume",
+          "kind": "button",
+          "x": 0.0,
+          "y": 340.0,
+          "width": 220.0,
+          "height": 52.0,
+          "anchor": "topCenter",
+          "text": "ادامه",
+          "textEn": "Resume",
+          "action": {
+            "type": "resume"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 85,
+          "name": "restart",
+          "kind": "button",
+          "x": 0.0,
+          "y": 408.0,
+          "width": 200.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "از اول",
+          "textEn": "Restart",
+          "action": {
+            "type": "restart"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 86,
+          "name": "pause-settings",
+          "kind": "button",
+          "x": 0.0,
+          "y": 468.0,
+          "width": 200.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "تنظیمات",
+          "textEn": "Settings",
+          "action": {
+            "type": "openScreen",
+            "screen": 73
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 87,
+          "name": "pause-menu",
+          "kind": "button",
+          "x": 0.0,
+          "y": 528.0,
+          "width": 200.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "منوی اصلی",
+          "textEn": "Main menu",
+          "action": {
+            "type": "openScreen",
+            "screen": 69
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 71,
+      "name": "Win",
+      "kind": "win",
+      "widgets": [
+        {
+          "id": 88,
+          "name": "win-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 200.0,
+          "width": 520.0,
+          "height": 62.0,
+          "anchor": "topCenter",
+          "text": "بردی!",
+          "textEn": "You win!",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 44.0,
+          "visible": true
+        },
+        {
+          "id": 89,
+          "name": "win-subtitle",
+          "kind": "text",
+          "x": 0.0,
+          "y": 280.0,
+          "width": 600.0,
+          "height": 34.0,
+          "anchor": "topCenter",
+          "text": "هر دو مرحله رو تموم کردی.",
+          "textEn": "You cleared both levels.",
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 18.0,
+          "visible": true
+        },
+        {
+          "id": 90,
+          "name": "win-coins",
+          "kind": "text",
+          "x": 0.0,
+          "y": 340.0,
+          "width": 280.0,
+          "height": 40.0,
+          "anchor": "topCenter",
+          "text": "سکه",
+          "textEn": "Coins",
+          "binding": {
+            "type": "variable",
+            "variable": 10
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 22.0,
+          "visible": true
+        },
+        {
+          "id": 91,
+          "name": "replay",
+          "kind": "button",
+          "x": 0.0,
+          "y": 420.0,
+          "width": 250.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "دوباره بازی کن",
+          "textEn": "Play again",
+          "action": {
+            "type": "startGame"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 92,
+          "name": "win-menu",
+          "kind": "button",
+          "x": 0.0,
+          "y": 492.0,
+          "width": 210.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "منوی اصلی",
+          "textEn": "Main menu",
+          "action": {
+            "type": "openScreen",
+            "screen": 69
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 72,
+      "name": "Lose",
+      "kind": "lose",
+      "widgets": [
+        {
+          "id": 93,
+          "name": "lose-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 220.0,
+          "width": 480.0,
+          "height": 56.0,
+          "anchor": "topCenter",
+          "text": "باختی!",
+          "textEn": "Game over",
+          "action": {
+            "type": "none"
+          },
+          "style": "danger",
+          "fontSize": 40.0,
+          "visible": true
+        },
+        {
+          "id": 94,
+          "name": "retry",
+          "kind": "button",
+          "x": 0.0,
+          "y": 360.0,
+          "width": 240.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "دوباره امتحان کن",
+          "textEn": "Try again",
+          "action": {
+            "type": "startGame"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 95,
+          "name": "lose-menu",
+          "kind": "button",
+          "x": 0.0,
+          "y": 432.0,
+          "width": 210.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "منوی اصلی",
+          "textEn": "Main menu",
+          "action": {
+            "type": "openScreen",
+            "screen": 69
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 73,
+      "name": "Settings",
+      "kind": "settings",
+      "widgets": [
+        {
+          "id": 96,
+          "name": "settings-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 180.0,
+          "width": 480.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "تنظیمات",
+          "textEn": "Settings",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 38.0,
+          "visible": true
+        },
+        {
+          "id": 97,
+          "name": "toggle-language",
+          "kind": "button",
+          "x": 0.0,
+          "y": 300.0,
+          "width": 260.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "تغییر زبان",
+          "textEn": "Switch language",
+          "action": {
+            "type": "toggleLanguage"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 98,
+          "name": "volume-down",
+          "kind": "button",
+          "x": -90.0,
+          "y": 372.0,
+          "width": 170.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "صدای کمتر",
+          "textEn": "Volume down",
+          "action": {
+            "type": "volumeDown"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 99,
+          "name": "volume-up",
+          "kind": "button",
+          "x": 90.0,
+          "y": 372.0,
+          "width": 170.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "صدای بیشتر",
+          "textEn": "Volume up",
+          "action": {
+            "type": "volumeUp"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 100,
+          "name": "settings-back",
+          "kind": "button",
+          "x": 0.0,
+          "y": 458.0,
+          "width": 220.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "برگشت",
+          "textEn": "Back",
+          "action": {
+            "type": "closeScreen"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
     }
   ]
 }

@@ -1382,6 +1382,15 @@ try {
     check(exportedInfo.renderer === 'webgl2' || exportedInfo.renderer === 'canvas2d', 'exported game boots from file:// with real renderer');
     check(exportedInfo.startVisible && exportedInfo.loadingGone, 'exported game shows start menu after loading');
     check(exportedInfo.lang === 'fa' && exportedInfo.dir === 'rtl', 'exported game defaults fa RTL');
+    const exportedUi = await filePage.evaluate(() => ({
+      layer: Boolean(document.querySelector('#game-root [data-testid="runtime-ui"]')),
+      screen: document.getElementById('game-root')?.getAttribute('data-ui-screen'),
+      widgets: document.querySelectorAll('#game-root .gui-widget, #game-root .gui-btn').length,
+    }));
+    check(
+      exportedUi.layer && exportedUi.screen === 'mainMenu' && exportedUi.widgets >= 3,
+      `exported game renders the IR main menu widgets (${exportedUi.widgets})`,
+    );
     captureAndCompare('exported-menu-fa-1280x800.png', await filePage.screenshot());
 
     await filePage.locator('[data-testid="export-lang"]').click();
@@ -1772,7 +1781,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 4'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 5'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -3356,6 +3365,227 @@ try {
       { timeout: 5000 },
     );
     check(true, 'scene music crossfades from level 1 music to level 2 music');
+    await context.close();
+  }
+
+  // ---- Stage 17: HUD and UI builder (data-driven screens, RTL, pause/resume) ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`ui: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`ui: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+
+    await page.locator('[data-section="ui"]').click();
+    await page.waitForSelector('[data-testid="ui-panel"]');
+    const uiPanelInfo = await page.evaluate(() => {
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      const share = canvas
+        ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight)
+        : 0;
+      return {
+        heading: document.querySelector('.ui-panel .section-head h3')?.textContent?.trim(),
+        share,
+        screens: document.querySelectorAll('.screen-chip').length,
+        stage: Boolean(document.querySelector('[data-testid="ui-stage"]')),
+        widgets: document.querySelectorAll('[data-testid="ui-stage"] [data-testid^="ui-widget-"]').length,
+        panels: document.querySelectorAll('.ui-panel .ui-card').length,
+      };
+    });
+    check(uiPanelInfo.heading === 'رابط کاربری بازی', 'UI panel opens with human Persian copy');
+    check(uiPanelInfo.share >= 0.9, `UI panel keeps canvas >= 90% (${(uiPanelInfo.share * 100).toFixed(1)}%)`);
+    check(uiPanelInfo.screens === 6, `template ships 6 IR UI screens (${uiPanelInfo.screens})`);
+    check(uiPanelInfo.stage && uiPanelInfo.widgets >= 3, `HUD widgets render on the UI stage (${uiPanelInfo.widgets})`);
+
+    // Frame presets: phone portrait/landscape and PC.
+    await page.locator('[data-testid="ui-frame-phone"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="ui-stage"]')?.classList.contains('phone-shell'),
+    );
+    const phoneRatio = await page.evaluate(() => {
+      const rect = document.querySelector('[data-testid="ui-stage"]')?.getBoundingClientRect();
+      return rect ? rect.height / rect.width : 0;
+    });
+    check(phoneRatio > 1.3, `phone portrait frame preset changes preview aspect (${phoneRatio.toFixed(2)})`);
+    await page.locator('[data-testid="ui-frame-phone-landscape"]').click();
+    await page.waitForFunction(() => {
+      const wrap = document.querySelector('[data-testid="ui-preview-wrap"]');
+      return wrap?.classList.contains('preset-phoneLandscape') === true;
+    });
+    await page.locator('[data-testid="ui-frame-pc"]').click();
+    check(true, 'UI editor offers PC, phone portrait and phone landscape frame presets');
+
+    // Add a text widget, edit properties and bind it to a variable; undo cleanly.
+    await page.locator('[data-testid="ui-screen-0"]').click();
+    const widgetsBefore = await page.locator('[data-testid="ui-stage"] [data-testid^="ui-widget-"]').count();
+    await page.locator('[data-testid="ui-add-text"]').click();
+    await page.waitForFunction(
+      (count) =>
+        document.querySelectorAll('[data-testid="ui-stage"] [data-testid^="ui-widget-"]').length === count,
+      widgetsBefore + 1,
+    );
+    check((await undoDepth(page)) === 1, 'adding a widget is one undoable Command Bus transaction');
+    const textEn = page.locator('[data-testid="ui-prop-text-en"]');
+    await textEn.fill('Hello UI');
+    await textEn.evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="ui-prop-text-en"]')?.value === 'Hello UI',
+    );
+    await page.locator('[data-testid="ui-prop-anchor"]').selectOption('bottomCenter');
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="ui-prop-anchor"]')?.value === 'bottomCenter',
+    );
+    await page.locator('[data-testid="ui-prop-binding"]').selectOption('variable');
+    await page.waitForSelector('[data-testid="ui-prop-variable"]');
+    await page.locator('[data-testid="ui-prop-binding"]').selectOption('timer');
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="ui-prop-binding"]')?.value === 'timer',
+    );
+    check((await undoDepth(page)) >= 4, 'widget label, anchor and binding edits commit through the Bus');
+    for (let i = 0; i < 5; i += 1) {
+      await page.locator('[data-testid="undo-btn"]').click();
+      await page.waitForFunction(
+        (depth) => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === depth,
+        4 - i,
+      );
+    }
+    await page.waitForFunction(
+      (count) =>
+        document.querySelectorAll('[data-testid="ui-stage"] [data-testid^="ui-widget-"]').length === count,
+      widgetsBefore,
+    );
+    check(true, 'widget add/edit/anchor/binding undo cleanly');
+
+    // Drag a widget on the stage and edit screen metadata.
+    await page.locator('[data-testid="ui-screen-1"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="ui-stage"] [data-testid^="ui-widget-"]').length >= 4,
+    );
+    const startWidget = page.locator('[data-testid="ui-stage"] [data-widget-name="start"]');
+    const startBox = await startWidget.boundingBox();
+    if (startBox) {
+      await page.mouse.move(startBox.x + startBox.width / 2, startBox.y + startBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(startBox.x + startBox.width / 2 + 24, startBox.y + startBox.height / 2 + 12, { steps: 6 });
+      await page.mouse.up();
+    }
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) >= 1,
+    );
+    check((await undoDepth(page)) === 1, 'dragging a widget moves it in one undoable transaction');
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === 0,
+    );
+    await page.locator('[data-testid="ui-add-screen"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.screen-chip').length === 7);
+    await page.locator('[data-testid="ui-delete-screen"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.screen-chip').length === 6);
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.screen-chip').length === 7);
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.screen-chip').length === 6);
+    check(true, 'new UI screens add, remove and undo through the Command Bus');
+
+    await page.locator('[data-testid="ui-screen-1"]').click();
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('ui-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('.ui-panel .section-head h3').textContent())?.trim() === 'Game UI',
+      'UI panel copy switches to English',
+    );
+    captureAndCompare('ui-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    // Runtime: data-driven menu -> game -> pause -> settings/language -> resume -> win -> replay.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await page.waitForSelector('[data-testid="runtime-start-screen"]');
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'پلتفرمر کوچولو',
+      'runtime main menu comes from the IR widget tree',
+    );
+    await startRuntime(page);
+    await page.waitForSelector('[data-testid="runtime-hud"]');
+    await page.waitForFunction(() => document.querySelectorAll('.hud-heart').length === 3);
+    check(true, 'HUD hearts + values render from IR widgets');
+    const hudFa = await page.evaluate(() => {
+      const hearts = document.querySelector('.hud-hearts')?.getBoundingClientRect();
+      const coins = document.querySelector('[data-testid="hud-var-0"]')?.getBoundingClientRect();
+      return {
+        heartsX: hearts?.x ?? 0,
+        coinsX: coins?.x ?? 0,
+        heartsRight: hearts ? window.innerWidth - hearts.right : 0,
+        coinsRight: coins ? window.innerWidth - coins.right : 0,
+        coinsText: document.querySelector('[data-testid="hud-var-0"]')?.textContent ?? '',
+      };
+    });
+    check(
+      hudFa.heartsRight < hudFa.coinsRight,
+      `fa HUD mirrors hearts to the right and coins to the left (${Math.round(hudFa.heartsRight)} < ${Math.round(hudFa.coinsRight)})`,
+    );
+    check(/سکه/.test(hudFa.coinsText), 'fa HUD coin counter uses data-driven variable binding');
+    await page.keyboard.press('p');
+    await page.waitForSelector('[data-testid="runtime-pause"]');
+    check(true, 'P pauses the game and shows the IR pause screen');
+    await page.locator('[data-testid="ui-pause-settings"]').click();
+    await page.waitForSelector('[data-testid="runtime-settings"]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-settings"]')?.getAttribute('dir') === 'ltr',
+    );
+    check(true, 'settings screen language button switches to English RTL/LTR live');
+    await page.locator('[data-testid="ui-settings-back"]').click();
+    await page.waitForSelector('[data-testid="runtime-pause"]');
+    await page.locator('[data-testid="ui-resume"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="runtime-pause"]'));
+    check(true, 'resume button returns to the game');
+    const hudEn = await page.evaluate(() => {
+      const hearts = document.querySelector('.hud-hearts')?.getBoundingClientRect();
+      const coins = document.querySelector('[data-testid="hud-var-0"]')?.getBoundingClientRect();
+      const root = document.querySelector('[data-testid="runtime-hud"]');
+      return {
+        heartsX: hearts?.x ?? 0,
+        coinsRight: coins ? window.innerWidth - coins.right : 0,
+        dir: root?.getAttribute('dir') ?? '',
+      };
+    });
+    check(hudEn.dir === 'ltr' && hudEn.heartsX < 300, 'en HUD lays out LTR');
+    const uiLevelOne = await scriptedPlay(page, '[data-testid="runtime-shell"]', 'scene1');
+    check(uiLevelOne.scene === '1' && !uiLevelOne.timeout, 'scripted playtest finishes level 1');
+    const uiWin = await scriptedPlay(page, '[data-testid="runtime-shell"]', 'goal');
+    check(uiWin.goal === 'true' && !uiWin.timeout, 'scripted playtest reaches win');
+    await page.waitForSelector('[data-testid="runtime-win"]');
+    check(
+      (await page.locator('[data-testid="runtime-win"] h2').textContent())?.trim() === 'You win!',
+      'win screen comes from the IR win screen widgets',
+    );
+    await page.locator('[data-testid="runtime-replay"]').click();
+    await page.waitForSelector('[data-testid="runtime-start-screen"]');
+    check(true, 'replay button restarts back at the menu');
     await context.close();
   }
 

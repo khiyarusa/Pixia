@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// Version of the typed Tauri bridge message schema (docs/01, stage 01).
 pub const BRIDGE_SCHEMA_VERSION: u32 = 1;
@@ -78,6 +78,8 @@ pub enum ValidationError {
     InvalidCamera { scene: Id, reason: String },
     #[error("audio settings are invalid: {reason}")]
     InvalidAudio { reason: String },
+    #[error("UI screen {screen} is invalid: {reason}")]
+    InvalidUiScreen { screen: Id, reason: String },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -101,6 +103,8 @@ pub struct Project {
     pub tile_properties: Vec<TilePropertiesEntry>,
     #[serde(default, skip_serializing_if = "AudioSettings::is_default")]
     pub audio: AudioSettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ui_screens: Vec<UiScreen>,
 }
 
 impl Default for Project {
@@ -125,6 +129,7 @@ impl Project {
             state_machines: Vec::new(),
             tile_properties: Vec::new(),
             audio: AudioSettings::default(),
+            ui_screens: Vec::new(),
         }
     }
 
@@ -272,6 +277,18 @@ impl Project {
             .filter(|asset| asset.kind == AssetKind::Music)
             .map(|asset| asset.id)
             .collect();
+        let sprite_ids: BTreeSet<Id> = self
+            .assets
+            .iter()
+            .filter(|asset| asset.kind == AssetKind::Sprite)
+            .map(|asset| asset.id)
+            .collect();
+        let numeric_variables: BTreeSet<Id> = self
+            .variables
+            .iter()
+            .filter(|variable| matches!(variable.value, VariableValue::Number(_)))
+            .map(|variable| variable.id)
+            .collect();
         for scene in &self.scenes {
             if let Some(music) = scene.music {
                 if !music_ids.contains(&music) {
@@ -287,6 +304,14 @@ impl Project {
         for variable in &self.variables {
             register(variable.id, &mut seen_ids, &mut max_id)?;
             variable_ids.insert(variable.id);
+        }
+        let mut ui_screen_ids = BTreeSet::new();
+        for screen in &self.ui_screens {
+            register(screen.id, &mut seen_ids, &mut max_id)?;
+            ui_screen_ids.insert(screen.id);
+            for widget in &screen.widgets {
+                register(widget.id, &mut seen_ids, &mut max_id)?;
+            }
         }
         if self.next_id <= max_id {
             return Err(ValidationError::NextIdTooSmall {
@@ -365,6 +390,119 @@ impl Project {
                         path: format!("variable.{}.value", variable.name),
                         reason: "must be finite".to_string(),
                     });
+                }
+            }
+        }
+
+        if self.ui_screens.len() > 32 {
+            return Err(ValidationError::InvalidUiScreen {
+                screen: Id(0),
+                reason: "at most 32 UI screens are allowed".to_string(),
+            });
+        }
+        let mut ui_screen_names = BTreeSet::new();
+        for screen in &self.ui_screens {
+            if screen.name.trim().is_empty() {
+                return Err(ValidationError::InvalidUiScreen {
+                    screen: screen.id,
+                    reason: "screen name must not be empty".to_string(),
+                });
+            }
+            if !ui_screen_names.insert(screen.name.clone()) {
+                return Err(ValidationError::InvalidUiScreen {
+                    screen: screen.id,
+                    reason: format!("duplicate UI screen name '{}'", screen.name),
+                });
+            }
+            if screen.widgets.len() > 128 {
+                return Err(ValidationError::InvalidUiScreen {
+                    screen: screen.id,
+                    reason: "at most 128 widgets per screen are allowed".to_string(),
+                });
+            }
+            for widget in &screen.widgets {
+                let fail = |reason: String| ValidationError::InvalidUiScreen {
+                    screen: screen.id,
+                    reason,
+                };
+                if widget.name.trim().is_empty() {
+                    return Err(fail("widget name must not be empty".to_string()));
+                }
+                if widget.name.len() > 64 {
+                    return Err(fail("widget name is too long".to_string()));
+                }
+                if widget.text.chars().count() > 200
+                    || widget
+                        .text_en
+                        .as_deref()
+                        .is_some_and(|text| text.chars().count() > 200)
+                {
+                    return Err(fail("widget text is too long".to_string()));
+                }
+                for (label, value) in [
+                    ("x", widget.x),
+                    ("y", widget.y),
+                    ("width", widget.width),
+                    ("height", widget.height),
+                ] {
+                    if !value.is_finite() || value.abs() > 4096.0 {
+                        return Err(fail(format!("widget {label} must be finite and in range")));
+                    }
+                }
+                if widget.width <= 0.0 || widget.height <= 0.0 {
+                    return Err(fail("widget width/height must be positive".to_string()));
+                }
+                if !widget.font_size.is_finite() || !(8.0..=96.0).contains(&widget.font_size) {
+                    return Err(fail("widget fontSize must be 8..=96".to_string()));
+                }
+                if let Some(binding) = &widget.binding {
+                    match binding {
+                        UiBinding::Variable { variable } => {
+                            if !variable_ids.contains(variable) {
+                                return Err(fail(format!(
+                                    "widget '{}' binds missing variable {variable}",
+                                    widget.name
+                                )));
+                            }
+                            if matches!(widget.kind, UiWidgetKind::Bar)
+                                && !numeric_variables.contains(variable)
+                            {
+                                return Err(fail(format!(
+                                    "bar widget '{}' needs a numeric variable",
+                                    widget.name
+                                )));
+                            }
+                        }
+                        UiBinding::Hearts | UiBinding::Timer => {}
+                    }
+                }
+                if let Some(image) = widget.image {
+                    if !sprite_ids.contains(&image) {
+                        return Err(fail(format!(
+                            "widget '{}' references missing sprite asset {image}",
+                            widget.name
+                        )));
+                    }
+                }
+                if let Some(max_value) = widget.max_value {
+                    if !max_value.is_finite() || max_value <= 0.0 {
+                        return Err(fail("widget maxValue must be positive".to_string()));
+                    }
+                }
+                match &widget.action {
+                    UiAction::ChangeScene { scene } if !scene_ids.contains(scene) => {
+                        return Err(fail(format!(
+                            "widget '{}' action references missing scene {scene}",
+                            widget.name
+                        )));
+                    }
+                    UiAction::OpenScreen { screen: target } if !ui_screen_ids.contains(target) => {
+                        return Err(fail(format!(
+                            "widget '{}' action references missing screen {target}",
+                            widget.name
+                        )));
+                    }
+                    _ => {}
                 }
             }
         }

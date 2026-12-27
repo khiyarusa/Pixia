@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-pub const CURRENT_SCHEMA_VERSION: u32 = 4;
+pub const CURRENT_SCHEMA_VERSION: u32 = 5;
 pub const MAX_ZIP_ENTRIES: usize = 256;
 pub const MAX_ZIP_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_ZIP_FILE_BYTES: usize = 16 * 1024 * 1024;
@@ -181,6 +181,14 @@ fn migrate_value(
         // emitter components (all serde defaults).
         object.insert("schemaVersion".to_string(), serde_json::Value::from(4));
         warnings.push(format!("migrated project from schema {from} to 4"));
+    }
+    if from < 5 {
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| StoreError::Json("project root must be an object".to_string()))?;
+        // Stage 17 adds the optional uiScreens table (serde default).
+        object.insert("schemaVersion".to_string(), serde_json::Value::from(5));
+        warnings.push(format!("migrated project from schema {from} to 5"));
     }
     Ok((value, from, warnings))
 }
@@ -884,7 +892,7 @@ mod tests {
                     .any(|line| line.contains("migrated project from schema 2 to 4"))
         );
         let project = outcome.project;
-        assert_eq!(project.schema_version, 4);
+        assert_eq!(project.schema_version, 5);
         assert_eq!(project.name, "Saved V2");
         assert!(project.tile_properties.is_empty());
         let layer = &project.scenes[0].layers[0];
@@ -916,9 +924,13 @@ mod tests {
                     .warnings
                     .iter()
                     .any(|line| line.contains("migrated project from schema 1 to 4"))
+                && outcome
+                    .warnings
+                    .iter()
+                    .any(|line| line.contains("migrated project from schema 1 to 5"))
         );
         let project = outcome.project;
-        assert_eq!(project.schema_version, 4);
+        assert_eq!(project.schema_version, 5);
         assert_eq!(project.name, "Saved V1");
         assert_eq!(project.scenes.len(), 1);
         assert_eq!(project.assets.len(), 1);
@@ -945,7 +957,7 @@ mod tests {
         assert_eq!(project.scenes[0].entities.len(), 1);
         assert_eq!(project.assets.len(), 1);
         assert_eq!(project.next_id, 5, "nextId computed above highest id 4");
-        assert_eq!(project.schema_version, 4);
+        assert_eq!(project.schema_version, 5);
         assert!(project.animations.is_empty());
         assert!(project.state_machines.is_empty());
         assert_eq!(project.scenes[0].layers[0].get_tile(1, 1), 1);
@@ -961,7 +973,7 @@ mod tests {
         let future = r#"{"schemaVersion":99,"name":"Future","nextId":1,"scenes":[],"assets":[],"variables":[],"behaviours":[]}"#;
         assert!(matches!(
             load_project_json(future),
-            Err(StoreError::UnsupportedSchema(99, 4))
+            Err(StoreError::UnsupportedSchema(99, 5))
         ));
         assert!(matches!(
             load_project_json("{not json"),

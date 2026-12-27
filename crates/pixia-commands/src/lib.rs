@@ -105,6 +105,8 @@ impl From<CommandError> for BridgeErrorInfo {
             CommandError::AnimationAlreadyExists(_) => "animationAlreadyExists",
             CommandError::StateMachineNotFound(_) => "stateMachineNotFound",
             CommandError::StateMachineAlreadyExists(_) => "stateMachineAlreadyExists",
+            CommandError::UiScreenNotFound(_) => "uiScreenNotFound",
+            CommandError::UiScreenAlreadyExists(_) => "uiScreenAlreadyExists",
         };
         Self {
             code: code.to_string(),

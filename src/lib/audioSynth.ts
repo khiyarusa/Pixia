@@ -1,6 +1,7 @@
 // Browser bridge to the Rust `pixia_audio.wasm` deterministic SFX synth.
-import audioWasmUrl from './wasm/pixia_audio.wasm?url';
+import audioWasmUrl from './wasm/pixia_audio.wasm.gz?url';
 import type { SynthPresetId } from './i18n';
+import { fetchGzipBytes } from './wasmLoad';
 
 export const SYNTH_PRESETS: readonly SynthPresetId[] = [
   'jump',
@@ -29,9 +30,10 @@ let wasmPromise: Promise<SynthWasmExports> | null = null;
 async function loadSynthWasm(): Promise<SynthWasmExports> {
   if (!wasmPromise) {
     wasmPromise = (async () => {
-      const response = await fetch(audioWasmUrl);
-      if (!response.ok) throw new Error(`Audio WASM failed to load (${response.status})`);
-      const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {});
+      const { instance } = await WebAssembly.instantiate(
+        await fetchGzipBytes(audioWasmUrl, 'Audio WASM'),
+        {},
+      );
       const exports = instance.exports as unknown as SynthWasmExports;
       if (exports.pixia_audio_abi_version() !== AUDIO_WASM_ABI) {
         throw new Error('Audio WASM ABI mismatch');

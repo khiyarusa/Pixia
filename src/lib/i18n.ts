@@ -1,7 +1,7 @@
 export type Lang = 'fa' | 'en';
 export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
-export type RailSection = 'scene' | 'assets' | 'animation' | 'behaviour' | 'sound' | 'ai';
+export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'ai';
 export type SynthPresetId = 'jump' | 'coin' | 'hit' | 'explosion' | 'powerup' | 'laser' | 'click' | 'step' | 'checkpoint' | 'select';
 export type ToolId = 'select' | 'brush' | 'fill' | 'rect' | 'eraser' | 'eyedropper';
 export type BehaviourTriggerId =
@@ -82,6 +82,61 @@ export interface EditorCopy {
   close: string;
   rail: Record<RailSection, string>;
   panels: Record<RailSection, string>;
+  uiUi: {
+    title: string;
+    subtitle: string;
+    screens: string;
+    newScreen: string;
+    deleteScreen: string;
+    screenName: string;
+    screenKind: string;
+    frame: string;
+    framePc: string;
+    framePhone: string;
+    framePhoneLandscape: string;
+    palette: string;
+    properties: string;
+    noWidget: string;
+    widgetName: string;
+    label: string;
+    labelEn: string;
+    x: string;
+    y: string;
+    width: string;
+    height: string;
+    fontSize: string;
+    anchor: string;
+    binding: string;
+    bindingNone: string;
+    bindingVariable: string;
+    bindingHearts: string;
+    bindingTimer: string;
+    variable: string;
+    action: string;
+    actionNone: string;
+    actionStartGame: string;
+    actionPause: string;
+    actionResume: string;
+    actionRestart: string;
+    actionWin: string;
+    actionChangeScene: string;
+    actionOpenScreen: string;
+    actionCloseScreen: string;
+    actionToggleLanguage: string;
+    actionVolumeUp: string;
+    actionVolumeDown: string;
+    targetScene: string;
+    targetScreen: string;
+    imageAsset: string;
+    noImage: string;
+    style: string;
+    deleteWidget: string;
+    safeAreaNote: string;
+    kinds: Record<'text' | 'button' | 'bar' | 'image' | 'joystick', string>;
+    anchors: Record<'topLeft' | 'topCenter' | 'topRight' | 'middleLeft' | 'center' | 'middleRight' | 'bottomLeft' | 'bottomCenter' | 'bottomRight', string>;
+    styles: Record<'primary' | 'secondary' | 'ghost' | 'danger', string>;
+    screenKinds: Record<'hud' | 'mainMenu' | 'pause' | 'win' | 'lose' | 'settings', string>;
+  };
   comingSoon: string;
   sceneSizeLabel: string;
   sceneSizeValue: string;
@@ -572,6 +627,7 @@ export const COPY: Record<Lang, Copy> = {
         scene: 'صحنه',
         assets: 'دارایی',
         animation: 'انیمیشن',
+        ui: 'چیدمان',
         behaviour: 'رفتار',
         sound: 'صدا',
         ai: 'دستیار',
@@ -582,7 +638,80 @@ export const COPY: Record<Lang, Copy> = {
         animation: 'قاب‌های انیمیشن و ماشین حالت شخصیت‌ها این‌جاست.',
         behaviour: 'با کارت‌های «وقتی … آن‌وقت» بدون کد به بازی‌ت منطق بده.',
         sound: 'صدا، موسیقی و افکت‌های بازی رو تنظیم کن و افکت تازه بساز.',
+        ui: 'منوها و نوار بازی رو بدون کد بچین: متن، دکمه، نوار و متغیر.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
+      },
+      uiUi: {
+        title: 'رابط کاربری بازی',
+        subtitle: 'منوها، مکث، برد و نوار بازی رو این‌جا بچین؛ هر تغییر با یک واگرد برمی‌گرده.',
+        screens: 'صفحه‌ها',
+        newScreen: 'صفحهٔ تازه',
+        deleteScreen: 'برداشتن صفحه',
+        screenName: 'نام صفحه',
+        screenKind: 'نوع صفحه',
+        frame: 'کادر پیش‌نمایش',
+        framePc: 'کامپیوتر ۱۶:۹',
+        framePhone: 'موبایل عمودی',
+        framePhoneLandscape: 'موبایل افقی',
+        palette: 'ابزارها',
+        properties: 'تنظیمات ویجت',
+        noWidget: 'یه ویجت رو از کادر یا ابزارها انتخاب کن.',
+        widgetName: 'نام ویجت',
+        label: 'متن',
+        labelEn: 'متن انگلیسی',
+        x: 'افق',
+        y: 'عمق',
+        width: 'پهنا',
+        height: 'بلندی',
+        fontSize: 'اندازهٔ قلم',
+        anchor: 'لنگر',
+        binding: 'اتصال زنده',
+        bindingNone: 'بدون اتصال',
+        bindingVariable: 'متغیر',
+        bindingHearts: 'قلب‌های بازیکن',
+        bindingTimer: 'زمان بازی',
+        variable: 'متغیر',
+        action: 'کاری که دکمه می‌کنه',
+        actionNone: 'هیچی',
+        actionStartGame: 'شروع بازی',
+        actionPause: 'مکث',
+        actionResume: 'ادامه',
+        actionRestart: 'از اول',
+        actionWin: 'برد',
+        actionChangeScene: 'رفتن به صحنه',
+        actionOpenScreen: 'باز کردن صفحه',
+        actionCloseScreen: 'بستن صفحه',
+        actionToggleLanguage: 'تغییر زبان',
+        actionVolumeUp: 'صدای بیشتر',
+        actionVolumeDown: 'صدای کمتر',
+        targetScene: 'صحنهٔ مقصد',
+        targetScreen: 'صفحهٔ مقصد',
+        imageAsset: 'تصویر',
+        noImage: 'بدون تصویر',
+        style: 'حالت دکمه',
+        deleteWidget: 'برداشتن ویجت',
+        safeAreaNote: 'خط‌چین گوشه‌ها محدودهٔ امن صفحه‌ست.',
+        kinds: { text: 'متن', button: 'دکمه', bar: 'نوار', image: 'تصویر', joystick: 'جوی‌استیک' },
+        anchors: {
+          topLeft: 'بالا چپ',
+          topCenter: 'بالا وسط',
+          topRight: 'بالا راست',
+          middleLeft: 'وسط چپ',
+          center: 'وسط',
+          middleRight: 'وسط راست',
+          bottomLeft: 'پایین چپ',
+          bottomCenter: 'پایین وسط',
+          bottomRight: 'پایین راست',
+        },
+        styles: { primary: 'اصلی', secondary: 'معمولی', ghost: 'ساده', danger: 'خطرناک' },
+        screenKinds: {
+          hud: 'نوار بازی',
+          mainMenu: 'منوی اصلی',
+          pause: 'مکث',
+          win: 'برد',
+          lose: 'باخت',
+          settings: 'تنظیمات',
+        },
       },
       comingSoon: 'به‌زودی',
       sceneSizeLabel: 'اندازهٔ صحنه',
@@ -1135,6 +1264,7 @@ export const COPY: Record<Lang, Copy> = {
         scene: 'Scene',
         assets: 'Assets',
         animation: 'Animation',
+        ui: 'Layout',
         behaviour: 'Behaviour',
         sound: 'Sound',
         ai: 'Assistant',
@@ -1145,9 +1275,82 @@ export const COPY: Record<Lang, Copy> = {
         animation: 'Animation frames and character state machines live here.',
         behaviour: 'Give your game logic with When/Then cards — no code.',
         sound: 'Tune game audio and craft new sound effects.',
+        ui: 'Lay out menus and HUD without code: text, buttons, bars and variables.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
       },
       comingSoon: 'Coming soon',
+      uiUi: {
+        title: 'Game UI',
+        subtitle: 'Lay out menus, pause, win and HUD here; every change is one Undo step.',
+        screens: 'Screens',
+        newScreen: 'New screen',
+        deleteScreen: 'Remove screen',
+        screenName: 'Screen name',
+        screenKind: 'Screen kind',
+        frame: 'Preview frame',
+        framePc: 'PC 16:9',
+        framePhone: 'Phone portrait',
+        framePhoneLandscape: 'Phone landscape',
+        palette: 'Widgets',
+        properties: 'Widget settings',
+        noWidget: 'Pick a widget on the frame or from the palette.',
+        widgetName: 'Widget name',
+        label: 'Label',
+        labelEn: 'English label',
+        x: 'X',
+        y: 'Y',
+        width: 'Width',
+        height: 'Height',
+        fontSize: 'Font size',
+        anchor: 'Anchor',
+        binding: 'Live binding',
+        bindingNone: 'No binding',
+        bindingVariable: 'Variable',
+        bindingHearts: 'Player hearts',
+        bindingTimer: 'Game timer',
+        variable: 'Variable',
+        action: 'Button action',
+        actionNone: 'Nothing',
+        actionStartGame: 'Start game',
+        actionPause: 'Pause',
+        actionResume: 'Resume',
+        actionRestart: 'Restart',
+        actionWin: 'Win',
+        actionChangeScene: 'Go to scene',
+        actionOpenScreen: 'Open screen',
+        actionCloseScreen: 'Close screen',
+        actionToggleLanguage: 'Switch language',
+        actionVolumeUp: 'Volume up',
+        actionVolumeDown: 'Volume down',
+        targetScene: 'Target scene',
+        targetScreen: 'Target screen',
+        imageAsset: 'Image',
+        noImage: 'No image',
+        style: 'Button style',
+        deleteWidget: 'Remove widget',
+        safeAreaNote: 'The dashed corners mark the safe area.',
+        kinds: { text: 'Text', button: 'Button', bar: 'Bar', image: 'Image', joystick: 'Joystick' },
+        anchors: {
+          topLeft: 'Top left',
+          topCenter: 'Top center',
+          topRight: 'Top right',
+          middleLeft: 'Middle left',
+          center: 'Center',
+          middleRight: 'Middle right',
+          bottomLeft: 'Bottom left',
+          bottomCenter: 'Bottom center',
+          bottomRight: 'Bottom right',
+        },
+        styles: { primary: 'Primary', secondary: 'Secondary', ghost: 'Ghost', danger: 'Danger' },
+        screenKinds: {
+          hud: 'HUD',
+          mainMenu: 'Main menu',
+          pause: 'Pause',
+          win: 'Win',
+          lose: 'Lose',
+          settings: 'Settings',
+        },
+      },
       sceneSizeLabel: 'Scene size',
       sceneSizeValue: '960 × 540 px',
       zoomIn: 'Zoom in',

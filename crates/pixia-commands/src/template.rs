@@ -6,7 +6,8 @@ use pixia_ir::{
     AnimationCondition, Asset, AssetKind, AutotileMode, Behaviour, BehaviourAction, BehaviourCard,
     BehaviourTrigger, Body, BodyKind, CameraSettings, Collectible, Component, Entity, FrameEvent,
     Health, Id, LoopMode, PlatformerMotor, Project, Scene, Size, SoundEmitter, Sprite,
-    StateMachine, Tag, TileCell, TileLayer, TileLayerKind, Transform, ZoomZone,
+    StateMachine, Tag, TileCell, TileLayer, TileLayerKind, Transform, UiAction, UiAnchor,
+    UiBinding, UiScreen, UiScreenKind, UiStyle, UiWidget, UiWidgetKind, ZoomZone,
 };
 
 use crate::bus::CommandBus;
@@ -139,6 +140,44 @@ fn tag(tags: &[&str]) -> Component {
     Component::Tag(Tag {
         tags: tags.iter().map(|value| (*value).to_string()).collect(),
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ui_widget(
+    id: Id,
+    name: &str,
+    kind: UiWidgetKind,
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
+    anchor: UiAnchor,
+    text: &str,
+    text_en: &str,
+) -> UiWidget {
+    UiWidget {
+        id,
+        name: name.to_string(),
+        kind,
+        x,
+        y,
+        width,
+        height,
+        anchor,
+        text: text.to_string(),
+        text_en: if text_en.is_empty() {
+            None
+        } else {
+            Some(text_en.to_string())
+        },
+        binding: None,
+        image: None,
+        action: UiAction::None,
+        style: UiStyle::Secondary,
+        font_size: 16.0,
+        visible: true,
+        max_value: None,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1082,6 +1121,484 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
             vec![Command::AddStateMachine { machine }],
         )?;
     }
+
+    // Stage 17: data-driven UI screens (HUD, main menu, pause, win, lose, settings).
+    let mut ui_id = bus.project().next_id;
+    let mut alloc_ui = || {
+        let id = Id(ui_id);
+        ui_id += 1;
+        id
+    };
+    let hud_id = alloc_ui();
+    let main_menu_id = alloc_ui();
+    let pause_id = alloc_ui();
+    let win_id = alloc_ui();
+    let lose_id = alloc_ui();
+    let settings_id = alloc_ui();
+
+    let mut hud_widgets = Vec::new();
+    let mut hearts = ui_widget(
+        alloc_ui(),
+        "hearts",
+        UiWidgetKind::Bar,
+        24.0,
+        22.0,
+        132.0,
+        28.0,
+        UiAnchor::TopLeft,
+        "",
+        "",
+    );
+    hearts.binding = Some(UiBinding::Hearts);
+    hearts.max_value = Some(3.0);
+    hud_widgets.push(hearts);
+    let mut coins_hud = ui_widget(
+        alloc_ui(),
+        "coins",
+        UiWidgetKind::Text,
+        24.0,
+        22.0,
+        150.0,
+        28.0,
+        UiAnchor::TopRight,
+        "سکه",
+        "Coins",
+    );
+    coins_hud.binding = Some(UiBinding::Variable { variable: coins_id });
+    coins_hud.style = UiStyle::Primary;
+    coins_hud.font_size = 18.0;
+    hud_widgets.push(coins_hud);
+    let mut timer_hud = ui_widget(
+        alloc_ui(),
+        "timer",
+        UiWidgetKind::Text,
+        0.0,
+        22.0,
+        120.0,
+        26.0,
+        UiAnchor::TopCenter,
+        "",
+        "",
+    );
+    timer_hud.binding = Some(UiBinding::Timer);
+    timer_hud.font_size = 15.0;
+    hud_widgets.push(timer_hud);
+
+    let mut menu_widgets = Vec::new();
+    let mut menu_title = ui_widget(
+        alloc_ui(),
+        "menu-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        640.0,
+        66.0,
+        UiAnchor::TopCenter,
+        "پلتفرمر کوچولو",
+        "Tiny Platformer",
+    );
+    menu_title.font_size = 44.0;
+    menu_title.style = UiStyle::Primary;
+    menu_widgets.push(menu_title);
+    let mut menu_subtitle = ui_widget(
+        alloc_ui(),
+        "menu-subtitle",
+        UiWidgetKind::Text,
+        0.0,
+        258.0,
+        680.0,
+        36.0,
+        UiAnchor::TopCenter,
+        "دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.",
+        "Two short levels — grab the coins and reach the flag.",
+    );
+    menu_subtitle.font_size = 18.0;
+    menu_widgets.push(menu_subtitle);
+    let mut menu_start = ui_widget(
+        alloc_ui(),
+        "start",
+        UiWidgetKind::Button,
+        0.0,
+        390.0,
+        250.0,
+        56.0,
+        UiAnchor::TopCenter,
+        "شروع بازی",
+        "Start game",
+    );
+    menu_start.action = UiAction::StartGame;
+    menu_start.style = UiStyle::Primary;
+    menu_start.font_size = 20.0;
+    menu_widgets.push(menu_start);
+    let mut menu_settings = ui_widget(
+        alloc_ui(),
+        "settings",
+        UiWidgetKind::Button,
+        0.0,
+        462.0,
+        200.0,
+        48.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    menu_settings.action = UiAction::OpenScreen {
+        screen: settings_id,
+    };
+    menu_widgets.push(menu_settings);
+    let mut menu_start_hint = ui_widget(
+        alloc_ui(),
+        "audio-start-hint",
+        UiWidgetKind::Text,
+        0.0,
+        334.0,
+        320.0,
+        28.0,
+        UiAnchor::TopCenter,
+        "برای شروع بزن",
+        "Tap to start",
+    );
+    menu_start_hint.font_size = 14.0;
+    menu_start_hint.style = UiStyle::Primary;
+    menu_widgets.push(menu_start_hint);
+    let mut menu_hint = ui_widget(
+        alloc_ui(),
+        "menu-controls",
+        UiWidgetKind::Text,
+        0.0,
+        70.0,
+        720.0,
+        30.0,
+        UiAnchor::BottomCenter,
+        "با کلیدهای جهت‌نما یا A/D بدو، Space بپر، Shift سریع‌تر بدو.",
+        "Run with ← → or A/D, jump with Space, hold Shift to sprint.",
+    );
+    menu_hint.font_size = 14.0;
+    menu_widgets.push(menu_hint);
+
+    let mut pause_widgets = Vec::new();
+    let mut pause_title = ui_widget(
+        alloc_ui(),
+        "pause-title",
+        UiWidgetKind::Text,
+        0.0,
+        220.0,
+        480.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "مکث",
+        "Paused",
+    );
+    pause_title.font_size = 38.0;
+    pause_title.style = UiStyle::Primary;
+    pause_widgets.push(pause_title);
+    let mut pause_resume = ui_widget(
+        alloc_ui(),
+        "resume",
+        UiWidgetKind::Button,
+        0.0,
+        340.0,
+        220.0,
+        52.0,
+        UiAnchor::TopCenter,
+        "ادامه",
+        "Resume",
+    );
+    pause_resume.action = UiAction::Resume;
+    pause_resume.style = UiStyle::Primary;
+    pause_widgets.push(pause_resume);
+    let mut pause_restart = ui_widget(
+        alloc_ui(),
+        "restart",
+        UiWidgetKind::Button,
+        0.0,
+        408.0,
+        200.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "از اول",
+        "Restart",
+    );
+    pause_restart.action = UiAction::Restart;
+    pause_widgets.push(pause_restart);
+    let mut pause_settings = ui_widget(
+        alloc_ui(),
+        "pause-settings",
+        UiWidgetKind::Button,
+        0.0,
+        468.0,
+        200.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    pause_settings.action = UiAction::OpenScreen {
+        screen: settings_id,
+    };
+    pause_widgets.push(pause_settings);
+    let mut pause_menu = ui_widget(
+        alloc_ui(),
+        "pause-menu",
+        UiWidgetKind::Button,
+        0.0,
+        528.0,
+        200.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    pause_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    pause_widgets.push(pause_menu);
+
+    let mut win_widgets = Vec::new();
+    let mut win_title = ui_widget(
+        alloc_ui(),
+        "win-title",
+        UiWidgetKind::Text,
+        0.0,
+        200.0,
+        520.0,
+        62.0,
+        UiAnchor::TopCenter,
+        "بردی!",
+        "You win!",
+    );
+    win_title.font_size = 44.0;
+    win_title.style = UiStyle::Primary;
+    win_widgets.push(win_title);
+    let mut win_subtitle = ui_widget(
+        alloc_ui(),
+        "win-subtitle",
+        UiWidgetKind::Text,
+        0.0,
+        280.0,
+        600.0,
+        34.0,
+        UiAnchor::TopCenter,
+        "هر دو مرحله رو تموم کردی.",
+        "You cleared both levels.",
+    );
+    win_subtitle.font_size = 18.0;
+    win_widgets.push(win_subtitle);
+    let mut win_coins = ui_widget(
+        alloc_ui(),
+        "win-coins",
+        UiWidgetKind::Text,
+        0.0,
+        340.0,
+        280.0,
+        40.0,
+        UiAnchor::TopCenter,
+        "سکه",
+        "Coins",
+    );
+    win_coins.binding = Some(UiBinding::Variable { variable: coins_id });
+    win_coins.font_size = 22.0;
+    win_widgets.push(win_coins);
+    let mut win_replay = ui_widget(
+        alloc_ui(),
+        "replay",
+        UiWidgetKind::Button,
+        0.0,
+        420.0,
+        250.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "دوباره بازی کن",
+        "Play again",
+    );
+    win_replay.action = UiAction::StartGame;
+    win_replay.style = UiStyle::Primary;
+    win_widgets.push(win_replay);
+    let mut win_menu = ui_widget(
+        alloc_ui(),
+        "win-menu",
+        UiWidgetKind::Button,
+        0.0,
+        492.0,
+        210.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    win_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    win_widgets.push(win_menu);
+
+    let mut lose_widgets = Vec::new();
+    let mut lose_title = ui_widget(
+        alloc_ui(),
+        "lose-title",
+        UiWidgetKind::Text,
+        0.0,
+        220.0,
+        480.0,
+        56.0,
+        UiAnchor::TopCenter,
+        "باختی!",
+        "Game over",
+    );
+    lose_title.font_size = 40.0;
+    lose_title.style = UiStyle::Danger;
+    lose_widgets.push(lose_title);
+    let mut lose_retry = ui_widget(
+        alloc_ui(),
+        "retry",
+        UiWidgetKind::Button,
+        0.0,
+        360.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "دوباره امتحان کن",
+        "Try again",
+    );
+    lose_retry.action = UiAction::StartGame;
+    lose_retry.style = UiStyle::Primary;
+    lose_widgets.push(lose_retry);
+    let mut lose_menu = ui_widget(
+        alloc_ui(),
+        "lose-menu",
+        UiWidgetKind::Button,
+        0.0,
+        432.0,
+        210.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    lose_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    lose_widgets.push(lose_menu);
+
+    let mut settings_widgets = Vec::new();
+    let mut settings_title = ui_widget(
+        alloc_ui(),
+        "settings-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        480.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    settings_title.font_size = 38.0;
+    settings_title.style = UiStyle::Primary;
+    settings_widgets.push(settings_title);
+    let mut settings_lang = ui_widget(
+        alloc_ui(),
+        "toggle-language",
+        UiWidgetKind::Button,
+        0.0,
+        300.0,
+        260.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "تغییر زبان",
+        "Switch language",
+    );
+    settings_lang.action = UiAction::ToggleLanguage;
+    settings_widgets.push(settings_lang);
+    let mut settings_down = ui_widget(
+        alloc_ui(),
+        "volume-down",
+        UiWidgetKind::Button,
+        -90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای کمتر",
+        "Volume down",
+    );
+    settings_down.action = UiAction::VolumeDown;
+    settings_widgets.push(settings_down);
+    let mut settings_up = ui_widget(
+        alloc_ui(),
+        "volume-up",
+        UiWidgetKind::Button,
+        90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای بیشتر",
+        "Volume up",
+    );
+    settings_up.action = UiAction::VolumeUp;
+    settings_widgets.push(settings_up);
+    let mut settings_back = ui_widget(
+        alloc_ui(),
+        "settings-back",
+        UiWidgetKind::Button,
+        0.0,
+        458.0,
+        220.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "برگشت",
+        "Back",
+    );
+    settings_back.action = UiAction::CloseScreen;
+    settings_back.style = UiStyle::Primary;
+    settings_widgets.push(settings_back);
+
+    let screens = vec![
+        UiScreen {
+            id: settings_id,
+            name: "Settings".into(),
+            kind: UiScreenKind::Settings,
+            widgets: settings_widgets,
+        },
+        UiScreen {
+            id: main_menu_id,
+            name: "Main Menu".into(),
+            kind: UiScreenKind::MainMenu,
+            widgets: menu_widgets,
+        },
+        UiScreen {
+            id: pause_id,
+            name: "Pause".into(),
+            kind: UiScreenKind::Pause,
+            widgets: pause_widgets,
+        },
+        UiScreen {
+            id: win_id,
+            name: "Win".into(),
+            kind: UiScreenKind::Win,
+            widgets: win_widgets,
+        },
+        UiScreen {
+            id: lose_id,
+            name: "Lose".into(),
+            kind: UiScreenKind::Lose,
+            widgets: lose_widgets,
+        },
+        UiScreen {
+            id: hud_id,
+            name: "HUD".into(),
+            kind: UiScreenKind::Hud,
+            widgets: hud_widgets,
+        },
+    ];
+    apply(
+        &mut bus,
+        "Add UI screens",
+        screens
+            .into_iter()
+            .map(|screen| Command::AddUiScreen { screen })
+            .collect(),
+    )?;
 
     let project = bus.project().clone();
     project.validate().map_err(CommandError::Validation)?;

@@ -425,6 +425,7 @@ pub struct RuntimeEngine {
     anim_event_serial: u32,
     last_anim_event: String,
     camera: CameraRuntime,
+    paused: bool,
 }
 
 impl RuntimeEngine {
@@ -493,6 +494,7 @@ impl RuntimeEngine {
             anim_event_serial: 0,
             last_anim_event: String::new(),
             camera: CameraRuntime::default(),
+            paused: false,
         };
         engine.reset_camera();
         engine.reset_emitters();
@@ -511,6 +513,9 @@ impl RuntimeEngine {
     }
 
     pub fn step(&mut self) -> u32 {
+        if self.paused {
+            return self.sim.tick_hash();
+        }
         if self.damage_cooldown > 0 {
             self.damage_cooldown -= 1;
         }
@@ -760,6 +765,7 @@ impl RuntimeEngine {
         self.prev_input_mask = 0;
         self.sim.set_input(0);
         self.damage_cooldown = 0;
+        self.paused = false;
         self.reset_animations();
         self.reset_camera();
         self.reset_emitters();
@@ -1555,6 +1561,138 @@ impl RuntimeEngine {
                     .map(|(_, _, max)| *max)
             })
             .unwrap_or(0.0)
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn toggle_pause(&mut self) -> bool {
+        self.paused = !self.paused;
+        self.paused
+    }
+
+    /// Routes a UI widget action through the Rust engine so scene changes and
+    /// pause/win state stay in the deterministic simulation (stage 17).
+    /// Returns: 0 none/UI-local, 1 scene changed, 2 restarted, 3 paused,
+    /// 4 resumed, 5 win, 6 lose, 7 start game.
+    pub fn ui_action(&mut self, widget_id: Id) -> u32 {
+        let action = self
+            .data
+            .ui_screens
+            .iter()
+            .flat_map(|screen| screen.widgets.iter())
+            .find(|widget| widget.id == widget_id)
+            .map(|widget| widget.action.clone());
+        let Some(action) = action else {
+            return 0;
+        };
+        match action {
+            pixia_ir::UiAction::None => 0,
+            pixia_ir::UiAction::StartGame => 7,
+            pixia_ir::UiAction::Pause => {
+                self.paused = true;
+                3
+            }
+            pixia_ir::UiAction::Resume => {
+                self.paused = false;
+                4
+            }
+            pixia_ir::UiAction::Restart => {
+                let scene = self.active_scene;
+                self.switch_scene(scene);
+                2
+            }
+            pixia_ir::UiAction::Win => {
+                self.goal_reached = true;
+                5
+            }
+            pixia_ir::UiAction::ChangeScene { scene } => {
+                if let Some(index) = self.data.scenes.iter().position(|item| item.id == scene) {
+                    self.switch_scene(index);
+                    1
+                } else {
+                    0
+                }
+            }
+            pixia_ir::UiAction::OpenScreen { .. }
+            | pixia_ir::UiAction::CloseScreen
+            | pixia_ir::UiAction::ToggleLanguage
+            | pixia_ir::UiAction::VolumeUp
+            | pixia_ir::UiAction::VolumeDown => 0,
+        }
+    }
+
+    /// Deterministic UI binding evaluation for every widget in the project.
+    pub fn ui_bindings_json(&self) -> String {
+        fn format_number(value: f64) -> String {
+            if (value.fract()).abs() < 1e-6 {
+                format!("{}", value.round() as i64)
+            } else {
+                format!("{value:.1}")
+            }
+        }
+        let mut screens = Vec::new();
+        for screen in &self.data.ui_screens {
+            let mut widgets = Vec::new();
+            for widget in &screen.widgets {
+                let mut text = String::new();
+                let mut value = 0.0_f64;
+                let mut max = widget.max_value.unwrap_or(1.0) as f64;
+                match &widget.binding {
+                    Some(pixia_ir::UiBinding::Variable { variable }) => {
+                        if let Some(index) = self.variable_ids.iter().position(|id| id == variable)
+                        {
+                            match self.variables.get(index) {
+                                Some(VariableValue::Number(n)) => {
+                                    value = f64::from(*n);
+                                    text = format_number(value);
+                                }
+                                Some(VariableValue::Bool(b)) => {
+                                    value = if *b { 1.0 } else { 0.0 };
+                                    text = value.to_string();
+                                }
+                                Some(VariableValue::Text(t)) => text = t.clone(),
+                                None => {}
+                            }
+                        }
+                    }
+                    Some(pixia_ir::UiBinding::Hearts) => {
+                        value = f64::from(self.player_health());
+                        max = f64::from(self.player_max_health()).max(1.0);
+                        text = format_number(value);
+                    }
+                    Some(pixia_ir::UiBinding::Timer) => {
+                        let seconds = self.tick_count() as f64 / 60.0;
+                        value = seconds;
+                        max = widget.max_value.unwrap_or(0.0) as f64;
+                        let total = seconds.floor() as u64;
+                        text = format!("{}:{:02}", total / 60, total % 60);
+                    }
+                    None => {}
+                }
+                widgets.push(serde_json::json!({
+                    "id": widget.id.raw(),
+                    "text": text,
+                    "value": value,
+                    "max": max,
+                    "visible": widget.visible,
+                }));
+            }
+            screens.push(serde_json::json!({
+                "id": screen.id.raw(),
+                "widgets": widgets,
+            }));
+        }
+        serde_json::json!({
+            "screens": screens,
+            "paused": self.paused,
+            "tick": self.tick_count(),
+            "goal": self.goal_reached,
+            "health": self.player_health(),
+            "maxHealth": self.player_max_health(),
+        })
+        .to_string()
     }
 
     pub fn active_scene_index(&self) -> usize {

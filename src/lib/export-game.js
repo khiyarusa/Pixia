@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 8;
+  var ABI = 9;
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
   var VERTEX_FLOATS = 8;
@@ -17,6 +17,15 @@
       subtitle: 'دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.',
       start: 'شروع بازی',
       startHint: 'برای شروع بزن',
+      settings: 'تنظیمات',
+      back: 'برگشت',
+      resume: 'ادامه',
+      restart: 'از اول',
+      pauseTitle: 'مکث',
+      loseTitle: 'باختی!',
+      mainMenu: 'منوی اصلی',
+      volumeUp: 'صدای بیشتر',
+      volumeDown: 'صدای کمتر',
       controls: 'با کلیدهای جهت‌ها یا A/D برو، Space برای پرش، Shift برای دویدن.',
       coins: 'سکه',
       winTitle: 'بردی!',
@@ -30,6 +39,15 @@
       subtitle: 'Two short levels — grab the coins and reach the flag.',
       start: 'Start game',
       startHint: 'Tap to start',
+      settings: 'Settings',
+      back: 'Back',
+      resume: 'Resume',
+      restart: 'Restart',
+      pauseTitle: 'Paused',
+      loseTitle: 'Game over',
+      mainMenu: 'Main menu',
+      volumeUp: 'Volume up',
+      volumeDown: 'Volume down',
       controls: 'Arrow keys or WASD to move, Space to jump, Shift to run.',
       coins: 'Coins',
       winTitle: 'You win!',
@@ -71,6 +89,7 @@
   var hint = el('div', { class: 'runtime-hint' });
   var creator = el('div', { class: 'creator-corner', html: 'ساختهٔ امین' });
   var layer = el('div', { id: 'screen-layer' });
+  var uiLayer = el('div', { class: 'game-ui-layer', 'data-testid': 'runtime-ui' });
   root.appendChild(canvas);
   root.appendChild(badge);
   root.appendChild(langBtn);
@@ -78,6 +97,7 @@
   root.appendChild(hint);
   root.appendChild(creator);
   root.appendChild(layer);
+  root.appendChild(uiLayer);
   hud.style.display = 'none';
   hint.style.display = 'none';
 
@@ -94,8 +114,7 @@
   langBtn.addEventListener('click', function () {
     lang = lang === 'fa' ? 'en' : 'fa';
     applyLangDom();
-    if (state === 'start') renderStart();
-    else if (state === 'win') renderWin();
+    if (typeof uiResetKey === 'function') { uiResetKey(); uiSync(); }
   });
   applyLangDom();
 
@@ -1018,6 +1037,7 @@
   window.addEventListener('blur', function () { keys = {}; });
   window.addEventListener('resize', function () {
     if (renderer) syncSize();
+    uiLayout();
   });
   function syncSize() {
     var w = window.innerWidth, h = window.innerHeight;
@@ -1028,24 +1048,10 @@
     if (!wasm) return;
     var maxHp = Math.round(wasm.pixia_runtime_player_max_health());
     var hp = wasm.pixia_runtime_player_health();
-    var html = '';
-    if (maxHp > 0) {
-      html += '<span class="hud-hearts" data-testid="hud-hearts">';
-      for (var i = 0; i < maxHp; i += 1) {
-        html += '<span class="hud-heart' + (i < Math.ceil(hp) ? ' on' : '') + '">' + HEART_SVG + '</span>';
-      }
-      html += '</span>';
-    }
+    hud.innerHTML = '';
     var vc = wasm.pixia_runtime_variable_count();
     var vars = [];
     for (var v = 0; v < vc; v += 1) vars.push(wasm.pixia_runtime_variable_value(v));
-    for (var j = 0; j < vc; j += 1) {
-      var names = (data.variables || []).map(function (x) { return x.name; });
-      var label = names[j] === 'coins' ? tr().coins : names[j];
-      var value = Math.round(vars[j] * 100) / 100;
-      html += '<span class="hud-chip" data-testid="hud-var-' + j + '">' + (names[j] === 'coins' ? '<span class="hud-coin">' + COIN_SVG + '</span>' : '') + '<span class="hud-name">' + label + '</span><strong>' + value + '</strong></span>';
-    }
-    hud.innerHTML = html;
     var goal = wasm.pixia_runtime_goal_reached() !== 0;
     root.setAttribute('data-player-health', hp.toFixed(1));
     root.setAttribute('data-player-max-health', wasm.pixia_runtime_player_max_health().toFixed(1));
@@ -1079,6 +1085,412 @@
     updateHud();
   }
 
+  /* ---------------- Data-driven UI screens (stage 17) ---------------- */
+  var HEART_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.1C.9 8.3 3 5 6.4 5c2 0 3.7 1.1 4.6 2.6h2C13.9 6.1 15.6 5 17.6 5 21 5 23.1 8.3 21.6 11.9 19.5 16.4 12 21 12 21z"/></svg>';
+  var COIN_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/></svg>';
+  var UI_W = 1600, UI_H = 900;
+  var ui = {
+    phase: 'menu', settingsOpen: false, paused: false, goal: false, health: 0, maxHealth: 0,
+    key: '', runtimes: {}, buttons: [], focused: -1, bindings: null, frame: null, root: null,
+    gamepadPrev: [], lastSync: 0
+  };
+  function uiCopy() {
+    var t = tr();
+    return {
+      projectName: data.projectName || 'Pixia Game', start: t.start, startSubtitle: t.subtitle,
+      startHint: t.startHint, controls: t.controls, coins: t.coins, winTitle: t.winTitle,
+      winSubtitle: t.winSubtitle, replay: t.replay, settings: t.settings, back: t.back,
+      resume: t.resume, restart: t.restart, pauseTitle: t.pauseTitle, loseTitle: t.loseTitle,
+      mainMenu: t.mainMenu, volumeUp: t.volumeUp, volumeDown: t.volumeDown
+    };
+  }
+  function uiFallbackScreens() {
+    var c = uiCopy();
+    var id = 900000;
+    function w(name, kind, x, y, width, height, anchor, text, action, style, fontSize, binding, maxValue) {
+      id += 1;
+      return { id: id, name: name, kind: kind, x: x, y: y, width: width, height: height, anchor: anchor,
+        text: text, textEn: text, action: action || { type: 'none' }, style: style || 'secondary',
+        fontSize: fontSize || 16, visible: true, binding: binding || null, maxValue: maxValue || null };
+    }
+    return [
+      { id: 1, name: 'Main Menu', kind: 'mainMenu', widgets: [
+        w('menu-title', 'text', 0, 200, 640, 64, 'topCenter', c.projectName, null, 'primary', 40),
+        w('menu-subtitle', 'text', 0, 280, 700, 34, 'topCenter', c.startSubtitle, null, 'secondary', 18),
+        w('start', 'button', 0, 400, 250, 56, 'topCenter', c.start, { type: 'startGame' }, 'primary', 20)
+      ]},
+      { id: 2, name: 'HUD', kind: 'hud', widgets: [
+        w('hearts', 'bar', 24, 22, 132, 28, 'topLeft', '', null, 'secondary', 16, { type: 'hearts' }, 3),
+        w('coins', 'text', 24, 22, 150, 28, 'topRight', c.coins, null, 'primary', 18, { type: 'variable', variable: (data.variables[0] ? data.variables[0].id : 0) })
+      ]},
+      { id: 3, name: 'Win', kind: 'win', widgets: [
+        w('win-title', 'text', 0, 210, 520, 62, 'topCenter', c.winTitle, null, 'primary', 44),
+        w('win-coins', 'text', 0, 340, 280, 40, 'topCenter', c.coins, null, 'secondary', 22, { type: 'variable', variable: (data.variables[0] ? data.variables[0].id : 0) }),
+        w('replay', 'button', 0, 420, 250, 54, 'topCenter', c.replay, { type: 'startGame' }, 'primary', 18)
+      ]}
+    ];
+  }
+  function uiScreens() {
+    if (data.uiScreens && data.uiScreens.length) return data.uiScreens;
+    return uiFallbackScreens();
+  }
+  function uiVarIndex(variableId) {
+    for (var i = 0; i < data.variables.length; i += 1) if (data.variables[i].id === variableId) return i;
+    return variableId;
+  }
+  function uiBindings() {
+    if (!wasm || !wasm.pixia_runtime_ui_bindings) return null;
+    try {
+      var ptr = wasm.pixia_runtime_ui_bindings();
+      if (!ptr) return null;
+      var view = new DataView(wasm.memory.buffer);
+      var len = view.getUint32(ptr, true);
+      var text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, ptr + 4, len));
+      if (wasm.pixia_runtime_ui_free) wasm.pixia_runtime_ui_free(ptr, 4 + len);
+      return JSON.parse(text);
+    } catch (e) { return null; }
+  }
+  function uiText(widget) {
+    if (lang === 'en' && widget.textEn !== undefined && widget.textEn !== null && widget.textEn !== '') return widget.textEn;
+    return widget.text || '';
+  }
+  function uiTestId(screen, widget) {
+    if (widget.name === 'start') return 'runtime-start';
+    if (widget.name === 'audio-start-hint') return 'audio-start-hint';
+    if (widget.name === 'replay') return 'runtime-replay';
+    if (screen.kind === 'win' && widget.name === 'win-coins') return 'runtime-win-coins';
+    if (screen.kind === 'hud' && widget.name === 'hearts') return 'hud-hearts';
+    if (screen.kind === 'hud' && widget.name === 'coins') {
+      if (widget.binding && widget.binding.type === 'variable') return 'hud-var-' + uiVarIndex(widget.binding.variable);
+      return 'hud-var-0';
+    }
+    if (widget.kind === 'button') return 'ui-' + widget.name;
+    return 'ui-widget-' + widget.name;
+  }
+  function uiActiveScreen() {
+    var screens = uiScreens();
+    function byKind(kind) {
+      for (var i = 0; i < screens.length; i += 1) if (screens[i].kind === kind) return screens[i];
+      return null;
+    }
+    if (ui.settingsOpen) {
+      var settings = byKind('settings');
+      if (settings) return settings;
+      ui.settingsOpen = false;
+    }
+    if (ui.phase === 'menu') return byKind('mainMenu') || byKind('hud');
+    if (ui.goal) return byKind('win') || byKind('hud');
+    if (ui.maxHealth > 0 && ui.health <= 0.001) return byKind('lose') || byKind('pause') || byKind('hud');
+    if (ui.paused) return byKind('pause') || byKind('hud');
+    return byKind('hud');
+  }
+  function uiLogicalRect(widget, mirror) {
+    var anchor = widget.anchor || 'topLeft';
+    if (mirror) {
+      if (anchor === 'topLeft') anchor = 'topRight';
+      else if (anchor === 'topRight') anchor = 'topLeft';
+      else if (anchor === 'middleLeft') anchor = 'middleRight';
+      else if (anchor === 'middleRight') anchor = 'middleLeft';
+      else if (anchor === 'bottomLeft') anchor = 'bottomRight';
+      else if (anchor === 'bottomRight') anchor = 'bottomLeft';
+    }
+    var x = widget.x || 0;
+    if (mirror && (anchor === 'topCenter' || anchor === 'center' || anchor === 'bottomCenter')) x = -x;
+    var left;
+    if (anchor === 'topLeft' || anchor === 'middleLeft' || anchor === 'bottomLeft') left = x;
+    else if (anchor === 'topRight' || anchor === 'middleRight' || anchor === 'bottomRight') left = UI_W - x - widget.width;
+    else left = UI_W / 2 + x - widget.width / 2;
+    var top;
+    if (anchor === 'topLeft' || anchor === 'topCenter' || anchor === 'topRight') top = widget.y;
+    else if (anchor === 'bottomLeft' || anchor === 'bottomCenter' || anchor === 'bottomRight') top = UI_H - widget.y - widget.height;
+    else top = UI_H / 2 + widget.y - widget.height / 2;
+    return { left: left, top: top, width: widget.width, height: widget.height };
+  }
+  function uiPlace(elNode, widget, mirror) {
+    var rect = uiLogicalRect(widget, mirror);
+    elNode.style.position = 'absolute';
+    elNode.style.left = (rect.left / UI_W * 100) + '%';
+    elNode.style.top = (rect.top / UI_H * 100) + '%';
+    elNode.style.width = (rect.width / UI_W * 100) + '%';
+    elNode.style.height = (rect.height / UI_H * 100) + '%';
+    elNode.style.fontSize = 'calc(var(--ui-scale, 1) * ' + (widget.fontSize || 16) + 'px)';
+  }
+  function uiResetKey() { ui.key = ''; }
+  function uiRenderScreen(screen) {
+    uiLayer.innerHTML = '';
+    ui.frame = null; ui.root = null; ui.runtimes = {}; ui.buttons = []; ui.focused = -1;
+    if (!screen) return;
+    var frame = el('div', { class: 'game-ui-frame' });
+    var rootEl = el('div', { class: 'game-ui-screen gui-kind-' + screen.kind });
+    rootEl.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    if (screen.kind === 'hud') { rootEl.classList.add('runtime-hud'); rootEl.setAttribute('data-testid', 'runtime-hud'); }
+    else if (screen.kind === 'mainMenu') { rootEl.classList.add('runtime-screen', 'start-screen'); rootEl.setAttribute('data-testid', 'runtime-start-screen'); }
+    else if (screen.kind === 'win') { rootEl.classList.add('runtime-screen', 'win-screen'); rootEl.setAttribute('data-testid', 'runtime-win'); }
+    else if (screen.kind === 'pause') { rootEl.classList.add('runtime-screen', 'pause-screen'); rootEl.setAttribute('data-testid', 'runtime-pause'); }
+    else if (screen.kind === 'lose') { rootEl.classList.add('runtime-screen', 'lose-screen'); rootEl.setAttribute('data-testid', 'runtime-lose'); }
+    else if (screen.kind === 'settings') { rootEl.classList.add('runtime-screen', 'settings-screen'); rootEl.setAttribute('data-testid', 'runtime-settings'); }
+    frame.appendChild(rootEl);
+    uiLayer.appendChild(frame);
+    ui.frame = frame; ui.root = rootEl;
+    var mirror = lang === 'fa';
+    for (var i = 0; i < screen.widgets.length; i += 1) {
+      var widget = screen.widgets[i];
+      if (!widget.visible) continue;
+      var node = null;
+      var runtime = { widget: widget, element: null, value: null, hearts: [], fill: null };
+      if (widget.kind === 'button') {
+        node = el('button', { type: 'button', class: 'gui-btn ' + (widget.style || 'secondary') });
+        var testId = uiTestId(screen, widget);
+        if (testId) node.setAttribute('data-testid', testId);
+        node.textContent = uiText(widget);
+        node.setAttribute('aria-label', uiText(widget));
+        uiPlace(node, widget, mirror);
+        (function (widgetRef) {
+          node.addEventListener('click', function (event) { event.stopPropagation(); uiActivate(widgetRef); });
+        })(widget);
+        runtime.element = node;
+        rootEl.appendChild(node);
+        ui.buttons.push(node);
+      } else if (widget.kind === 'text') {
+        node = el('div', { class: 'gui-widget gui-text-widget gui-text ' + (widget.style || 'secondary') });
+        if (widget.name.indexOf('-title') >= 0 && widget.name.lastIndexOf('-title') === widget.name.length - 6) {
+          node.classList.add('gui-heading');
+        }
+        var testIdText = uiTestId(screen, widget);
+        if (testIdText) node.setAttribute('data-testid', testIdText);
+        if (widget.binding) {
+          node.classList.add('gui-bound');
+          if (widget.name === 'coins' || widget.name === 'win-coins') {
+            var icon = el('span', { class: 'gui-coin-icon' }, COIN_SVG);
+            node.appendChild(icon);
+          }
+          var label = el('span', { class: 'gui-text-label' }, uiText(widget));
+          var val = el('strong', { class: 'gui-text-value' });
+          node.appendChild(label);
+          node.appendChild(val);
+          runtime.value = val;
+        } else if (widget.name.lastIndexOf('-title') === widget.name.length - 6) {
+          var h2 = el('h2', null, uiText(widget));
+          node.appendChild(h2);
+          runtime.value = h2;
+        } else {
+          node.textContent = uiText(widget);
+          runtime.value = node;
+        }
+        uiPlace(node, widget, mirror);
+        runtime.element = node;
+        rootEl.appendChild(node);
+      } else if (widget.kind === 'bar' && widget.binding && widget.binding.type === 'hearts') {
+        node = el('div', { class: 'gui-widget hud-hearts gui-hearts-widget' });
+        var testIdHearts = uiTestId(screen, widget);
+        if (testIdHearts) node.setAttribute('data-testid', testIdHearts);
+        var count = Math.max(1, Math.round(widget.maxValue || 3));
+        for (var h = 0; h < count; h += 1) {
+          var pip = el('span', { class: 'hud-heart on' }, HEART_SVG);
+          node.appendChild(pip);
+          runtime.hearts.push(pip);
+        }
+        uiPlace(node, widget, mirror);
+        runtime.element = node;
+        rootEl.appendChild(node);
+      } else if (widget.kind === 'bar') {
+        node = el('div', { class: 'gui-widget gui-bar-widget' });
+        var track = el('div', { class: 'gui-bar-track' });
+        var fill = el('div', { class: 'gui-bar-fill' });
+        track.appendChild(fill); node.appendChild(track);
+        uiPlace(node, widget, mirror);
+        runtime.element = node; runtime.fill = fill;
+        rootEl.appendChild(node);
+      } else if (widget.kind === 'image') {
+        node = el('div', { class: 'gui-widget gui-image-widget gui-image-placeholder' });
+        uiPlace(node, widget, mirror);
+        runtime.element = node; rootEl.appendChild(node);
+      } else {
+        node = el('div', { class: 'gui-widget gui-joystick-widget' }, '<span class="gui-joystick-knob"></span>');
+        uiPlace(node, widget, mirror);
+        runtime.element = node; rootEl.appendChild(node);
+      }
+      if (runtime.element && widget.id !== undefined) ui.runtimes[widget.id] = runtime;
+    }
+    uiLayout();
+    if (ui.buttons.length > 0) {
+      ui.focused = 0;
+      try { ui.buttons[0].focus({ preventScroll: true }); } catch (e) {}
+    }
+  }
+  function uiDynamic() {
+    if (!ui.bindings || !ui.bindings.screens) return;
+    var map = {};
+    for (var s = 0; s < ui.bindings.screens.length; s += 1) {
+      var widgets = ui.bindings.screens[s].widgets || [];
+      for (var w = 0; w < widgets.length; w += 1) map[widgets[w].id] = widgets[w];
+    }
+    for (var id in ui.runtimes) {
+      if (!Object.prototype.hasOwnProperty.call(ui.runtimes, id)) continue;
+      var runtime = ui.runtimes[id];
+      var value = map[id];
+      if (!value) continue;
+      runtime.element.style.display = value.visible ? '' : 'none';
+      var widget = runtime.widget;
+      if (widget.kind === 'text') {
+        if (!widget.binding) continue;
+        if (runtime.value) {
+          if (widget.name === 'win-coins') runtime.value.textContent = uiText(widget) + ': ' + value.text;
+          else runtime.value.textContent = value.text;
+        }
+      } else if (widget.kind === 'bar' && widget.binding && widget.binding.type === 'hearts') {
+        var current = Math.ceil(value.value);
+        for (var i = 0; i < runtime.hearts.length; i += 1) runtime.hearts[i].classList.toggle('on', i < current);
+      } else if (widget.kind === 'bar' && runtime.fill) {
+        var max = value.max > 0 ? value.max : 1;
+        runtime.fill.style.width = (Math.max(0, Math.min(1, value.value / max)) * 100).toFixed(1) + '%';
+      }
+    }
+  }
+  function uiLayout() {
+    if (!ui.frame) return;
+    var width = Math.max(1, root.clientWidth || window.innerWidth);
+    var height = Math.max(1, root.clientHeight || window.innerHeight);
+    var scale = Math.min(width / UI_W, height / UI_H);
+    var fw = UI_W * scale, fh = UI_H * scale;
+    ui.frame.style.width = fw + 'px';
+    ui.frame.style.height = fh + 'px';
+    ui.frame.style.left = ((width - fw) / 2) + 'px';
+    ui.frame.style.top = ((height - fh) / 2) + 'px';
+    ui.frame.style.setProperty('--ui-scale', scale.toFixed(4));
+  }
+  function uiSync() {
+    var bindings = uiBindings();
+    ui.bindings = bindings;
+    ui.paused = !!(bindings && bindings.paused);
+    ui.goal = !!(bindings && bindings.goal);
+    ui.health = bindings ? bindings.health : 0;
+    ui.maxHealth = bindings ? bindings.maxHealth : 0;
+    if (ui.phase === 'menu') { ui.paused = false; ui.goal = false; }
+    if (ui.phase === 'play' && ui.goal) ui.settingsOpen = false;
+    var screen = uiActiveScreen();
+    var key = screen ? (screen.id + ':' + lang + ':' + (ui.settingsOpen ? 'settings' : screen.kind)) : 'none';
+    if (key !== ui.key) {
+      ui.key = key;
+      uiRenderScreen(screen);
+      if (screen) root.setAttribute('data-ui-screen', screen.kind);
+    }
+    uiDynamic();
+  }
+  function uiEngineResult(code) {
+    if (code === 7) { startGame(); return; }
+    if (code === 1 || code === 2) {
+      readState();
+      prev.set(current);
+      resetCamera();
+      lastCoin = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
+    }
+    ui.settingsOpen = false;
+    uiSync();
+  }
+  function uiActivate(widget) {
+    var action = widget.action || { type: 'none' };
+    if (action.type === 'none') return;
+    if (action.type === 'startGame') {
+      if (ui.phase === 'menu') startGame(); else replay();
+      return;
+    }
+    if (action.type === 'openScreen') {
+      var screens = uiScreens();
+      var target = null;
+      for (var i = 0; i < screens.length; i += 1) if (screens[i].id === action.screen) target = screens[i];
+      if (target && target.kind === 'settings') { ui.settingsOpen = true; uiSync(); }
+      else if (target && target.kind === 'mainMenu') { ui.settingsOpen = false; goMenu(); }
+      return;
+    }
+    if (action.type === 'closeScreen') { ui.settingsOpen = false; uiSync(); return; }
+    if (action.type === 'toggleLanguage') {
+      lang = lang === 'fa' ? 'en' : 'fa';
+      applyLangDom();
+      uiResetKey();
+      uiSync();
+      return;
+    }
+    if (action.type === 'volumeUp' || action.type === 'volumeDown') {
+      audioSettings.masterVolume = audioClamp01((audioSettings.masterVolume || 1) + (action.type === 'volumeUp' ? 0.1 : -0.1), 1);
+      audioGains();
+      updateAudioDebug();
+      return;
+    }
+    if (!wasm || !wasm.pixia_runtime_ui_action) return;
+    uiEngineResult(wasm.pixia_runtime_ui_action(widget.id));
+  }
+  function uiOverlayActive() {
+    var screen = uiActiveScreen();
+    return !!screen && screen.kind !== 'hud';
+  }
+  function uiFindWidgetByButton(button) {
+    for (var id in ui.runtimes) {
+      if (Object.prototype.hasOwnProperty.call(ui.runtimes, id) && ui.runtimes[id].element === button) return ui.runtimes[id].widget;
+    }
+    return null;
+  }
+  function uiMoveFocus(delta) {
+    if (!ui.buttons.length) return;
+    ui.focused = (ui.focused + delta + ui.buttons.length) % ui.buttons.length;
+    try { ui.buttons[ui.focused].focus({ preventScroll: true }); } catch (e) {}
+  }
+  window.addEventListener('keydown', function (event) {
+    if ((event.code === 'KeyP' || event.key === 'p' || event.key === 'P') && state === 'play' && wasm && wasm.pixia_runtime_toggle_pause) {
+      event.preventDefault();
+      wasm.pixia_runtime_toggle_pause();
+      uiSync();
+      return;
+    }
+    if (!uiOverlayActive() || !ui.buttons.length) return;
+    if (event.key === 'Tab' || event.key === 'ArrowDown' || event.key === 'ArrowRight') {
+      event.preventDefault(); uiMoveFocus(1);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
+      event.preventDefault(); uiMoveFocus(-1);
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      var button = ui.buttons[ui.focused];
+      if (button) { var widget = uiFindWidgetByButton(button); if (widget) uiActivate(widget); }
+    }
+  });
+  window.setInterval(function () {
+    if (!uiOverlayActive() || typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+    var pads = [];
+    try { pads = navigator.getGamepads() || []; } catch (e) { pads = []; }
+    var pad = null;
+    for (var i = 0; i < pads.length; i += 1) if (pads[i]) { pad = pads[i]; break; }
+    if (!pad) return;
+    var pressed = [];
+    for (var b = 0; b < pad.buttons.length; b += 1) pressed.push(!!pad.buttons[b].pressed);
+    function edge(idx) { return pressed[idx] && !ui.gamepadPrev[idx]; }
+    if (edge(14) || edge(15) || edge(13)) uiMoveFocus(1);
+    if (edge(12)) uiMoveFocus(-1);
+    if (edge(0) && ui.buttons[ui.focused]) {
+      var widget = uiFindWidgetByButton(ui.buttons[ui.focused]);
+      if (widget) uiActivate(widget);
+    }
+    ui.gamepadPrev = pressed;
+  }, 120);
+  function goMenu() {
+    try {
+      loadEngine();
+      renderer.setScene(0);
+      readState();
+      prev.set(current);
+    } catch (e) {}
+    state = 'start';
+    root.setAttribute('data-started', 'false');
+    root.setAttribute('data-goal', 'false');
+    resetAudioPlayback();
+    resetCamera();
+    syncCamera(0);
+    renderer.render(prev, current, 0, 0);
+    ui.phase = 'menu';
+    ui.settingsOpen = false;
+    uiResetKey();
+    uiSync();
+    updateStats();
+  }
   function clearScreens() { layer.innerHTML = ''; }
   function renderStart() {
     clearScreens();
@@ -1113,10 +1525,10 @@
   function startGame() {
     if (state !== 'start') return;
     state = 'play';
-    clearScreens();
-    hud.style.display = 'flex';
-    hint.style.display = 'block';
     root.setAttribute('data-started', 'true');
+    ui.phase = 'play';
+    ui.settingsOpen = false;
+    uiResetKey();
     audioUnlock();
     if (renderer.sceneIndex !== 0) {
       renderer.setScene(0);
@@ -1128,6 +1540,7 @@
     syncCamera(0);
     syncAudio();
     renderer.render(prev, current, 0, wasm.pixia_runtime_tick_count());
+    uiSync();
     updateStats();
     startLoop();
   }
@@ -1139,18 +1552,21 @@
       prev.set(current);
     } catch (e) { /* keep last state */ }
     state = 'play';
-    clearScreens();
+    ui.phase = 'play';
+    ui.settingsOpen = false;
     root.setAttribute('data-goal', 'false');
     resetAudioPlayback();
     resetCamera();
+    uiResetKey();
+    uiSync();
     startLoop();
   }
   function finishWin() {
     state = 'win';
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     audioStopMusic(0.35);
+    uiSync();
     updateStats();
-    renderWin();
   }
 
   function frame(now) {
@@ -1201,6 +1617,10 @@
     syncCamera(alpha);
     syncAudio();
     renderer.render(prev, current, alpha, tick);
+    if (now - ui.lastSync >= 100) {
+      ui.lastSync = now;
+      uiSync();
+    }
     fpsFrames += 1;
     fpsElapsed += elapsed;
     frameWorkTotal += performance.now() - frameStart;
@@ -1258,7 +1678,10 @@
       root.setAttribute('data-renderer', renderer.kind);
       updateAudioDebug();
       updateHud();
-      renderStart();
+      ui.phase = 'menu';
+      uiResetKey();
+      uiSync();
+      uiLayout();
     } catch (err) {
       var loadingEl = document.getElementById('loading-screen');
       if (loadingEl) {

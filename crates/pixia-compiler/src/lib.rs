@@ -9,7 +9,7 @@
 use pixia_ir::{
     Animation, AudioSettings, AutotileMode, BehaviourAction, BehaviourTrigger, CameraSettings,
     Component, Entity, Id, Project, Scene, StateMachine, TileCell, TileLayerKind,
-    TilePropertiesEntry, ValidationError, VariableValue,
+    TilePropertiesEntry, UiScreen, ValidationError, VariableValue,
 };
 use serde::{Deserialize, Serialize};
 
@@ -170,6 +170,8 @@ pub struct BakedData {
     pub tile_properties: Vec<TilePropertiesEntry>,
     #[serde(default)]
     pub audio: AudioSettings,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ui_screens: Vec<UiScreen>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -387,6 +389,11 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
             sorted
         },
         audio: project.audio.clone(),
+        ui_screens: {
+            let mut sorted = project.ui_screens.clone();
+            sorted.sort_by_key(|screen| screen.id.raw());
+            sorted
+        },
     }
 }
 

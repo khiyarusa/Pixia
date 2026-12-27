@@ -1,12 +1,13 @@
 // HTML5 export bridge: gathers project assets/fonts/shell, calls the Rust
 // packager (pixia_export.wasm), and offers zip download + run-now preview.
 // Rust owns validation, atlas packing, stripping, credits and deterministic zip.
-import exportWasmUrl from './wasm/pixia_export.wasm?url';
-import runtimeWasmUrl from './wasm/pixia_runtime.wasm?url';
+import exportWasmUrl from './wasm/pixia_export.wasm.gz?url';
+import runtimeWasmUrl from './wasm/pixia_runtime.wasm.gz?url';
 import gameJsSource from './export-game.js?raw';
 import gameCssSource from './export-game.css?raw';
 import type { ProjectDto } from './bridge';
 import { getImportedAssetBase64 } from './storage';
+import { fetchGzipBytes } from './wasmLoad';
 
 const assetModules = import.meta.glob('../../assets-cc0/**/*.{png,wav}', {
   eager: true,
@@ -68,9 +69,7 @@ let exportWasmPromise: Promise<ExportWasmExports> | null = null;
 async function loadExportWasm(): Promise<ExportWasmExports> {
   if (!exportWasmPromise) {
     exportWasmPromise = (async () => {
-      const response = await fetch(exportWasmUrl);
-      if (!response.ok) throw new Error(`Export packager failed to load (${response.status})`);
-      const bytes = await response.arrayBuffer();
+      const bytes = await fetchGzipBytes(exportWasmUrl, 'Export packager');
       const { instance } = await WebAssembly.instantiate(bytes, {});
       return instance.exports as unknown as ExportWasmExports;
     })().catch((error: unknown) => {
@@ -151,7 +150,7 @@ export async function exportHtml5(
     const url = new URL(`fonts/${name}`, document.baseURI).href;
     fonts[name] = await fetchBase64(url);
   }
-  const runtimeWasm = await fetchBase64(runtimeWasmUrl);
+  const runtimeWasm = bytesToBase64(new Uint8Array(await fetchGzipBytes(runtimeWasmUrl, 'Runtime WASM')));
   onProgress?.(1);
   const wasm = await loadExportWasm();
   const request = {

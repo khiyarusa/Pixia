@@ -2,7 +2,7 @@
 // deterministic headless playtest through the same Rust/WASM runtime core,
 // keeps the user's API key out of files/logs (OS keyring in Tauri, session
 // memory only in browser preview), and talks HTTPS to the user's provider.
-import agentWasmUrl from './wasm/pixia_agent.wasm?url';
+import agentWasmUrl from './wasm/pixia_agent.wasm.gz?url';
 import { invoke } from '@tauri-apps/api/core';
 import { assetUrl } from './assets';
 import type { CommandDto, ProjectDto } from './bridge';
@@ -12,6 +12,7 @@ import {
   compileRuntime,
   type AssetSizeRequest,
 } from './runtime';
+import { fetchGzipBytes } from './wasmLoad';
 
 export interface PlanStep {
   id: string;
@@ -84,9 +85,7 @@ let wasmPromise: Promise<AgentWasm> | null = null;
 async function loadAgentWasm(): Promise<AgentWasm> {
   if (!wasmPromise) {
     wasmPromise = (async () => {
-      const response = await fetch(agentWasmUrl);
-      if (!response.ok) throw new Error(`Agent core failed to load (${response.status})`);
-      const bytes = await response.arrayBuffer();
+      const bytes = await fetchGzipBytes(agentWasmUrl, 'Agent core');
       const { instance } = await WebAssembly.instantiate(bytes, {});
       return instance.exports as unknown as AgentWasm;
     })().catch((error: unknown) => {

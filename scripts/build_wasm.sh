@@ -23,20 +23,29 @@ build_one() {
   cargo build -p "$crate" --target wasm32-unknown-unknown --release
   local src="target/wasm32-unknown-unknown/release/${lib}.wasm"
   mkdir -p "$(dirname "$dst")"
+  local gz="${dst}.gz"
   if [[ "${CHECK:-0}" == "1" ]]; then
-    local tmp
+    local tmp tmpgz
     tmp="$(mktemp)"
+    tmpgz="$(mktemp)"
     cp "$src" "$tmp"
+    node -e "const fs=require('fs'),z=require('zlib');fs.writeFileSync(process.argv[2], z.gzipSync(fs.readFileSync(process.argv[1]), { level: 9 }));" "$tmp" "$tmpgz"
     if ! cmp -s "$tmp" "$dst"; then
-      rm -f "$tmp"
+      rm -f "$tmp" "$tmpgz"
       echo "WASM artifact is stale: run scripts/build_wasm.sh and commit $dst" >&2
       exit 1
     fi
-    rm -f "$tmp"
-    echo "WASM artifact matches Rust source: $dst"
+    if ! cmp -s "$tmpgz" "$gz"; then
+      rm -f "$tmp" "$tmpgz"
+      echo "WASM gzip artifact is stale: run scripts/build_wasm.sh and commit $gz" >&2
+      exit 1
+    fi
+    rm -f "$tmp" "$tmpgz"
+    echo "WASM artifact matches Rust source: $dst (+ .gz)"
   else
     cp "$src" "$dst"
-    echo "WASM written: $dst ($(wc -c < "$dst") bytes)"
+    node -e "const fs=require('fs'),z=require('zlib');fs.writeFileSync(process.argv[2], z.gzipSync(fs.readFileSync(process.argv[1]), { level: 9 }));" "$dst" "$gz"
+    echo "WASM written: $dst ($(wc -c < "$dst") bytes; gzip $(wc -c < "$gz") bytes)"
   fi
 }
 

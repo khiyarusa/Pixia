@@ -28,6 +28,7 @@
       | 'rect'
       | 'line'
       | 'animation'
+      | 'ui'
       | 'onion'
       | 'eraser'
       | 'eyedropper'
@@ -100,6 +101,9 @@
     <path d="M12 3 3 8l9 5 9-5-9-5Z" />
     <path d="M3 12.5 12 17.5l9-5" />
     <path d="M3 17 12 22l9-5" />
+  {:else if name === 'ui'}
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <path d="M3 9h18M7 13h4M7 16h7" />
   {:else if name === 'behaviour'}
     <rect x="3" y="4" width="18" height="7" rx="2" />
     <rect x="3" y="13" width="18" height="7" rx="2" />

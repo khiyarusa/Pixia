@@ -1594,6 +1594,151 @@ pub struct StateMachine {
     pub states: Vec<AnimState>,
 }
 
+/// Anchor point inside the 960x540 logical UI frame (stage 17).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiAnchor {
+    #[default]
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    Center,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiWidgetKind {
+    #[default]
+    Text,
+    Button,
+    Bar,
+    Image,
+    Joystick,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiStyle {
+    Primary,
+    #[default]
+    Secondary,
+    Ghost,
+    Danger,
+}
+
+/// Dynamic value bound into a widget; evaluated deterministically in Rust.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum UiBinding {
+    Variable { variable: Id },
+    Hearts,
+    Timer,
+}
+
+/// Widget action routed through the runtime/UI shell (stage 17).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum UiAction {
+    #[default]
+    None,
+    StartGame,
+    Pause,
+    Resume,
+    Restart,
+    Win,
+    ChangeScene {
+        scene: Id,
+    },
+    OpenScreen {
+        screen: Id,
+    },
+    CloseScreen,
+    ToggleLanguage,
+    VolumeUp,
+    VolumeDown,
+}
+
+fn default_ui_font_size() -> f32 {
+    16.0
+}
+
+fn default_true_ui() -> bool {
+    true
+}
+
+/// One widget in a UI screen's flat tree (anchors + safe-area aware).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiWidget {
+    pub id: Id,
+    pub name: String,
+    #[serde(default)]
+    pub kind: UiWidgetKind,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub anchor: UiAnchor,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_en: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding: Option<UiBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<Id>,
+    #[serde(default)]
+    pub action: UiAction,
+    #[serde(default)]
+    pub style: UiStyle,
+    #[serde(default = "default_ui_font_size")]
+    pub font_size: f32,
+    #[serde(default = "default_true_ui")]
+    pub visible: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_value: Option<f32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UiScreenKind {
+    #[default]
+    Hud,
+    MainMenu,
+    Pause,
+    Win,
+    Lose,
+    Settings,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiScreen {
+    pub id: Id,
+    pub name: String,
+    #[serde(default)]
+    pub kind: UiScreenKind,
+    #[serde(default)]
+    pub widgets: Vec<UiWidget>,
+}
+
+impl UiScreen {
+    pub fn new(id: Id, name: impl Into<String>, kind: UiScreenKind) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            kind,
+            widgets: Vec::new(),
+        }
+    }
+}
+
 /// Card-based behaviour graph (docs/14): reads as «وقتی … آن‌وقت …».
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

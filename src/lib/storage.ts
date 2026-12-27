@@ -2,8 +2,9 @@
 // migration/validation/serialization/zip/thumbnail work; localStorage is only
 // the byte transport in the browser preview (atomic per key). No IR model or
 // persistence algorithm lives in TypeScript.
-import storeWasmUrl from './wasm/pixia_store.wasm?url';
+import storeWasmUrl from './wasm/pixia_store.wasm.gz?url';
 import type { ProjectDto } from './bridge';
+import { fetchGzipBytes } from './wasmLoad';
 
 const RECENT_INDEX_KEY = 'pixia.recent.v1';
 const PROJECT_KEY_PREFIX = 'pixia.project.v1.';
@@ -150,9 +151,7 @@ let storePromise: Promise<StoreWasm> | null = null;
 async function loadStore(): Promise<StoreWasm> {
   if (!storePromise) {
     storePromise = (async () => {
-      const response = await fetch(storeWasmUrl);
-      if (!response.ok) throw new Error(`Store core failed to load (${response.status})`);
-      const bytes = await response.arrayBuffer();
+      const bytes = await fetchGzipBytes(storeWasmUrl, 'Store core');
       const { instance } = await WebAssembly.instantiate(bytes, {});
       return instance.exports as unknown as StoreWasm;
     })().catch((error: unknown) => {

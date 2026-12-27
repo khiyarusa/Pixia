@@ -1,7 +1,7 @@
 // Unified core bridge: desktop Tauri shell or browser-preview WASM build of the
 // exact same Rust Command Bus. No TypeScript data model owns project truth.
 import { invoke } from '@tauri-apps/api/core';
-import wasmUrl from './wasm/pixia_core.wasm?url';
+import wasmUrl from './wasm/pixia_core.wasm.gz?url';
 import {
   isCoreResponseDto,
   type ActorDto,
@@ -10,6 +10,7 @@ import {
   type CoreResponseDto,
   type SessionSnapshotDto,
 } from './bridge';
+import { fetchGzipBytes } from './wasmLoad';
 
 interface WasmExports {
   memory: WebAssembly.Memory;
@@ -33,11 +34,7 @@ function hasTauriHost(): boolean {
 async function loadWasm(): Promise<WasmExports> {
   if (!wasmPromise) {
     wasmPromise = (async () => {
-      const response = await fetch(wasmUrl);
-      if (!response.ok) {
-        throw new Error(`WASM core failed to load (${response.status})`);
-      }
-      const bytes = await response.arrayBuffer();
+      const bytes = await fetchGzipBytes(wasmUrl, 'WASM core');
       const { instance } = await WebAssembly.instantiate(bytes, {});
       return instance.exports as unknown as WasmExports;
     })().catch((error: unknown) => {
