@@ -3,6 +3,54 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 21 — Endless runner template + procedural chunks (2026-12-27)
+
+- Code commit `1e0b780`; CI run `52187796694` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v9: `RunnerMotor` component preset (baseSpeed/maxSpeed/
+  speedRamp/jumpPower/gravity/slideSeconds, exclusive with other motors),
+  top-level validated `runnerChunks` (`RunnerChunk`: widthTiles, difficulty
+  band, gap/jump obstacle/slide beam/coin layout, max 64) with deterministic
+  seeded generator + `SetRunnerChunks` Command Bus command (inverse/undo with
+  next-id restore); migration 8→9 in `pixia-store` and fixtures updated.
+- Physics/runtime: shared platformer core extended with auto-run speed ramp,
+  jump (variable height, buffer/coyote), slide halving the collision box
+  (air-slide allowed, effective trigger bounds, feet planted) — no forked
+  physics; runner chunks validated for reachability from real jump physics
+  (`runner_chunk_reachable`, compiler rejects unreachable gaps/obstacles);
+  `RunnerDirector` in Rust engine uses seeded PRNG, difficulty-curve chunk
+  selection, fixed pools for ground segments/blocks/beams/coins (hide +
+  respawn, no per-tick allocation), fall/hazard death, distance/score/best/
+  bonus/seed variables, near-miss bonus (+25 for close jump/slide clears);
+  camera scrolls past editor scene bounds; runtime ABI 12 adds
+  `pixia_runtime_set_variable`, `pixia_runtime_load_baked_seed` and fixes
+  stale state-buffer views after scene restart (runtime + export).
+- Editor/runtime/export: `?template=runner`, runtime preview seed from
+  `?seed=` or template `seed` variable, best score persisted to localStorage
+  (`pixia.runner.best.<project>`) in preview and exported game, restart from
+  game over via `UiAction::Restart` cleanly resets run in <1s and keeps best;
+  pooled landing dust + screen-space speed lines at high speed in runtime and
+  export renderers (WebGL2 + Canvas2D); template chunks spaced so full-speed
+  jumps land with run-up room.
+- Template: complete playable Endless Runner built via Command Bus
+  (`templates/runner/project.json`, 1 scene `Sunset Run`, 8 difficulty-band
+  chunks 0.05–0.95, hero auto-run/jump/slide, CC0-1.0 licence records on all
+  assets, HUD score/best/distance/coins, fa/en menu + settings + pause +
+  game-over/retry UI).
+- Tests/evidence: 10,000-seed reachability + IR geometry + determinism
+  property test and auto-run/jump/slide physics test (`runner.rs`);
+  `runner_playtest.rs` 60s bot run (3600 ticks alive, distance > 500 tiles,
+  near-miss bonus > 0, best = score), death → Retry restart resets
+  distance/score/coins keeps best and restarts cleanly, seeded determinism
+  hash identical for same seed and differs across seeds; Playwright runner
+  suite passes template/43 pooled entities/canvas 100%, fa/en IR menu
+  titles, seed 424242, score/best/localStorage persistence, restart 470ms,
+  exported file:// build boots with `?seed=777`, scores, tracks best and
+  persists it; new fa/en goldens `runner-editor-{fa,en}-1280x800.png` and
+  `runner-{fa,en}-1280x800.png` checked (RTL shaping, no vertical-letter
+  bug, visible pooled scene content).
+
 ## Stage 20 — Top-down genre: motor, rooms, template (2026-12-27)
 
 - Code commits `b883281` + fix `9dc0560`; CI run `52166341597` green
@@ -880,7 +928,7 @@ here (+ screenshots for visual stages). Newest first.
 | 18 Variables, events, sentence builder depth | done | commit 9ade8cf + fixes c347c4f, CI 52124862364 green; IR v6 typed number/bool/text/list variables + scopes/persistence + SetVariable/RemoveVariable commands, typed sentence compiler with fa/en errors and rejected empty slots, seeded random/timers, global event bus broadcast/listen, F8 live variable watch (zero cost closed), template quest counter + persistent flag, 3 Rust playtests + 39 Vitest + 486 Playwright checks, variables fa/en goldens + refreshed behaviour fa/en 1280/1920 |
 | 19 Direct code mode (JS/TS scripting) | done | commit 48122d4 + fixes 673bc2d, CI 52147473775 green; IR v7 gameApiVersion + behaviour scripts, Rust TS-subset stripper compiler with line-preserving errors, runtime ABI 11 script trigger/action bridge, sandboxed Web Worker typed game API fa/en hover docs, lazy CodeMirror 6 editor, console panel + line-mapped error overlay safe pause, AI script tools with diff confirmation, standalone export worker, 3 Rust playtests + 4 stripper tests + Playwright, code + script-error fa/en goldens |
 | 20 Top-down genre: motor, rooms, template | done | commit b883281 + fix 9dc0560, CI 52166341597 green; IR v8 TopDownMotor 8-dir + separate aim, pushable blocks + trigger zones on shared physics core, rooms + door transitions + minimap, Y-sort by feet (stable Id tie-break) in runtime/export, top-down cards (chase/wander/shoot) + tile palette, complete playable Top-Down Adventure template (explore/key/door/enemy/treasure, CC0 records), 3 physics + 2 deterministic playtest + Playwright topdown suite, topdown fa/en editor+template goldens |
-| 21 Endless runner template + procedural chunks | not started | — |
+| 21 Endless runner template + procedural chunks | done | commit 1e0b780, CI 52187796694 green; IR v9 RunnerMotor preset + validated runnerChunks + SetRunnerChunks command, reachability from real jump physics + 10k-seed property test, seeded Rust spawner with difficulty curve and pooled ground/hazards/beams/coins, score/best persistence (localStorage) + near-miss bonus + pooled dust/speed lines, complete Endless Runner template with menu/run/game-over/restart <1s, 60s bot playtest + determinism, runner fa/en editor+template goldens, exported file:// runner playtest |
 | 22 Puzzle genre template | not started | — |
 | 23 2D shooter template | not started | — |
 | 24 Platformer depth: moving platforms, slopes, dash | not started | — |
