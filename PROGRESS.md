@@ -3,6 +3,59 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 17 — HUD and UI builder for games (2026-12-27)
+
+- Code commit `14615e1`; CI run `52095810787` (Run 39) green.
+- IR schema v5: `UiScreen` (hud/mainMenu/pause/win/lose/settings) + flat
+  `UiWidget` tree (text/button/bar/image/joystick, anchors + safe-area
+  positions, fa/en labels, font size, style tokens, image asset, bindings
+  `Variable`/`Hearts`/`Timer`, actions start/pause/resume/restart/win/
+  changeScene/openScreen/closeScreen/toggleLanguage/volumeUp/Down) with typed
+  validation (missing variables/scenes/screens/sprites, non-numeric bar
+  bindings, duplicate screen names, bounds limits); commands `AddUiScreen`,
+  `RemoveUiScreen`, `SetUiScreen` with requires/ensures/inverse/change events;
+  store migration v4→v5; compiler bakes sorted UI screens. Template builds 6
+  complete screens (+ audio start hint) through the Command Bus: HUD
+  hearts/coins/timer, main menu, pause, win, lose, settings.
+- Runtime ABI 9: deterministic Rust binding evaluation (`ui_bindings_json`)
+  including variables/hearts/timer/paused/goal/health, engine `ui_action`
+  routing (start, pause/resume, restart, change scene, win, local UI actions)
+  and pause that freezes simulation ticks. Editor runtime + standalone export
+  render the IR widget tree through a shared-style DOM layer (`GameUi` /
+  compact export version): anchors, safe area, fa RTL horizontal mirroring
+  of HUD, real SVG heart/coin icons, button hover/press/focus-visible states,
+  keyboard Tab/arrow/Enter focus navigation and gamepad d-pad/A polling,
+  P pause, settings screen language/volume/back, pause/win/replay flows.
+- Editor `UiPanel.svelte` (lazy chunk, new «چیدمان»/Layout rail entry):
+  screen chips + name/kind/add/remove, PC 16:9 / phone portrait / phone
+  landscape frame presets, live stage with safe-area guide, widget palette
+  (text/button/bar/image/joystick), pointer drag-to-move (one transaction),
+  property editor for labels/position/size/anchor/font/binding/action/style/
+  image/delete, every change through the Command Bus with fa/en undo labels.
+- Download budget: WASM artifacts now ship gzip-compressed (`.wasm.gz`
+  deterministic via Node zlib in `build_wasm.sh` + `--check`; `wasmLoad.ts`
+  supports both raw gzip bodies and hosts that send Content-Encoding: gzip;
+  raw `.wasm` kept for Rust/Vitest). Dist drops from 6.12 MB to 2.55 MB with
+  full headroom; exported game budgets unchanged (game.js 18.9 KB gzip,
+  game.wasm 175.9 KB gzip, bundle 2.89 MB).
+- Tests: `ui_playtest.rs` 5 Rust playtests (6 baked screens + deterministic
+  hearts/timer bindings, pause/resume/restart/start/win action routing,
+  changeScene/win custom screen, variable/hearts bindings follow simulation,
+  typed invalid screen/widget errors + command undo/redo/reject); Playwright
+  stage 17 checks UI panel heading/canvas share/6 screens/stage widgets, frame
+  presets portrait ratio, add text widget one undo, label/anchor/binding
+  edits + 5 undos, drag widget one undo, screen add/remove/undo, fa/en panel
+  copy, runtime IR main menu title, HUD hearts + fa RTL mirror + data-driven
+  coins, P pause screen, settings language via keyboard Enter + close, resume,
+  en LTR HUD, scripted playtest to win with IR win screen, replay back to
+  menu; exported standalone shell renders IR main menu widgets, HUD hearts
+  and win screen; zero console errors. New goldens `ui-fa/en-1280x800.png`;
+  menu/HUD/win/export/home/editor goldens refreshed after the real IR UI
+  design (eyeballed fa RTL + en LTR, heading horizontal, pixelmatch clean).
+  Budgets: largest JS chunk 106.7 KB gzip (120), total JS 168.9 KB gzip
+  across 8 lazy chunks, CSS 18.2 KB gzip (40), dist 2.55 MB (6), runtime
+  WASM 175.9 KB gzip in export (600); 39 Vitest tests green.
+
 ## Stage 16 — Audio engine, SFX synth, music (2026-12-27)
 
 - Code commit `35c0ac5`; CI run `52084528859` green (docs, rust, frontend).
@@ -700,7 +753,7 @@ here (+ screenshots for visual stages). Newest first.
 | 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v2 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens |
 | 15 Camera system | done | commit 31c53bc, CI 52071008768 green; deterministic camera follow/lookahead/deadzone/bounds/shake/zoom zones, CameraTarget component, camera behaviour cards + inspector, preview frame overlay, interpolated camera runtime+export, 4 Rust camera playtests + camera proptests, Playwright bounds/zoom/shake + exported camera, camera fa/en goldens |
 | 16 Audio engine, SFX synth, music | done | commit 35c0ac5, CI 52084528859 green; WebAudio buses/limiter/32-voice pool/crossfade/loops/blur-mute, spatial SoundEmitter + PlayMusic/StopSound cards, Rust pixia-audio synth WASM + hash goldens, SoundPanel CC0 library/waveforms/synth, level2 music crossfade, autoplay hint, sound fa/en goldens, dist 5.65 MB |
-| 17 HUD and UI builder for games | not started | — |
+| 17 HUD and UI builder for games | done | commit 14615e1, CI 52095810787 green; IR v5 UiScreen/widgets/anchors/bindings/actions + commands, deterministic Rust bindings + UI actions, IR-rendered menus/HUD/pause/win/settings with RTL mirror + keyboard/gamepad focus, UiPanel frame presets/palette/drag/properties, gzip-shipped WASM (dist 2.55 MB), ui fa/en goldens |
 | 18 Variables, events, sentence builder depth | not started | — |
 | 19 Direct code mode (JS/TS scripting) | not started | — |
 | 20 Top-down genre: motor, rooms, template | not started | — |
