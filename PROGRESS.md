@@ -3,6 +3,69 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 16 — Audio engine, SFX synth, music (2026-12-27)
+
+- Code commit `35c0ac5`; CI run `52084528859` green (docs, rust, frontend).
+- New Rust crate `pixia-audio` (no external deps) → `pixia_audio.wasm`
+  (ABI 1, 11.9 KB gzip): 10 deterministic SFX synth presets (jump, coin, hit,
+  explosion, powerup, laser, click, step, checkpoint, select) rendered to
+  16-bit mono PCM WAV with clamped pitch/length/sample-rate, short edge
+  fades and pinned FNV-1a golden WAV hashes; `scripts/build_wasm.sh` builds
+  and `--check`s it.
+- IR schema v4: `AudioSettings` project buses (`master/music/sfx/ui`,
+  `mutedOnBlur`, `crossfade`, `loopStart`, `loopEnd`), `Scene.music` Music
+  asset ref, `SoundEmitter { clip, volume, loop, spatial }` component,
+  behaviour actions `StopSound`, `PlayMusic { clip, crossfade }`, commands
+  `SetAudioSettings` + `SetSceneMusic` with requires/ensures/inverse/change
+  events; validation for buses/ranges/music kind/emitter clips; store
+  migration v3→v4; compiler bakes audio settings, scene music and UI-ready
+  asset table; export asset stripping now keeps SoundEmitter/PlayMusic clips.
+- Runtime ABI 8: typed sound events expose kind/volume/pan/crossfade + stop
+  serial/clip; spatial `SoundEmitter` pan/volume computed deterministically
+  in Rust relative to the camera view (attenuation 1−0.45·|pan|, floor 0.15);
+  replay-identical trace test. Template level 1/2 music assets (`music.wav`
+  → new original CC0 `level2.wav` 1.28 s loop) built through the Bus,
+  Checkpoint carries a spatial `SoundEmitter`, OnStart/coin shake kept.
+- WebAudio engine (`gameAudio.ts`, mirrored compactly in standalone
+  `export-game.js`): music/SFX/UI buses from persisted settings, master
+  DynamicsCompressor limiter (no clipping), pooled SFX voices capped at 32
+  with oldest-eviction, music crossfade + loop points, same-clip never
+  restarts, spatial emitter sync, mute-on-blur + resume-on-focus, graceful
+  unavailable fallback; runtime and exported shells update live audio debug
+  attrs. Autoplay-policy UX: «برای شروع بزن»/Tap to start hint on start
+  screen and unlock only on the start gesture.
+- Sound panel (`SoundPanel.svelte`, lazy chunk): fa/en buses/crossfade/loop
+  sliders + blur toggle, scene music select, CC0 library list with real
+  waveform canvases and play/stop preview, Rust synth preset chips with
+  pitch/length sliders, live waveform and "add to project" saving a WAV
+  asset through one undoable Command Bus transaction. `SoundEmitter`
+  inspector card (clip/volume/loop/spatial). Sound library/licence record
+  updated in `assets-cc0/SOURCE.md` (existing Pixia original CC0 clips +
+  level2; Kenney page returned HTTP 403 so no new pack downloaded).
+- Budget work: lossless 256-colour re-encode of Kenney home background
+  (pixel-identical 347→150 KB), Inter v4.1 subset via fontTools 4.46.0
+  (Latin/Latin-1/punctuation/arrows, variable axis kept, 352→103 KB, docs/08
+  recorded) → dist 5.65 MB under 6 MB.
+- Tests: `pixia-audio` 4 tests (deterministic valid WAV per preset, pinned
+  hashes, clamped NaN/range params, pitch grid changes bytes); 4 Rust audio
+  playtests (baked template audio/music, PlaySound/PlayMusic/StopSound typed
+  events, deterministic spatial emitter pan/volume, invalid audio/music/
+  emitter typed errors + command rejection + SceneMusic undo);
+  `gameAudio.test.ts` 6 tests (bus clamp/mute, unlock gains, 32-voice cap,
+  crossfade + same-clip no-restart, blur/focus mute, stopSfx/emitters);
+  `audio.test.ts` 2 tests (real WAV peaks, deterministic synth WASM);
+  Playwright: sound panel fa/en copy, buses/crossfade/scene-music edits +
+  undo, CC0 library waveform preview play/stop + licence tag, Rust synth
+  waveform + add asset one undo, SoundEmitter inspector add/edit/undo,
+  autoplay hint, WebAudio unlocked on gesture, buses applied, mute/resume
+  on blur/focus, spatial emitter running, scene music crossfade to level 2,
+  exported shell WebAudio music/buses/emitter; zero console errors. New
+  goldens `sound-fa/en-1280x800.png`, `sound-synth-fa/en-1280x800.png`;
+  menu/export/home/win goldens refreshed after hint/font/budget changes
+  (eyeballed, pixelmatch clean). Budgets: largest JS chunk 99.9 KB gzip
+  (120), total JS 150.8 KB gzip across 7 lazy chunks, CSS 16.6 KB gzip (40),
+  dist 5.65 MB (6), runtime WASM 160.4 KB gzip (600).
+
 ## Stage 15 — Camera system (2026-12-27)
 
 - Code commit `31c53bc`; CI run `52071008768` green (docs, rust, frontend).
