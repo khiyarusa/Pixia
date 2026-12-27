@@ -1,7 +1,7 @@
 use pixia_ir::{
     Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, CameraSettings, Component,
     ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell,
-    TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen, ValidationError,
+    TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen, ValidationError, Variable,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -74,6 +74,8 @@ pub enum CommandError {
     StateMachineNotFound(Id),
     #[error("state machine {0} already exists")]
     StateMachineAlreadyExists(Id),
+    #[error("variable {0} was not found")]
+    VariableNotFound(Id),
     #[error("UI screen {0} was not found")]
     UiScreenNotFound(Id),
     #[error("UI screen {0} already exists")]
@@ -114,6 +116,8 @@ pub struct ChangeEvent {
     pub state_machine_id: Option<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui_screen_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variable_id: Option<Id>,
 }
 
 impl ChangeEvent {
@@ -130,6 +134,7 @@ impl ChangeEvent {
             animation_id: None,
             state_machine_id: None,
             ui_screen_id: None,
+            variable_id: None,
         }
     }
 
@@ -182,6 +187,11 @@ impl ChangeEvent {
         self.ui_screen_id = Some(screen);
         self
     }
+
+    fn on_variable(mut self, variable: Id) -> Self {
+        self.variable_id = Some(variable);
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,6 +231,9 @@ pub enum ChangeKind {
     UiScreenAdded,
     UiScreenRemoved,
     UiScreenUpdated,
+    VariableAdded,
+    VariableUpdated,
+    VariableRemoved,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -385,6 +398,14 @@ pub enum Command {
     },
     SetUiScreen {
         screen: UiScreen,
+    },
+    SetVariable {
+        variable: Variable,
+    },
+    RemoveVariable {
+        variable: Variable,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
     },
 }
 
@@ -1060,6 +1081,42 @@ impl Command {
                     project.next_id = max_id + 1;
                 }
             }
+            Self::SetVariable { variable } => {
+                if variable.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        variable.id,
+                    )));
+                }
+                if let Some(target) = project
+                    .variables
+                    .iter_mut()
+                    .find(|item| item.id == variable.id)
+                {
+                    if *target == *variable {
+                        return Err(CommandError::NoChange);
+                    }
+                    *target = variable.clone();
+                } else {
+                    project.variables.push(variable.clone());
+                    project.variables.sort_by_key(|item| item.id.raw());
+                    if variable.id.raw() >= project.next_id {
+                        project.next_id = variable.id.raw() + 1;
+                    }
+                }
+            }
+            Self::RemoveVariable {
+                variable,
+                restore_next_id,
+            } => {
+                let before = project.variables.len();
+                project.variables.retain(|item| item.id != variable.id);
+                if project.variables.len() == before {
+                    return Err(CommandError::VariableNotFound(variable.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
         }
         Ok(())
     }
@@ -1109,6 +1166,10 @@ impl IrCommand for Command {
             Self::AddUiScreen { screen } => format!("ساختن صفحهٔ «{}»", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("برداشتن صفحهٔ «{}»", screen.name),
             Self::SetUiScreen { screen } => format!("ویرایش صفحهٔ «{}»", screen.name),
+            Self::SetVariable { variable } => format!("تنظیم متغیر «{}»", variable.name),
+            Self::RemoveVariable { variable, .. } => {
+                format!("برداشتن متغیر «{}»", variable.name)
+            }
         }
     }
 
@@ -1161,6 +1222,10 @@ impl IrCommand for Command {
             Self::AddUiScreen { screen } => format!("Create screen \"{}\"", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("Remove screen \"{}\"", screen.name),
             Self::SetUiScreen { screen } => format!("Edit screen \"{}\"", screen.name),
+            Self::SetVariable { variable } => format!("Set variable \"{}\"", variable.name),
+            Self::RemoveVariable { variable, .. } => {
+                format!("Remove variable \"{}\"", variable.name)
+            }
         }
     }
 
@@ -1459,6 +1524,21 @@ impl IrCommand for Command {
                     .clone();
                 Ok(Self::SetUiScreen { screen: old })
             }
+            Self::SetVariable { variable } => {
+                if let Some(old) = before.variables.iter().find(|item| item.id == variable.id) {
+                    Ok(Self::SetVariable {
+                        variable: old.clone(),
+                    })
+                } else {
+                    Ok(Self::RemoveVariable {
+                        variable: variable.clone(),
+                        restore_next_id: Some(before.next_id),
+                    })
+                }
+            }
+            Self::RemoveVariable { variable, .. } => Ok(Self::SetVariable {
+                variable: variable.clone(),
+            }),
         }
     }
 
@@ -1635,6 +1715,18 @@ impl IrCommand for Command {
             }
             Self::SetUiScreen { screen } => {
                 vec![ChangeEvent::new(ChangeKind::UiScreenUpdated).on_ui_screen(screen.id)]
+            }
+            Self::SetVariable { variable } => {
+                let existed = before.variables.iter().any(|item| item.id == variable.id);
+                vec![ChangeEvent::new(if existed {
+                    ChangeKind::VariableUpdated
+                } else {
+                    ChangeKind::VariableAdded
+                })
+                .on_variable(variable.id)]
+            }
+            Self::RemoveVariable { variable, .. } => {
+                vec![ChangeEvent::new(ChangeKind::VariableRemoved).on_variable(variable.id)]
             }
         }
     }

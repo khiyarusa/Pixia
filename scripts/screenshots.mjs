@@ -3589,6 +3589,132 @@ try {
     await context.close();
   }
 
+  // ---- Stage 18: variables, events, sentence builder depth, live watch ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`variables: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`variables: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+
+    await page.locator('[data-section="behaviour"]').click();
+    await page.waitForSelector('[data-testid="variable-editor"]');
+    const rowsBefore = await page.locator('.variable-row').count();
+    check(rowsBefore === 1, `template starts with its coins variable editor row (${rowsBefore})`);
+
+    // Variable editor: add, rename, type/value, persistence, undo.
+    await page.locator('[data-testid="variable-add"]').click();
+    await page.waitForFunction((count) => document.querySelectorAll('.variable-row').length === count, rowsBefore + 1);
+    check((await undoDepth(page)) === 1, 'adding a variable is one undoable Command Bus step');
+    const nameInput = page.locator('[data-testid="variable-name-1"]');
+    await nameInput.fill('quest');
+    await nameInput.evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.waitForFunction(() => document.querySelector('[data-testid="variable-name-1"]')?.value === 'quest');
+    const valueInput = page.locator('[data-testid="variable-value-1"]');
+    await valueInput.fill('5');
+    await valueInput.evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.waitForFunction(() => document.querySelector('[data-testid="variable-value-1"]')?.value === '5');
+    await page.locator('[data-testid="variable-persistent-1"]').check();
+    await page.waitForFunction(() => document.querySelector('[data-testid="variable-persistent-1"]')?.checked === true);
+    check((await undoDepth(page)) === 4, 'variable name, value and persistence edits ride the Bus');
+    for (let i = 0; i < 4; i += 1) {
+      await page.locator('[data-testid="undo-btn"]').click();
+      await page.waitForFunction(
+        (depth) => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth')) === depth,
+        3 - i,
+      );
+    }
+    await page.waitForFunction((count) => document.querySelectorAll('.variable-row').length === count, rowsBefore);
+    check(true, 'variable add/rename/value/persistence undo cleanly');
+
+    // Add a persistent quest variable again for the runtime watch test.
+    await page.locator('[data-testid="variable-add"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('.variable-row').length === 2);
+    await nameInput.fill('quest');
+    await nameInput.evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.waitForFunction(() => document.querySelector('[data-testid="variable-name-1"]')?.value === 'quest');
+    await valueInput.fill('5');
+    await valueInput.evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.waitForFunction(() => document.querySelector('[data-testid="variable-value-1"]')?.value === '5');
+    await page.locator('[data-testid="variable-persistent-1"]').check();
+    await page.waitForFunction(() => document.querySelector('[data-testid="variable-persistent-1"]')?.checked === true);
+
+    // Sentence builder depth: OnTimer -> ChangeVariable(quest, add 2).
+    const cardsBefore = await page.locator('[data-testid^="behaviour-card-"]').count();
+    await page.locator('[data-testid="builder-trigger-onTimer"]').click();
+    await page.waitForSelector('[data-testid="builder-timer-seconds"]');
+    await page.locator('[data-testid="builder-timer-seconds"]').fill('1');
+    await page.locator('[data-testid="builder-action-changeVariable"]').click();
+    await page.waitForSelector('[data-testid="builder-cv-op"]');
+    await page.locator('[data-testid="builder-cv-variable"]').selectOption({ label: 'quest' });
+    await page.locator('[data-testid="builder-cv-op"]').selectOption('add');
+    await page.locator('[data-testid="builder-cv-value"]').fill('2');
+    await page.locator('[data-testid="builder-cv-value"]').evaluate((el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await page.locator('[data-testid="add-card"]').click();
+    await page.waitForFunction(
+      (count) => document.querySelectorAll('[data-testid^="behaviour-card-"]').length === count,
+      cardsBefore + 1,
+    );
+    const lastTrigger = await page.locator(`[data-testid="card-${cardsBefore}-trigger"]`).inputValue();
+    const lastAction = await page.locator(`[data-testid="card-${cardsBefore}-action"]`).inputValue();
+    check(lastTrigger === 'onTimer' && lastAction === 'changeVariable', 'sentence builder adds OnTimer + ChangeVariable card');
+    await page.locator('[data-testid="builder-trigger-onEvent"]').click();
+    await page.waitForSelector('[data-testid="builder-event"]');
+    await page.locator('[data-testid="builder-action-broadcastEvent"]').click();
+    await page.waitForSelector('[data-testid="builder-event-name"]');
+    check(true, 'sentence builder exposes OnEvent and BroadcastEvent slots');
+
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('variables-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('.variable-head h4').textContent())?.trim() === 'Variables',
+      'variable editor switches to English copy',
+    );
+    captureAndCompare('variables-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    // Runtime live watch panel (F8, zero polling while closed).
+    await page.locator('[data-testid="play-btn"]').click();
+    await startRuntime(page);
+    await page.waitForSelector('[data-testid="runtime-hud"]');
+    check((await page.locator('[data-testid="runtime-watch"]').count()) === 0, 'watch panel is closed by default');
+    await page.keyboard.press('F8');
+    await page.waitForSelector('[data-testid="runtime-watch"]');
+    await page.waitForFunction(() => {
+      const rows = [...document.querySelectorAll('[data-testid^="watch-var-"]')];
+      const quest = rows.find((row) => row.querySelector('.watch-name')?.textContent === 'quest');
+      return quest?.querySelector('strong')?.textContent === '5';
+    });
+    check(true, 'F8 opens the live variable watch panel showing quest=5');
+    await page.waitForFunction(() => {
+      const rows = [...document.querySelectorAll('[data-testid^="watch-var-"]')];
+      const quest = rows.find((row) => row.querySelector('.watch-name')?.textContent === 'quest');
+      return quest?.querySelector('strong')?.textContent === '7';
+    }, undefined, { timeout: 5000 });
+    check(true, 'OnTimer card updates quest 5 -> 7 deterministically in the live watch');
+    await page.keyboard.press('F8');
+    await page.waitForFunction(() => !document.querySelector('[data-testid="runtime-watch"]'));
+    check(true, 'F8 closes the watch panel again');
+    await context.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

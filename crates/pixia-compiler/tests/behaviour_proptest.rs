@@ -2,7 +2,8 @@
 //! typed validation error — never panic (docs/06 tests).
 use pixia_compiler::compile;
 use pixia_ir::{
-    Behaviour, BehaviourAction, BehaviourCard, BehaviourTrigger, Id, Project, VariableValue,
+    Behaviour, BehaviourAction, BehaviourCard, BehaviourTrigger, Id, Project, VariableOp,
+    VariableValue,
 };
 use proptest::prelude::*;
 
@@ -16,6 +17,9 @@ fn trigger() -> impl Strategy<Value = BehaviourTrigger> {
         "[a-z]{0,8}".prop_map(|tag| BehaviourTrigger::OnCollide { tag }),
         "[a-z]{0,4}".prop_map(|tag| BehaviourTrigger::OnTriggerEnter { tag }),
         "[a-z]{0,4}".prop_map(|tag| BehaviourTrigger::OnTriggerExit { tag }),
+        Just(BehaviourTrigger::OnVariableChanged { variable: Id(1) }),
+        (-1.0_f32..100.0).prop_map(|seconds| BehaviourTrigger::OnTimer { seconds }),
+        "[a-z]{0,6}".prop_map(|name| BehaviourTrigger::OnEvent { name }),
     ]
 }
 
@@ -31,6 +35,38 @@ fn action(variable: Id) -> impl Strategy<Value = BehaviourAction> {
             .prop_map(|(clip, volume)| BehaviourAction::PlaySound { clip, volume }),
         Just(BehaviourAction::DestroySelf),
         (-5.0_f32..500.0).prop_map(|speed| BehaviourAction::Patrol { speed }),
+        (
+            prop_oneof![
+                Just(VariableOp::Set),
+                Just(VariableOp::Add),
+                Just(VariableOp::Sub),
+                Just(VariableOp::Mul),
+                Just(VariableOp::Div),
+                Just(VariableOp::Random),
+            ],
+            -5.0_f32..20.0,
+            prop::option::of(-5.0_f32..20.0)
+        )
+            .prop_map(
+                move |(op, value, value_max)| BehaviourAction::ChangeVariable {
+                    variable,
+                    op,
+                    value,
+                    value_max,
+                }
+            ),
+        (-1.0_f32..50.0).prop_map(|seconds| BehaviourAction::Wait { seconds }),
+        (-100.0_f32..500.0, -100.0_f32..500.0, -1.0_f32..10.0)
+            .prop_map(|(x, y, duration)| { BehaviourAction::TweenTo { x, y, duration } }),
+        (-50.0_f32..500.0, -50.0_f32..500.0, -1.0_f32..50.0).prop_map(|(x, y, spread)| {
+            BehaviourAction::Spawn {
+                entity: Id(1),
+                x,
+                y,
+                spread,
+            }
+        }),
+        "[a-z]{0,6}".prop_map(|name| BehaviourAction::BroadcastEvent { name }),
     ]
 }
 

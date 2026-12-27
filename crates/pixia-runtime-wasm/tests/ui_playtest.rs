@@ -337,6 +337,7 @@ fn invalid_ui_screens_commands_and_undo_are_typed_and_reversible() {
         name: "title".into(),
         scope: pixia_ir::VariableScope::Global,
         value: pixia_ir::VariableValue::Text("hi".into()),
+        persistent: false,
     });
     let bar = UiWidget {
         id: Id(601),

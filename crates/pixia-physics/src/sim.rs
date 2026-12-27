@@ -654,6 +654,44 @@ impl Simulation {
         }
     }
 
+    /// Stage 18 tween helper: place an entity at an exact world position.
+    pub fn set_entity_position(&mut self, id: Id, x: f32, y: f32) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            entity.x = x;
+            entity.y = y;
+            entity.vx = 0.0;
+            entity.vy = 0.0;
+            entity.grounded = false;
+        }
+    }
+
+    /// Stage 18 spawn helper: restore an entity (body/motor + position) even
+    /// after it was hidden/collected.
+    pub fn respawn_entity(
+        &mut self,
+        id: Id,
+        x: f32,
+        y: f32,
+        body: Option<BodyConfig>,
+        motor: Option<MotorConfig>,
+    ) {
+        if !x.is_finite() || !y.is_finite() {
+            return;
+        }
+        if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
+            entity.x = x;
+            entity.y = y;
+            entity.vx = 0.0;
+            entity.vy = 0.0;
+            entity.body = body;
+            entity.motor = motor;
+            entity.grounded = false;
+        }
+    }
+
     /// Behaviour action: change an entity's platformer run speed.
     pub fn set_motor_speed(&mut self, id: Id, speed: f32) {
         if !speed.is_finite() {

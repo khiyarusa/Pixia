@@ -9,7 +9,8 @@ use pixia_compiler::{
 };
 use pixia_ir::{
     default_tile_properties, Animation, AnimationCondition, BehaviourAction, BehaviourTrigger,
-    BodyKind, Component, Id, LoopMode, Project, TileLayerKind, TileProperties, VariableValue,
+    BodyKind, Component, Id, LoopMode, Project, TileLayerKind, TileProperties, VariableOp,
+    VariableValue,
 };
 use pixia_physics::{
     BodyConfig, MotorConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation,
@@ -17,6 +18,7 @@ use pixia_physics::{
     TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
 
 struct WorldParts {
     sim: Simulation,
@@ -378,6 +380,25 @@ impl Default for CameraRuntime {
 }
 
 #[derive(Debug, Clone)]
+struct PendingAction {
+    owner: Option<Id>,
+    event_entity: Option<Id>,
+    action: BehaviourAction,
+    execute_tick: u64,
+}
+
+#[derive(Debug, Clone)]
+struct TweenRuntime {
+    entity: Id,
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    elapsed: u32,
+    total: u32,
+}
+
+#[derive(Debug, Clone)]
 struct EmitterRuntime {
     id: Id,
     clip: String,
@@ -426,6 +447,12 @@ pub struct RuntimeEngine {
     last_anim_event: String,
     camera: CameraRuntime,
     paused: bool,
+    rng_state: u64,
+    rule_depth: u32,
+    pending_triggers: VecDeque<BehaviourTrigger>,
+    pending_actions: Vec<PendingAction>,
+    tweens: Vec<TweenRuntime>,
+    timers_fired: Vec<bool>,
 }
 
 impl RuntimeEngine {
@@ -458,6 +485,7 @@ impl RuntimeEngine {
             data.variables.iter().map(|var| var.value.clone()).collect();
         let variable_ids: Vec<Id> = data.variables.iter().map(|var| var.id).collect();
         let behaviours = data.behaviours.clone();
+        let timer_slots: usize = behaviours.iter().map(|item| item.rules.len()).sum();
         let mut engine = Self {
             sim,
             data,
@@ -495,6 +523,12 @@ impl RuntimeEngine {
             last_anim_event: String::new(),
             camera: CameraRuntime::default(),
             paused: false,
+            rng_state: seed ^ 0x9e37_79b9_7f4a_7c15,
+            rule_depth: 0,
+            pending_triggers: VecDeque::new(),
+            pending_actions: Vec::new(),
+            tweens: Vec::new(),
+            timers_fired: vec![false; timer_slots],
         };
         engine.reset_camera();
         engine.reset_emitters();
@@ -548,6 +582,9 @@ impl RuntimeEngine {
             }
         }
         self.run_rules(&BehaviourTrigger::OnUpdate, None, None, None);
+        self.process_pending_actions();
+        self.fire_timers();
+        self.update_tweens();
         self.flush_pending_deaths();
         if let Some(scene_index) = self.pending_scene.take() {
             self.switch_scene(scene_index);
@@ -766,6 +803,19 @@ impl RuntimeEngine {
         self.sim.set_input(0);
         self.damage_cooldown = 0;
         self.paused = false;
+        self.rng_state = self.seed ^ 0x9e37_79b9_7f4a_7c15 ^ scene_index as u64;
+        self.rule_depth = 0;
+        self.pending_triggers.clear();
+        self.pending_actions.clear();
+        self.tweens.clear();
+        self.timers_fired.clear();
+        let timer_slots: usize = self
+            .data
+            .behaviours
+            .iter()
+            .map(|item| item.rules.len())
+            .sum();
+        self.timers_fired.resize(timer_slots, false);
         self.reset_animations();
         self.reset_camera();
         self.reset_emitters();
@@ -1194,6 +1244,8 @@ impl RuntimeEngine {
         event_other: Option<Id>,
     ) {
         let behaviours = std::mem::take(&mut self.behaviours);
+        let now = self.tick_count();
+        let mut delay_ticks: u64 = 0;
         for behaviour in &behaviours {
             if let Some(allowed) = owners {
                 if let Some(owner) = behaviour.owner {
@@ -1204,11 +1256,142 @@ impl RuntimeEngine {
             }
             for rule in &behaviour.rules {
                 if rule.trigger == *trigger {
-                    self.apply_action(behaviour.owner, &rule.action, event_entity, event_other);
+                    if let BehaviourAction::Wait { seconds } = &rule.action {
+                        delay_ticks =
+                            delay_ticks.saturating_add((seconds * 60.0).round().max(0.0) as u64);
+                        continue;
+                    }
+                    if delay_ticks > 0 {
+                        self.pending_actions.push(PendingAction {
+                            owner: behaviour.owner,
+                            event_entity,
+                            action: rule.action.clone(),
+                            execute_tick: now.saturating_add(delay_ticks),
+                        });
+                    } else {
+                        self.apply_action(behaviour.owner, &rule.action, event_entity, event_other);
+                    }
                 }
             }
         }
         self.behaviours = behaviours;
+        if self.rule_depth == 0 {
+            while let Some(next) = self.pending_triggers.pop_front() {
+                if self.rule_depth >= 12 {
+                    self.pending_triggers.clear();
+                    break;
+                }
+                self.rule_depth += 1;
+                self.run_rules(&next, None, None, None);
+                self.rule_depth -= 1;
+            }
+        }
+    }
+
+    fn process_pending_actions(&mut self) {
+        if self.pending_actions.is_empty() {
+            return;
+        }
+        let now = self.tick_count();
+        let mut ready: Vec<PendingAction> = Vec::new();
+        let mut waiting: Vec<PendingAction> = Vec::new();
+        for pending in self.pending_actions.drain(..) {
+            if pending.execute_tick <= now {
+                ready.push(pending);
+            } else {
+                waiting.push(pending);
+            }
+        }
+        self.pending_actions = waiting;
+        for pending in ready {
+            self.apply_action(pending.owner, &pending.action, pending.event_entity, None);
+            if self.rule_depth == 0 {
+                while let Some(next) = self.pending_triggers.pop_front() {
+                    if self.rule_depth >= 12 {
+                        self.pending_triggers.clear();
+                        break;
+                    }
+                    self.rule_depth += 1;
+                    self.run_rules(&next, None, None, None);
+                    self.rule_depth -= 1;
+                }
+            }
+        }
+    }
+
+    fn fire_timers(&mut self) {
+        let now = self.tick_count();
+        let mut due: Vec<(Option<Id>, BehaviourAction)> = Vec::new();
+        if self.timers_fired.len()
+            < self
+                .data
+                .behaviours
+                .iter()
+                .map(|b| b.rules.len())
+                .sum::<usize>()
+        {
+            let slots: usize = self.data.behaviours.iter().map(|b| b.rules.len()).sum();
+            self.timers_fired.resize(slots, false);
+        }
+        let mut slot = 0usize;
+        for behaviour in &self.data.behaviours {
+            for rule in &behaviour.rules {
+                let target = slot;
+                slot += 1;
+                if let BehaviourTrigger::OnTimer { seconds } = &rule.trigger {
+                    if !self.timers_fired[target]
+                        && now >= (*seconds * 60.0).round().max(1.0) as u64
+                    {
+                        self.timers_fired[target] = true;
+                        due.push((behaviour.owner, rule.action.clone()));
+                    }
+                }
+            }
+        }
+        for (owner, action) in due {
+            self.apply_action(owner, &action, None, None);
+        }
+    }
+
+    fn update_tweens(&mut self) {
+        let mut index = 0usize;
+        while index < self.tweens.len() {
+            let mut tween = self.tweens[index].clone();
+            tween.elapsed = tween.elapsed.saturating_add(1);
+            let t = (tween.elapsed as f32 / tween.total.max(1) as f32).clamp(0.0, 1.0);
+            let smooth = t * t * (3.0 - 2.0 * t);
+            let x = tween.from_x + (tween.to_x - tween.from_x) * smooth;
+            let y = tween.from_y + (tween.to_y - tween.from_y) * smooth;
+            self.sim.set_entity_position(tween.entity, x, y);
+            if tween.elapsed >= tween.total.max(1) {
+                self.tweens.swap_remove(index);
+            } else {
+                self.tweens[index] = tween;
+                index += 1;
+            }
+        }
+    }
+
+    fn next_random(&mut self) -> f32 {
+        self.rng_state = self
+            .rng_state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.rng_state >> 40) as f32) / ((1u64 << 24) as f32)
+    }
+
+    fn set_numeric_variable(&mut self, variable: Id, value: f32) {
+        if let Some(index) = self.variable_ids.iter().position(|id| *id == variable) {
+            if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
+                if slot.to_bits() != value.to_bits() {
+                    *slot = value;
+                    if self.pending_triggers.len() < 256 {
+                        self.pending_triggers
+                            .push_back(BehaviourTrigger::OnVariableChanged { variable });
+                    }
+                }
+            }
+        }
     }
 
     fn apply_action(
@@ -1289,6 +1472,146 @@ impl RuntimeEngine {
                 self.last_sound_volume = 1.0;
                 self.last_sound_pan = 0.0;
                 self.last_sound_crossfade = crossfade.clamp(0.0, 5.0);
+            }
+            BehaviourAction::ChangeVariable {
+                variable,
+                op,
+                value,
+                value_max,
+            } => {
+                let Some(index) = self.variable_ids.iter().position(|id| id == variable) else {
+                    return;
+                };
+                let Some(VariableValue::Number(current)) = self.variables.get(index).cloned()
+                else {
+                    return;
+                };
+                let next = match op {
+                    VariableOp::Set => *value,
+                    VariableOp::Add => current + *value,
+                    VariableOp::Sub => current - *value,
+                    VariableOp::Mul => current * *value,
+                    VariableOp::Div => {
+                        if value.abs() < 1e-9 {
+                            return;
+                        }
+                        current / *value
+                    }
+                    VariableOp::Random => {
+                        let max = value_max.unwrap_or(*value);
+                        let low = value.min(max);
+                        let high = value.max(max);
+                        low + (high - low) * self.next_random()
+                    }
+                };
+                if next.is_finite() {
+                    self.set_numeric_variable(*variable, next);
+                }
+            }
+            BehaviourAction::Wait { .. } => {}
+            BehaviourAction::TweenTo { x, y, duration } => {
+                let Some(id) = owner.or(event_entity).or(self.player_id) else {
+                    return;
+                };
+                let Some(entity) = self
+                    .sim
+                    .entities()
+                    .iter()
+                    .find(|item| item.id == id)
+                    .copied()
+                else {
+                    return;
+                };
+                let total = (*duration * 60.0).round().max(1.0) as u32;
+                if *duration <= 0.0 {
+                    self.sim.set_entity_position(id, *x, *y);
+                } else {
+                    self.tweens.push(TweenRuntime {
+                        entity: id,
+                        from_x: entity.x,
+                        from_y: entity.y,
+                        to_x: *x,
+                        to_y: *y,
+                        elapsed: 0,
+                        total,
+                    });
+                }
+            }
+            BehaviourAction::Spawn {
+                entity,
+                x,
+                y,
+                spread,
+            } => {
+                let Some(baked) = self
+                    .data
+                    .scenes
+                    .get(self.active_scene)
+                    .and_then(|scene| scene.entities.iter().find(|item| item.id == *entity))
+                    .cloned()
+                else {
+                    return;
+                };
+                let body = baked.components.iter().find_map(|component| {
+                    if let Component::Body(body) = component {
+                        Some(BodyConfig {
+                            kind: match body.kind {
+                                BodyKind::Static => SimBodyKind::Static,
+                                BodyKind::Kinematic => SimBodyKind::Kinematic,
+                                BodyKind::Dynamic => SimBodyKind::Dynamic,
+                            },
+                            width: body.width,
+                            height: body.height,
+                            offset_x: body.offset_x,
+                            offset_y: body.offset_y,
+                            layer: body.layer,
+                            mask: body.mask,
+                            trigger: body.trigger,
+                        })
+                    } else {
+                        None
+                    }
+                });
+                let motor = baked.components.iter().find_map(|component| {
+                    if let Component::PlatformerMotor(motor) = component {
+                        Some(MotorConfig {
+                            move_speed: motor.move_speed,
+                            jump_power: motor.jump_power,
+                            coyote_time: motor.coyote_time,
+                            jump_buffer: motor.jump_buffer,
+                            max_fall: motor.max_fall,
+                            gravity: motor.gravity,
+                            fall_multiplier: motor.fall_multiplier,
+                            apex_hang: motor.apex_hang,
+                            apex_threshold: motor.apex_threshold,
+                            ground_accel: motor.ground_accel,
+                            air_accel: motor.air_accel,
+                            friction: motor.friction,
+                        })
+                    } else {
+                        None
+                    }
+                });
+                let jitter_x = if *spread > 0.0 {
+                    (self.next_random() * 2.0 - 1.0) * *spread
+                } else {
+                    0.0
+                };
+                let jitter_y = if *spread > 0.0 {
+                    (self.next_random() * 2.0 - 1.0) * *spread * 0.5
+                } else {
+                    0.0
+                };
+                self.collected.retain(|id| id != entity);
+                self.destroyed.retain(|id| id != entity);
+                self.sim
+                    .respawn_entity(*entity, x + jitter_x, y + jitter_y, body, motor);
+            }
+            BehaviourAction::BroadcastEvent { name } => {
+                if self.pending_triggers.len() < 256 {
+                    self.pending_triggers
+                        .push_back(BehaviourTrigger::OnEvent { name: name.clone() });
+                }
             }
             BehaviourAction::DestroySelf => {
                 if let Some(id) = owner.or(event_entity) {
@@ -1434,6 +1757,42 @@ impl RuntimeEngine {
             Some(VariableValue::Bool(true)) => 1.0,
             _ => 0.0,
         }
+    }
+
+    pub fn variables_json(&self) -> String {
+        let items: Vec<serde_json::Value> = self
+            .variables
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                let id = self.variable_ids.get(index).copied().unwrap_or(Id(0));
+                let name = self
+                    .data
+                    .variables
+                    .get(index)
+                    .map(|variable| variable.name.clone())
+                    .unwrap_or_default();
+                match value {
+                    VariableValue::Number(number) => serde_json::json!({
+                        "index": index, "id": id.raw(), "name": name, "type": "number",
+                        "value": number, "text": if (number.fract()).abs() < 1e-6 { format!("{}", number.round() as i64) } else { format!("{number:.2}") }
+                    }),
+                    VariableValue::Bool(flag) => serde_json::json!({
+                        "index": index, "id": id.raw(), "name": name, "type": "bool",
+                        "value": if *flag { 1.0 } else { 0.0 }, "text": flag.to_string()
+                    }),
+                    VariableValue::Text(text) => serde_json::json!({
+                        "index": index, "id": id.raw(), "name": name, "type": "text",
+                        "value": 0.0, "text": text
+                    }),
+                    VariableValue::List(items) => serde_json::json!({
+                        "index": index, "id": id.raw(), "name": name, "type": "list",
+                        "value": items.first().copied().unwrap_or(0.0), "text": format!("[{items:?}]")
+                    }),
+                }
+            })
+            .collect();
+        serde_json::json!({ "variables": items }).to_string()
     }
 
     pub fn goal_reached(&self) -> bool {
@@ -1653,6 +2012,14 @@ impl RuntimeEngine {
                                     text = value.to_string();
                                 }
                                 Some(VariableValue::Text(t)) => text = t.clone(),
+                                Some(VariableValue::List(items)) => {
+                                    value = items.first().copied().unwrap_or(0.0) as f64;
+                                    text = items
+                                        .iter()
+                                        .map(|item| format_number(f64::from(*item)))
+                                        .collect::<Vec<_>>()
+                                        .join(", ");
+                                }
                                 None => {}
                             }
                         }

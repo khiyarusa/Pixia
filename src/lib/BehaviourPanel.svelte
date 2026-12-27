@@ -13,6 +13,7 @@
     BehaviourTriggerDto,
     CommandDto,
     ProjectDto,
+    VariableDto,
   } from './bridge';
 
   interface Props {
@@ -41,6 +42,9 @@
     'onTriggerExit',
     'onCollect',
     'onHealthZero',
+    'onVariableChanged',
+    'onTimer',
+    'onEvent',
   ];
   const KEY_ACTIONS = ['left', 'right', 'up', 'down', 'jump', 'run'] as const;
   const COMPATIBLE: Record<BehaviourTriggerId, readonly BehaviourActionId[]> = {
@@ -55,6 +59,11 @@
       'cameraPan',
       'cameraZoom',
       'cameraFollow',
+      'changeVariable',
+      'wait',
+      'tweenTo',
+      'spawn',
+      'broadcastEvent',
     ],
     onUpdate: [
       'moveWithKeys',
@@ -65,8 +74,22 @@
       'cameraShake',
       'cameraZoom',
       'cameraFollow',
+      'changeVariable',
+      'wait',
+      'tweenTo',
+      'spawn',
+      'broadcastEvent',
     ],
-    onKeyPressed: ['jump', 'moveWithKeys', 'playSound', 'stopSound', 'destroySelf', 'cameraShake'],
+    onKeyPressed: [
+      'jump',
+      'moveWithKeys',
+      'playSound',
+      'stopSound',
+      'destroySelf',
+      'cameraShake',
+      'changeVariable',
+      'broadcastEvent',
+    ],
     onCollide: [
       'takeDamage',
       'playSound',
@@ -75,6 +98,8 @@
       'changeScene',
       'destroySelf',
       'cameraShake',
+      'changeVariable',
+      'broadcastEvent',
     ],
     onTriggerEnter: [
       'addToVariable',
@@ -89,18 +114,66 @@
       'cameraPan',
       'cameraZoom',
       'cameraFollow',
+      'changeVariable',
+      'wait',
+      'tweenTo',
+      'spawn',
+      'broadcastEvent',
     ],
     onTriggerExit: ['playSound', 'stopSound', 'changeScene', 'addToVariable', 'destroySelf', 'cameraShake'],
     onCollect: [
       'addToVariable',
+      'changeVariable',
       'playSound',
       'stopSound',
       'playMusic',
       'reachGoal',
       'destroySelf',
       'cameraShake',
+      'broadcastEvent',
+      'wait',
     ],
-    onHealthZero: ['changeScene', 'playSound', 'playMusic', 'reachGoal', 'destroySelf', 'cameraShake'],
+    onHealthZero: [
+      'changeScene',
+      'playSound',
+      'playMusic',
+      'reachGoal',
+      'destroySelf',
+      'cameraShake',
+      'changeVariable',
+      'broadcastEvent',
+    ],
+    onVariableChanged: [
+      'changeVariable',
+      'addToVariable',
+      'playSound',
+      'changeScene',
+      'broadcastEvent',
+      'cameraShake',
+      'destroySelf',
+    ],
+    onTimer: [
+      'changeVariable',
+      'addToVariable',
+      'playSound',
+      'changeScene',
+      'spawn',
+      'tweenTo',
+      'broadcastEvent',
+      'cameraShake',
+      'destroySelf',
+    ],
+    onEvent: [
+      'changeVariable',
+      'addToVariable',
+      'playSound',
+      'changeScene',
+      'spawn',
+      'tweenTo',
+      'broadcastEvent',
+      'cameraShake',
+      'destroySelf',
+    ],
   };
 
   const behaviour = $derived<BehaviourDto | null>(
@@ -109,6 +182,7 @@
   const numericVariables = $derived(
     project.variables.filter((variable) => variable.value.type === 'number'),
   );
+  const allEntities = $derived(project.scenes.flatMap((scene) => scene.entities));
 
   let builderTrigger = $state<BehaviourTriggerId>('onCollect');
   let builderAction = $state<BehaviourActionId>('addToVariable');
@@ -128,12 +202,26 @@
   let builderPanX = $state('640');
   let builderPanY = $state('270');
   let builderFollow = $state('player');
+  let builderTimerSeconds = $state('1');
+  let builderEvent = $state('opened');
+  let builderVarOp = $state<'set' | 'add' | 'sub' | 'mul' | 'div' | 'random'>('add');
+  let builderValue = $state('1');
+  let builderValueMax = $state('5');
+  let builderWait = $state('0.5');
+  let builderTweenX = $state('320');
+  let builderTweenY = $state('240');
+  let builderTweenDuration = $state('0.6');
+  let builderSpawnEntity = $state<number | null>(null);
+  let builderSpawnX = $state('640');
+  let builderSpawnY = $state('400');
+  let builderSpawnSpread = $state('0');
+  let builderSource = $state<'onUpdate' | 'onTimer' | 'onEvent'>('onUpdate');
   let errorText = $state('');
   let dragIndex = $state<number | null>(null);
 
   function availableActions(trigger: BehaviourTriggerId): readonly BehaviourActionId[] {
     return COMPATIBLE[trigger].filter((action) => {
-      if (action === 'addToVariable' && numericVariables.length === 0) return false;
+      if ((action === 'addToVariable' || action === 'changeVariable') && numericVariables.length === 0) return false;
       if (action === 'changeScene' && project.scenes.length === 0) return false;
       return true;
     });
@@ -169,9 +257,15 @@
       case 'onCollide':
       case 'onTriggerEnter':
       case 'onTriggerExit':
-        return { type: builderTrigger, tag: builderTag.trim() };
+        return { type: builderTrigger, tag: builderTag.trim() || 'goal' };
+      case 'onVariableChanged':
+        return { type: 'onVariableChanged', variable: resolveVariable() };
+      case 'onTimer':
+        return { type: 'onTimer', seconds: Number(builderTimerSeconds) };
+      case 'onEvent':
+        return { type: 'onEvent', name: builderEvent.trim() || 'opened' };
       default:
-        return { type: builderTrigger };
+        return { type: builderTrigger } as BehaviourTriggerDto;
     }
   }
 
@@ -224,6 +318,33 @@
         };
       case 'cameraFollow':
         return { type: 'cameraFollow', target: builderFollow.trim() || 'player' };
+      case 'changeVariable':
+        return {
+          type: 'changeVariable',
+          variable: resolveVariable(),
+          op: builderVarOp,
+          value: Number(builderValue),
+          ...(builderVarOp === 'random' ? { valueMax: Number(builderValueMax) } : {}),
+        };
+      case 'wait':
+        return { type: 'wait', seconds: Number(builderWait) };
+      case 'tweenTo':
+        return {
+          type: 'tweenTo',
+          x: Number(builderTweenX),
+          y: Number(builderTweenY),
+          duration: Number(builderTweenDuration),
+        };
+      case 'spawn':
+        return {
+          type: 'spawn',
+          entity: resolveSpawnEntity(),
+          x: Number(builderSpawnX),
+          y: Number(builderSpawnY),
+          spread: Number(builderSpawnSpread),
+        };
+      case 'broadcastEvent':
+        return { type: 'broadcastEvent', name: builderEvent.trim() || 'opened' };
     }
   }
 
@@ -235,6 +356,21 @@
         trigger.type === 'onTriggerExit') &&
       trigger.tag.trim() === ''
     ) {
+      return false;
+    }
+    if (
+      trigger.type === 'onVariableChanged' &&
+      !numericVariables.some((variable) => variable.id === trigger.variable)
+    ) {
+      return false;
+    }
+    if (
+      trigger.type === 'onTimer' &&
+      (!Number.isFinite(trigger.seconds) || trigger.seconds <= 0 || trigger.seconds > 3600)
+    ) {
+      return false;
+    }
+    if (trigger.type === 'onEvent' && trigger.name.trim() === '') {
       return false;
     }
     const action = card.action;
@@ -295,6 +431,33 @@
         );
       case 'cameraFollow':
         return action.target.trim() !== '';
+      case 'changeVariable':
+        return (
+          numericVariables.some((variable) => variable.id === action.variable) &&
+          Number.isFinite(action.value) &&
+          (action.op !== 'random' ||
+            (Number.isFinite(action.valueMax ?? NaN) && (action.valueMax ?? 0) >= action.value)) &&
+          (action.op !== 'div' || Math.abs(action.value) > 1e-9)
+        );
+      case 'wait':
+        return Number.isFinite(action.seconds) && action.seconds >= 0 && action.seconds <= 3600;
+      case 'tweenTo':
+        return (
+          Number.isFinite(action.x) &&
+          Number.isFinite(action.y) &&
+          Number.isFinite(action.duration) &&
+          action.duration >= 0
+        );
+      case 'spawn':
+        return (
+          allEntities.some((entity) => entity.id === action.entity) &&
+          Number.isFinite(action.x) &&
+          Number.isFinite(action.y) &&
+          Number.isFinite(action.spread) &&
+          action.spread >= 0
+        );
+      case 'broadcastEvent':
+        return action.name.trim() !== '';
       default:
         return true;
     }
@@ -360,7 +523,22 @@
     if (type === 'onCollide' || type === 'onTriggerEnter' || type === 'onTriggerExit') {
       return { type, tag: builderTag.trim() || 'goal' };
     }
+    if (type === 'onVariableChanged') {
+      return { type, variable: resolveVariable() };
+    }
+    if (type === 'onTimer') return { type, seconds: 1 };
+    if (type === 'onEvent') return { type, name: 'opened' };
     return { type };
+  }
+
+  function resolveSpawnEntity(): number {
+    if (
+      builderSpawnEntity !== null &&
+      allEntities.some((entity) => entity.id === builderSpawnEntity)
+    ) {
+      return builderSpawnEntity;
+    }
+    return allEntities[0]?.id ?? 0;
   }
 
   function defaultActionFor(type: BehaviourActionId): BehaviourActionDto {
@@ -395,6 +573,16 @@
         return { type, zoom: 1.2, duration: 0.4 };
       case 'cameraFollow':
         return { type, target: 'player' };
+      case 'changeVariable':
+        return { type, variable: resolveVariable(), op: 'add', value: 1 };
+      case 'wait':
+        return { type, seconds: 0.5 };
+      case 'tweenTo':
+        return { type, x: 320, y: 240, duration: 0.6 };
+      case 'spawn':
+        return { type, entity: resolveSpawnEntity(), x: 640, y: 400, spread: 0 };
+      case 'broadcastEvent':
+        return { type, name: 'opened' };
     }
   }
 
@@ -440,6 +628,80 @@
       trigger: { type: 'onKeyPressed', action },
       action: card.action,
     });
+  }
+
+  function setCardTriggerPatch(index: number, patch: Record<string, number | string>): void {
+    if (!behaviour) return;
+    const card = behaviour.cards[index];
+    if (!card) return;
+    updateCard(index, {
+      trigger: { ...card.trigger, ...patch } as BehaviourTriggerDto,
+      action: card.action,
+    });
+  }
+
+  function uniqueVariableName(): string {
+    let index = project.variables.length + 1;
+    while (project.variables.some((variable) => variable.name === `var${index}`)) index += 1;
+    return `var${index}`;
+  }
+
+  function addVariable(): void {
+    const variable: VariableDto = {
+      id: project.nextId,
+      name: uniqueVariableName(),
+      scope: { kind: 'global' },
+      value: { type: 'number', value: 0 },
+      persistent: false,
+    };
+    void onApply(
+      [{ type: 'setVariable', variable }],
+      `ساختن متغیر «${variable.name}»`,
+      `Create variable "${variable.name}"`,
+    );
+  }
+
+  function updateVariable(variable: VariableDto, patch: Partial<VariableDto>, label: string): void {
+    const next: VariableDto = { ...variable, ...patch };
+    void onApply(
+      [{ type: 'setVariable', variable: next }],
+      `تغییر ${label} «${next.name}»`,
+      `Edit ${label} "${next.name}"`,
+    );
+  }
+
+  function setVariableType(variable: VariableDto, type: VariableDto['value']['type']): void {
+    const value =
+      type === 'number'
+        ? { type: 'number' as const, value: 0 }
+        : type === 'bool'
+          ? { type: 'bool' as const, value: false }
+          : type === 'text'
+            ? { type: 'text' as const, value: '' }
+            : { type: 'list' as const, value: [] };
+    updateVariable(variable, { value }, copy.variableType);
+  }
+
+  function listValue(variable: VariableDto): number[] {
+    return variable.value.type === 'list' ? variable.value.value : [];
+  }
+
+  function parseListValue(raw: string): number[] | null {
+    const parts = raw
+      .split(/[,،\s]+/)
+      .map((part) => part.trim())
+      .filter((part) => part !== '');
+    const values = parts.map(Number);
+    if (values.some((value) => !Number.isFinite(value))) return null;
+    return values.slice(0, 1000);
+  }
+
+  function deleteVariable(variable: VariableDto): void {
+    void onApply(
+      [{ type: 'removeVariable', variable }],
+      `حذف متغیر «${variable.name}»`,
+      `Delete variable "${variable.name}"`,
+    );
   }
 
   function addBuilderCard(): void {
@@ -502,6 +764,145 @@
     <span class="target-dot" aria-hidden="true"></span>
     <span>{selectedEntityName ?? copy.targetGlobal}</span>
   </div>
+
+  <section class="variable-editor" data-testid="variable-editor">
+    <div class="variable-head">
+      <h4>{copy.variablesTitle}</h4>
+      <button type="button" class="variable-add" data-testid="variable-add" onclick={addVariable}>
+        <Icon name="plus" size={13} />
+        <span>{copy.addVariable}</span>
+      </button>
+    </div>
+    {#each project.variables as variable, index (variable.id)}
+      <div class="variable-row" data-testid="variable-row-{index}">
+        <input
+          type="text"
+          value={variable.name}
+          data-testid="variable-name-{index}"
+          aria-label={copy.variableName}
+          onchange={(event) => {
+            const name = event.currentTarget.value.trim();
+            if (name !== '' && name !== variable.name) {
+              updateVariable(variable, { name }, copy.variableName);
+            }
+          }}
+        />
+        <select
+          value={variable.value.type}
+          data-testid="variable-type-{index}"
+          aria-label={copy.variableType}
+          onchange={(event) =>
+            setVariableType(variable, event.currentTarget.value as VariableDto['value']['type'])}
+        >
+          {#each ['number', 'bool', 'text', 'list'] as const as type (type)}
+            <option value={type}>{copy.varTypes[type]}</option>
+          {/each}
+        </select>
+        <select
+          value={variable.scope.kind === 'scene' ? `scene:${variable.scope.scene}` : 'global'}
+          data-testid="variable-scope-{index}"
+          aria-label={copy.variableScope}
+          onchange={(event) => {
+            const raw = event.currentTarget.value;
+            if (raw === 'global') {
+              updateVariable(variable, { scope: { kind: 'global' } }, copy.variableScope);
+            } else {
+              const scene = Number(raw.slice(6));
+              if (project.scenes.some((item) => item.id === scene)) {
+                updateVariable(variable, { scope: { kind: 'scene', scene } }, copy.variableScope);
+              }
+            }
+          }}
+        >
+          <option value="global">{copy.scopeGlobal}</option>
+          {#each project.scenes as scene (scene.id)}
+            <option value="scene:{scene.id}">{scene.name}</option>
+          {/each}
+        </select>
+        {#if variable.value.type === 'number'}
+          <input
+            type="number"
+            value={variable.value.value}
+            data-testid="variable-value-{index}"
+            aria-label={copy.variableValue}
+            onchange={(event) => {
+              const value = Number(event.currentTarget.value);
+              if (Number.isFinite(value)) {
+                updateVariable(variable, { value: { type: 'number', value } }, copy.variableValue);
+              }
+            }}
+          />
+        {:else if variable.value.type === 'bool'}
+          <label class="variable-bool">
+            <input
+              type="checkbox"
+              checked={variable.value.value}
+              data-testid="variable-value-{index}"
+              onchange={(event) =>
+                updateVariable(
+                  variable,
+                  { value: { type: 'bool', value: event.currentTarget.checked } },
+                  copy.variableValue,
+                )}
+            />
+            <span>{variable.value.value ? '✓' : '—'}</span>
+          </label>
+        {:else if variable.value.type === 'text'}
+          <input
+            type="text"
+            value={variable.value.value}
+            data-testid="variable-value-{index}"
+            aria-label={copy.variableValue}
+            onchange={(event) =>
+              updateVariable(
+                variable,
+                { value: { type: 'text', value: event.currentTarget.value } },
+                copy.variableValue,
+              )}
+          />
+        {:else}
+          <input
+            type="text"
+            value={listValue(variable).join(', ')}
+            data-testid="variable-value-{index}"
+            aria-label={copy.variableValue}
+            onchange={(event) => {
+              const parsed = parseListValue(event.currentTarget.value);
+              if (parsed) {
+                updateVariable(variable, { value: { type: 'list', value: parsed } }, copy.variableValue);
+              } else {
+                event.currentTarget.value = listValue(variable).join(', ');
+              }
+            }}
+          />
+        {/if}
+        <label class="variable-persist">
+          <input
+            type="checkbox"
+            checked={variable.persistent ?? false}
+            data-testid="variable-persistent-{index}"
+            onchange={(event) =>
+              updateVariable(
+                variable,
+                { persistent: event.currentTarget.checked },
+                copy.persistent,
+              )}
+            />
+          <span>{copy.persistent}</span>
+        </label>
+        <button
+          type="button"
+          class="variable-delete"
+          data-testid="variable-delete-{index}"
+          aria-label={copy.deleteVariable}
+          title={copy.deleteVariable}
+          onclick={() => deleteVariable(variable)}
+        >
+          <Icon name="trash" size={12} />
+        </button>
+      </div>
+    {/each}
+  </section>
 
   {#if !behaviour}
     <button
@@ -573,6 +974,43 @@
                 aria-label={copy.tag}
                 placeholder={copy.tag}
                 onchange={(event) => setCardTag(index, event.currentTarget.value)}
+              />
+            {:else if card.trigger.type === 'onVariableChanged'}
+              <select
+                data-testid="card-{index}-trigger-variable"
+                value={card.trigger.variable}
+                aria-label={copy.variable}
+                onchange={(event) =>
+                  setCardTriggerPatch(index, { variable: Number(event.currentTarget.value) })}
+              >
+                {#each numericVariables as variable (variable.id)}
+                  <option value={variable.id}>{variable.name}</option>
+                {/each}
+              </select>
+            {:else if card.trigger.type === 'onTimer'}
+              <input
+                type="number"
+                min="0.05"
+                step="0.1"
+                value={card.trigger.seconds}
+                data-testid="card-{index}-trigger-seconds"
+                aria-label={copy.timerSeconds}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value > 0) {
+                    setCardTriggerPatch(index, { seconds: value });
+                  }
+                }}
+              />
+            {:else if card.trigger.type === 'onEvent'}
+              <input
+                type="text"
+                value={card.trigger.name}
+                data-testid="card-{index}-trigger-event"
+                aria-label={copy.eventName}
+                placeholder={copy.eventName}
+                onchange={(event) =>
+                  setCardTriggerPatch(index, { name: event.currentTarget.value.trim() || 'opened' })}
               />
             {/if}
           </div>
@@ -739,6 +1177,148 @@
                   }
                 }}
               />
+            {:else if card.action.type === 'changeVariable'}
+              <select
+                data-testid="card-{index}-cv-variable"
+                value={card.action.variable}
+                aria-label={copy.variable}
+                onchange={(event) =>
+                  setCardActionPatch(index, { variable: Number(event.currentTarget.value) })}
+              >
+                {#each numericVariables as variable (variable.id)}
+                  <option value={variable.id}>{variable.name}</option>
+                {/each}
+              </select>
+              <select
+                data-testid="card-{index}-cv-op"
+                value={card.action.op}
+                aria-label={copy.varOp}
+                onchange={(event) => setCardActionPatch(index, { op: event.currentTarget.value })}
+              >
+                {#each ['set', 'add', 'sub', 'mul', 'div', 'random'] as const as op (op)}
+                  <option value={op}>{copy.varOps[op]}</option>
+                {/each}
+              </select>
+              <input
+                type="number"
+                value={card.action.value}
+                data-testid="card-{index}-cv-value"
+                aria-label={copy.value}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { value });
+                }}
+              />
+              {#if card.action.op === 'random'}
+                <input
+                  type="number"
+                  value={card.action.valueMax ?? card.action.value}
+                  data-testid="card-{index}-cv-max"
+                  aria-label={copy.valueMax}
+                  onchange={(event) => {
+                    const value = Number(event.currentTarget.value);
+                    if (Number.isFinite(value)) setCardActionPatch(index, { valueMax: value });
+                  }}
+                />
+              {/if}
+            {:else if card.action.type === 'wait'}
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={card.action.seconds}
+                data-testid="card-{index}-wait"
+                aria-label={copy.waitSeconds}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) setCardActionPatch(index, { seconds: value });
+                }}
+              />
+            {:else if card.action.type === 'tweenTo'}
+              <input
+                type="number"
+                value={card.action.x}
+                data-testid="card-{index}-tween-x"
+                aria-label={copy.x}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { x: value });
+                }}
+              />
+              <input
+                type="number"
+                value={card.action.y}
+                data-testid="card-{index}-tween-y"
+                aria-label={copy.y}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { y: value });
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.1"
+                value={card.action.duration}
+                data-testid="card-{index}-tween-duration"
+                aria-label={copy.tweenDuration}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) setCardActionPatch(index, { duration: value });
+                }}
+              />
+            {:else if card.action.type === 'spawn'}
+              <select
+                data-testid="card-{index}-spawn-entity"
+                value={card.action.entity}
+                aria-label={copy.spawnEntity}
+                onchange={(event) =>
+                  setCardActionPatch(index, { entity: Number(event.currentTarget.value) })}
+              >
+                {#each allEntities as entity (entity.id)}
+                  <option value={entity.id}>{entity.name}</option>
+                {/each}
+              </select>
+              <input
+                type="number"
+                value={card.action.x}
+                data-testid="card-{index}-spawn-x"
+                aria-label={copy.x}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { x: value });
+                }}
+              />
+              <input
+                type="number"
+                value={card.action.y}
+                data-testid="card-{index}-spawn-y"
+                aria-label={copy.y}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value)) setCardActionPatch(index, { y: value });
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                value={card.action.spread}
+                data-testid="card-{index}-spawn-spread"
+                aria-label={copy.spawnSpread}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) setCardActionPatch(index, { spread: value });
+                }}
+              />
+            {:else if card.action.type === 'broadcastEvent'}
+              <input
+                type="text"
+                value={card.action.name}
+                data-testid="card-{index}-event-name"
+                aria-label={copy.eventName}
+                onchange={(event) =>
+                  setCardActionPatch(index, { name: event.currentTarget.value.trim() || 'opened' })}
+              />
             {:else if card.action.type === 'cameraShake'}
               <input
                 type="number"
@@ -903,6 +1483,45 @@
               }}
             />
           </label>
+        {:else if builderTrigger === 'onVariableChanged'}
+          <label class="inline-field">
+            <span>{copy.variable}</span>
+            <select
+              data-testid="builder-trigger-variable"
+              value={resolveVariable()}
+              onchange={(event) => {
+                builderVariable = Number(event.currentTarget.value);
+              }}
+            >
+              {#each numericVariables as variable (variable.id)}
+                <option value={variable.id}>{variable.name}</option>
+              {/each}
+            </select>
+          </label>
+        {:else if builderTrigger === 'onTimer'}
+          <label class="inline-field">
+            <span>{copy.timerSeconds}</span>
+            <input
+              type="number"
+              min="0.05"
+              step="0.1"
+              data-testid="builder-timer-seconds"
+              value={builderTimerSeconds}
+              oninput={(event) => updateBuilderNumber((v) => (builderTimerSeconds = v), event)}
+            />
+          </label>
+        {:else if builderTrigger === 'onEvent'}
+          <label class="inline-field">
+            <span>{copy.eventName}</span>
+            <input
+              type="text"
+              data-testid="builder-event"
+              value={builderEvent}
+              oninput={(event) => {
+                builderEvent = event.currentTarget.value;
+              }}
+            />
+          </label>
         {/if}
       </div>
       <div class="builder-block">
@@ -1056,6 +1675,124 @@
               data-testid="builder-crossfade"
               value={builderCrossfade}
               oninput={(event) => updateBuilderNumber((v) => (builderCrossfade = v), event)}
+            />
+          </label>
+        {/if}
+        {#if builderAction === 'changeVariable'}
+          <label class="inline-field">
+            <span>{copy.variable}</span>
+            <select
+              data-testid="builder-cv-variable"
+              value={resolveVariable()}
+              onchange={(event) => {
+                builderVariable = Number(event.currentTarget.value);
+              }}
+            >
+              {#each numericVariables as variable (variable.id)}
+                <option value={variable.id}>{variable.name}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="inline-field">
+            <span>{copy.varOp}</span>
+            <select
+              data-testid="builder-cv-op"
+              value={builderVarOp}
+              onchange={(event) => {
+                builderVarOp = event.currentTarget.value as typeof builderVarOp;
+              }}
+            >
+              {#each ['set', 'add', 'sub', 'mul', 'div', 'random'] as const as op (op)}
+                <option value={op}>{copy.varOps[op]}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="inline-field">
+            <span>{copy.value}</span>
+            <input
+              type="number"
+              data-testid="builder-cv-value"
+              value={builderValue}
+              oninput={(event) => updateBuilderNumber((v) => (builderValue = v), event)}
+            />
+          </label>
+          {#if builderVarOp === 'random'}
+            <label class="inline-field">
+              <span>{copy.valueMax}</span>
+              <input
+                type="number"
+                data-testid="builder-cv-max"
+                value={builderValueMax}
+                oninput={(event) => updateBuilderNumber((v) => (builderValueMax = v), event)}
+              />
+            </label>
+          {/if}
+        {/if}
+        {#if builderAction === 'wait'}
+          <label class="inline-field">
+            <span>{copy.waitSeconds}</span>
+            <input
+              type="number"
+              min="0"
+              step="0.1"
+              data-testid="builder-wait"
+              value={builderWait}
+              oninput={(event) => updateBuilderNumber((v) => (builderWait = v), event)}
+            />
+          </label>
+        {/if}
+        {#if builderAction === 'tweenTo'}
+          <label class="inline-field">
+            <span>{copy.x}</span>
+            <input type="number" data-testid="builder-tween-x" value={builderTweenX} oninput={(event) => updateBuilderNumber((v) => (builderTweenX = v), event)} />
+          </label>
+          <label class="inline-field">
+            <span>{copy.y}</span>
+            <input type="number" data-testid="builder-tween-y" value={builderTweenY} oninput={(event) => updateBuilderNumber((v) => (builderTweenY = v), event)} />
+          </label>
+          <label class="inline-field">
+            <span>{copy.tweenDuration}</span>
+            <input type="number" min="0" step="0.1" data-testid="builder-tween-duration" value={builderTweenDuration} oninput={(event) => updateBuilderNumber((v) => (builderTweenDuration = v), event)} />
+          </label>
+        {/if}
+        {#if builderAction === 'spawn'}
+          <label class="inline-field">
+            <span>{copy.spawnEntity}</span>
+            <select
+              data-testid="builder-spawn-entity"
+              value={resolveSpawnEntity()}
+              onchange={(event) => {
+                builderSpawnEntity = Number(event.currentTarget.value);
+              }}
+            >
+              {#each allEntities as entity (entity.id)}
+                <option value={entity.id}>{entity.name}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="inline-field">
+            <span>{copy.x}</span>
+            <input type="number" data-testid="builder-spawn-x" value={builderSpawnX} oninput={(event) => updateBuilderNumber((v) => (builderSpawnX = v), event)} />
+          </label>
+          <label class="inline-field">
+            <span>{copy.y}</span>
+            <input type="number" data-testid="builder-spawn-y" value={builderSpawnY} oninput={(event) => updateBuilderNumber((v) => (builderSpawnY = v), event)} />
+          </label>
+          <label class="inline-field">
+            <span>{copy.spawnSpread}</span>
+            <input type="number" min="0" data-testid="builder-spawn-spread" value={builderSpawnSpread} oninput={(event) => updateBuilderNumber((v) => (builderSpawnSpread = v), event)} />
+          </label>
+        {/if}
+        {#if builderAction === 'broadcastEvent'}
+          <label class="inline-field">
+            <span>{copy.eventName}</span>
+            <input
+              type="text"
+              data-testid="builder-event-name"
+              value={builderEvent}
+              oninput={(event) => {
+                builderEvent = event.currentTarget.value;
+              }}
             />
           </label>
         {/if}
@@ -1361,5 +2098,81 @@
     background: rgb(255 93 93 / 0.12);
     color: var(--bad);
     font-size: 11px;
+  }
+
+  .variable-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: rgb(17 20 30 / 0.7);
+  }
+  .variable-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .variable-head h4 {
+    margin: 0;
+    font-size: 12px;
+  }
+  .variable-add,
+  .variable-delete {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #16233a;
+    color: inherit;
+    font: inherit;
+    font-size: 10px;
+    padding: 4px 7px;
+    cursor: pointer;
+  }
+  .variable-delete {
+    color: #ffb4c0;
+  }
+  .variable-row {
+    display: grid;
+    grid-template-columns: 1fr 0.9fr;
+    gap: 4px;
+    padding: 5px;
+    border-radius: 8px;
+    background: #0b1220;
+    font-size: 11px;
+  }
+  .variable-row input[type='text'],
+  .variable-row input[type='number'],
+  .variable-row select {
+    width: 100%;
+    min-width: 0;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #121a2b;
+    color: var(--text);
+    font: inherit;
+    font-size: 11px;
+    padding: 4px 5px;
+  }
+  .variable-persist {
+    grid-column: 1 / 2;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .variable-bool {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .variable-delete {
+    justify-self: end;
   }
 </style>

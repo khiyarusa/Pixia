@@ -22,7 +22,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 9;
+export const RUNTIME_ABI_VERSION = 10;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -96,7 +96,11 @@ export interface BakedScene {
 export interface BakedVariable {
   id: number;
   name: string;
-  value: { type: 'number'; value: number } | { type: 'bool'; value: boolean } | { type: 'text'; value: string };
+  value:
+    | { type: 'number'; value: number }
+    | { type: 'bool'; value: boolean }
+    | { type: 'text'; value: string }
+    | { type: 'list'; value: number[] };
 }
 
 export interface BakedBakedCard {
@@ -180,6 +184,8 @@ interface RuntimeWasmExports {
   pixia_runtime_sound_emitter_volume: (index: number) => number;
   pixia_runtime_sound_emitter_pan: (index: number) => number;
   pixia_runtime_sound_emitter_loop: (index: number) => number;
+  pixia_runtime_variables_json: () => number;
+  pixia_runtime_variables_free: (ptr: number, len: number) => void;
   pixia_runtime_ui_bindings: () => number;
   pixia_runtime_ui_free: (ptr: number, len: number) => void;
   pixia_runtime_ui_action: (widgetId: number) => number;
@@ -292,6 +298,7 @@ export interface RuntimeEngine {
   soundEmitterVolume(index: number): number;
   soundEmitterPan(index: number): number;
   soundEmitterLoop(index: number): boolean;
+  variablesJson(): string;
   uiBindings(): string;
   uiAction(widgetId: number): number;
   uiPaused(): boolean;
@@ -386,6 +393,16 @@ export async function compileRuntime(
     soundEmitterVolume: (index: number) => wasm.pixia_runtime_sound_emitter_volume(index),
     soundEmitterPan: (index: number) => wasm.pixia_runtime_sound_emitter_pan(index),
     soundEmitterLoop: (index: number) => wasm.pixia_runtime_sound_emitter_loop(index) !== 0,
+    variablesJson: () => {
+      const ptr = wasm.pixia_runtime_variables_json();
+      if (ptr === 0) return '{\"variables\":[]}';
+      const view = new DataView(wasm.memory.buffer);
+      const len = view.getUint32(ptr, true);
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr + 4, len);
+      const text = new TextDecoder().decode(bytes);
+      wasm.pixia_runtime_variables_free(ptr, 4 + len);
+      return text;
+    },
     uiBindings: () => {
       const ptr = wasm.pixia_runtime_ui_bindings();
       if (ptr === 0) return '{}';
@@ -1576,6 +1593,10 @@ export class RuntimeShell {
     this.renderer.render(this.prev, this.current, 0, 0);
     this.syncAudio();
     this.onStats(this.collectStats(0, 0, 0));
+  }
+
+  variablesJson(): string {
+    return this.engine.variablesJson();
   }
 
   uiBindings(): string {

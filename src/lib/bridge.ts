@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 5;
+export const IR_SCHEMA_VERSION = 6;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -236,13 +236,15 @@ export type VariableScopeDto =
 export type VariableValueDto =
   | { type: 'number'; value: number }
   | { type: 'bool'; value: boolean }
-  | { type: 'text'; value: string };
+  | { type: 'text'; value: string }
+  | { type: 'list'; value: number[] };
 
 export interface VariableDto {
   id: IdDto;
   name: string;
   scope: VariableScopeDto;
   value: VariableValueDto;
+  persistent?: boolean;
 }
 
 export type BehaviourTriggerDto =
@@ -253,7 +255,10 @@ export type BehaviourTriggerDto =
   | { type: 'onTriggerEnter'; tag: string }
   | { type: 'onTriggerExit'; tag: string }
   | { type: 'onCollect' }
-  | { type: 'onHealthZero' };
+  | { type: 'onHealthZero' }
+  | { type: 'onVariableChanged'; variable: IdDto }
+  | { type: 'onTimer'; seconds: number }
+  | { type: 'onEvent'; name: string };
 
 export type BehaviourActionDto =
   | { type: 'moveWithKeys'; speed: number }
@@ -265,6 +270,17 @@ export type BehaviourActionDto =
   | { type: 'playSound'; clip: string; volume: number }
   | { type: 'stopSound'; clip: string }
   | { type: 'playMusic'; clip: string; crossfade: number }
+  | {
+      type: 'changeVariable';
+      variable: IdDto;
+      op: 'set' | 'add' | 'sub' | 'mul' | 'div' | 'random';
+      value: number;
+      valueMax?: number;
+    }
+  | { type: 'wait'; seconds: number }
+  | { type: 'tweenTo'; x: number; y: number; duration: number }
+  | { type: 'spawn'; entity: IdDto; x: number; y: number; spread: number }
+  | { type: 'broadcastEvent'; name: string }
   | { type: 'destroySelf' }
   | { type: 'patrol'; speed: number }
   | { type: 'cameraShake'; strength: number; duration: number }
@@ -484,7 +500,9 @@ export type CommandDto =
   | { type: 'setSceneMusic'; scene: IdDto; music: IdDto | null }
   | { type: 'addUiScreen'; screen: UiScreenDto }
   | { type: 'removeUiScreen'; screen: UiScreenDto; restoreNextId?: number }
-  | { type: 'setUiScreen'; screen: UiScreenDto };
+  | { type: 'setUiScreen'; screen: UiScreenDto }
+  | { type: 'setVariable'; variable: VariableDto }
+  | { type: 'removeVariable'; variable: VariableDto; restoreNextId?: number };
 
 export type ChangeKindDto =
   | 'entityCreated'
@@ -520,7 +538,10 @@ export type ChangeKindDto =
   | 'sceneMusicUpdated'
   | 'uiScreenAdded'
   | 'uiScreenRemoved'
-  | 'uiScreenUpdated';
+  | 'uiScreenUpdated'
+  | 'variableAdded'
+  | 'variableUpdated'
+  | 'variableRemoved';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -534,6 +555,7 @@ export interface ChangeEventDto {
   animationId?: IdDto;
   stateMachineId?: IdDto;
   uiScreenId?: IdDto;
+  variableId?: IdDto;
 }
 
 export interface TransactionDto {
@@ -880,8 +902,11 @@ export function isVariableDto(value: unknown): value is VariableDto {
   const valueOk =
     (value.value.type === 'number' && isFiniteNumber(value.value.value)) ||
     (value.value.type === 'bool' && isBool(value.value.value)) ||
-    (value.value.type === 'text' && isString(value.value.value));
-  return valueOk;
+    (value.value.type === 'text' && isString(value.value.value)) ||
+    (value.value.type === 'list' &&
+      Array.isArray(value.value.value) &&
+      value.value.value.every(isFiniteNumber));
+  return valueOk && (value.persistent === undefined || isBool(value.persistent));
 }
 
 export function isBehaviourTriggerDto(value: unknown): value is BehaviourTriggerDto {
@@ -898,6 +923,12 @@ export function isBehaviourTriggerDto(value: unknown): value is BehaviourTrigger
     case 'onTriggerEnter':
     case 'onTriggerExit':
       return isString(value.tag);
+    case 'onVariableChanged':
+      return isFiniteNumber(value.variable);
+    case 'onTimer':
+      return isFiniteNumber(value.seconds);
+    case 'onEvent':
+      return isString(value.name);
     default:
       return false;
   }
@@ -925,6 +956,28 @@ export function isBehaviourActionDto(value: unknown): value is BehaviourActionDt
       return isString(value.clip);
     case 'playMusic':
       return isString(value.clip) && isFiniteNumber(value.crossfade);
+    case 'changeVariable':
+      return (
+        isFiniteNumber(value.variable) &&
+        ['set', 'add', 'sub', 'mul', 'div', 'random'].includes(String(value.op)) &&
+        isFiniteNumber(value.value) &&
+        (value.valueMax === undefined || isFiniteNumber(value.valueMax))
+      );
+    case 'wait':
+      return isFiniteNumber(value.seconds);
+    case 'tweenTo':
+      return (
+        isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.duration)
+      );
+    case 'spawn':
+      return (
+        isFiniteNumber(value.entity) &&
+        isFiniteNumber(value.x) &&
+        isFiniteNumber(value.y) &&
+        isFiniteNumber(value.spread)
+      );
+    case 'broadcastEvent':
+      return isString(value.name);
     case 'patrol':
       return isFiniteNumber(value.speed);
     case 'cameraShake':
@@ -1275,6 +1328,13 @@ export function isCommandDto(value: unknown): value is CommandDto {
       );
     case 'setUiScreen':
       return isUiScreenDto(value.screen);
+    case 'setVariable':
+      return isVariableDto(value.variable);
+    case 'removeVariable':
+      return (
+        isVariableDto(value.variable) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
     default:
       return false;
   }

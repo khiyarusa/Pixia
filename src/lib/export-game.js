@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 9;
+  var ABI = 10;
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
   var VERTEX_FLOATS = 8;

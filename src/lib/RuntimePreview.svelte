@@ -38,6 +38,8 @@
   let audioEngine: GameAudio | null = null;
   let uiController: GameUiController | null = null;
   let uiMasterVolume = 1;
+  let watchOpen = $state(false);
+  let watchRows = $state<Array<{ index: number; name: string; type: string; text: string }>>([]);
 
   function buildUiCopy(): UiCopy {
     const e = COPY[lang].editor;
@@ -79,6 +81,18 @@
       (window as Window & { __PIXIA_FREEZE_RUNTIME__?: boolean }).__PIXIA_FREEZE_RUNTIME__ ===
         true
     );
+  }
+
+  function refreshWatch(): void {
+    if (!watchOpen || !runtimeRef) return;
+    try {
+      const parsed = JSON.parse(runtimeRef.variablesJson()) as {
+        variables?: Array<{ index: number; name: string; type: string; text: string }>;
+      };
+      watchRows = parsed.variables ?? [];
+    } catch {
+      watchRows = [];
+    }
   }
 
   function stopMusic(): void {
@@ -168,6 +182,7 @@
           stats = next;
           rendererKind = next.renderer;
           uiController?.refresh();
+          if (watchOpen) refreshWatch();
           if (next.goalReached) runtime.stop();
         },
         (camera) => {
@@ -264,6 +279,10 @@
       if (event.key === 'F9') {
         event.preventDefault();
         overlayVisible = !overlayVisible;
+      } else if (event.key === 'F8') {
+        event.preventDefault();
+        watchOpen = !watchOpen;
+        if (watchOpen) refreshWatch();
       } else if ((event.key === 'p' || event.key === 'P') && started && ready && runtimeRef) {
         event.preventDefault();
         runtimeRef.togglePause();
@@ -333,6 +352,26 @@
       <div class="loading-card error">
         <span class="loading-text">{t.runtimeError}</span>
       </div>
+    </div>
+  {/if}
+
+  {#if ready && watchOpen}
+    <div class="runtime-watch" data-testid="runtime-watch" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+      <div class="watch-head">
+        <strong>{t.runtimeWatchTitle}</strong>
+        <span>{t.runtimeWatchHint}</span>
+      </div>
+      {#if watchRows.length === 0}
+        <p class="watch-empty">—</p>
+      {:else}
+        {#each watchRows as row (row.index)}
+          <div class="watch-row" data-testid="watch-var-{row.index}">
+            <span class="watch-name">{row.name}</span>
+            <em>{row.type}</em>
+            <strong>{row.text}</strong>
+          </div>
+        {/each}
+      {/if}
     </div>
   {/if}
 
@@ -500,4 +539,63 @@
     }
   }
 
+
+  .runtime-watch {
+    position: absolute;
+    top: 54px;
+    inset-inline-end: 12px;
+    z-index: 5;
+    display: grid;
+    gap: 4px;
+    min-width: 190px;
+    max-width: 300px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgb(20 22 29 / 0.92);
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .watch-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 2px;
+  }
+  .watch-head strong {
+    color: var(--accent);
+  }
+  .watch-head span {
+    font-size: 10px;
+  }
+  .watch-row {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 6px;
+    align-items: baseline;
+  }
+  .watch-name {
+    color: var(--text);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .watch-row em {
+    font-style: normal;
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .watch-row strong {
+    color: #8fe3ff;
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .watch-empty {
+    margin: 0;
+    text-align: center;
+  }
 </style>

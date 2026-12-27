@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// Version of the typed Tauri bridge message schema (docs/01, stage 01).
 pub const BRIDGE_SCHEMA_VERSION: u32 = 1;
@@ -383,14 +383,33 @@ impl Project {
                     name: variable.name.clone(),
                 });
             }
-            if let VariableValue::Number(n) = variable.value {
-                if !n.is_finite() {
-                    return Err(ValidationError::InvalidComponent {
-                        entity: variable.id,
-                        path: format!("variable.{}.value", variable.name),
-                        reason: "must be finite".to_string(),
-                    });
+            match &variable.value {
+                VariableValue::Number(n) => {
+                    if !n.is_finite() {
+                        return Err(ValidationError::InvalidComponent {
+                            entity: variable.id,
+                            path: format!("variable.{}.value", variable.name),
+                            reason: "must be finite".to_string(),
+                        });
+                    }
                 }
+                VariableValue::List(items) => {
+                    if items.len() > 1000 {
+                        return Err(ValidationError::InvalidComponent {
+                            entity: variable.id,
+                            path: format!("variable.{}.value", variable.name),
+                            reason: "list is too long".to_string(),
+                        });
+                    }
+                    if items.iter().any(|item| !item.is_finite()) {
+                        return Err(ValidationError::InvalidComponent {
+                            entity: variable.id,
+                            path: format!("variable.{}.value", variable.name),
+                            reason: "list items must be finite".to_string(),
+                        });
+                    }
+                }
+                VariableValue::Bool(_) | VariableValue::Text(_) => {}
             }
         }
 
@@ -524,7 +543,15 @@ impl Project {
                 }
             }
             for (index, card) in behaviour.cards.iter().enumerate() {
-                validate_behaviour_card(behaviour.id, index, card, &scene_ids, &variable_ids)?;
+                validate_behaviour_card(
+                    behaviour.id,
+                    index,
+                    card,
+                    &scene_ids,
+                    &variable_ids,
+                    &numeric_variables,
+                    &entity_ids,
+                )?;
             }
         }
 
@@ -897,12 +924,15 @@ fn positive(owner: Id, path: &str, value: f32) -> Result<(), ValidationError> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_behaviour_card(
     behaviour: Id,
     card: usize,
     entry: &BehaviourCard,
     scene_ids: &BTreeSet<Id>,
     variable_ids: &BTreeSet<Id>,
+    numeric_variables: &BTreeSet<Id>,
+    entity_ids: &BTreeSet<Id>,
 ) -> Result<(), ValidationError> {
     let fail = |reason: String| ValidationError::InvalidBehaviour {
         behaviour,
@@ -927,6 +957,23 @@ fn validate_behaviour_card(
         | BehaviourTrigger::OnUpdate
         | BehaviourTrigger::OnCollect
         | BehaviourTrigger::OnHealthZero => {}
+        BehaviourTrigger::OnVariableChanged { variable } => {
+            if !numeric_variables.contains(variable) {
+                return Err(fail(format!(
+                    "trigger variable {variable} does not exist or is not numeric"
+                )));
+            }
+        }
+        BehaviourTrigger::OnTimer { seconds } => {
+            if !seconds.is_finite() || *seconds <= 0.0 || *seconds > 3600.0 {
+                return Err(fail("timer seconds must be between 0 and 3600".to_string()));
+            }
+        }
+        BehaviourTrigger::OnEvent { name } => {
+            if name.trim().is_empty() || name.len() > 60 {
+                return Err(fail("event name must not be empty".to_string()));
+            }
+        }
     }
     match &entry.action {
         BehaviourAction::MoveWithKeys { speed } => {
@@ -1028,6 +1075,68 @@ fn validate_behaviour_card(
         BehaviourAction::CameraFollow { target } => {
             if target.trim().is_empty() {
                 return Err(fail("camera follow target must not be empty".to_string()));
+            }
+        }
+        BehaviourAction::ChangeVariable {
+            variable,
+            op,
+            value,
+            value_max,
+        } => {
+            if !variable_ids.contains(variable) {
+                return Err(fail(format!("variable {variable} does not exist")));
+            }
+            if !numeric_variables.contains(variable) {
+                return Err(fail(format!("variable {variable} is not numeric")));
+            }
+            if !value.is_finite() {
+                return Err(fail("variable value must be finite".to_string()));
+            }
+            if matches!(op, VariableOp::Random) {
+                let Some(max) = value_max else {
+                    return Err(fail("random range needs a maximum value".to_string()));
+                };
+                if !max.is_finite() || max < value {
+                    return Err(fail("random range maximum must be >= minimum".to_string()));
+                }
+            }
+            if matches!(op, VariableOp::Div) && value.abs() < 1e-9 {
+                return Err(fail("division by zero is not allowed".to_string()));
+            }
+        }
+        BehaviourAction::Wait { seconds } => {
+            if !seconds.is_finite() || *seconds < 0.0 || *seconds > 3600.0 {
+                return Err(fail("wait seconds must be between 0 and 3600".to_string()));
+            }
+        }
+        BehaviourAction::TweenTo { x, y, duration } => {
+            if !x.is_finite() || !y.is_finite() {
+                return Err(fail("tween target must be finite".to_string()));
+            }
+            if !duration.is_finite() || *duration < 0.0 || *duration > 3600.0 {
+                return Err(fail(
+                    "tween duration must be between 0 and 3600".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::Spawn {
+            entity,
+            x,
+            y,
+            spread,
+        } => {
+            if !entity_ids.contains(entity) {
+                return Err(fail(format!("spawn entity {entity} does not exist")));
+            }
+            if !x.is_finite() || !y.is_finite() || !spread.is_finite() || *spread < 0.0 {
+                return Err(fail(
+                    "spawn target/spread must be finite and non-negative".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::BroadcastEvent { name } => {
+            if name.trim().is_empty() || name.len() > 60 {
+                return Err(fail("event name must not be empty".to_string()));
             }
         }
     }

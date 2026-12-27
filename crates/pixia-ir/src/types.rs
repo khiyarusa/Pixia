@@ -1404,6 +1404,8 @@ pub enum VariableValue {
     Number(f32),
     Bool(bool),
     Text(String),
+    #[serde(rename_all = "camelCase")]
+    List(Vec<f32>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1420,6 +1422,9 @@ pub struct Variable {
     pub name: String,
     pub scope: VariableScope,
     pub value: VariableValue,
+    /// Whether the value is saved between sessions (stage 18 save system).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub persistent: bool,
 }
 
 impl Variable {
@@ -1429,6 +1434,7 @@ impl Variable {
             name: name.into(),
             scope: VariableScope::Global,
             value,
+            persistent: false,
         }
     }
 }
@@ -1783,6 +1789,9 @@ pub enum BehaviourTrigger {
     OnTriggerExit { tag: String },
     OnCollect,
     OnHealthZero,
+    OnVariableChanged { variable: Id },
+    OnTimer { seconds: f32 },
+    OnEvent { name: String },
 }
 
 impl BehaviourTrigger {
@@ -1796,6 +1805,34 @@ impl BehaviourTrigger {
             Self::OnTriggerExit { .. } => "onTriggerExit",
             Self::OnCollect => "onCollect",
             Self::OnHealthZero => "onHealthZero",
+            Self::OnVariableChanged { .. } => "onVariableChanged",
+            Self::OnTimer { .. } => "onTimer",
+            Self::OnEvent { .. } => "onEvent",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum VariableOp {
+    #[default]
+    Set,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Random,
+}
+
+impl VariableOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Set => "set",
+            Self::Add => "add",
+            Self::Sub => "sub",
+            Self::Mul => "mul",
+            Self::Div => "div",
+            Self::Random => "random",
         }
     }
 }
@@ -1807,21 +1844,78 @@ impl BehaviourTrigger {
     rename_all_fields = "camelCase"
 )]
 pub enum BehaviourAction {
-    MoveWithKeys { speed: f32 },
-    Jump { power: f32 },
-    AddToVariable { variable: Id, amount: f32 },
-    TakeDamage { amount: f32 },
-    ChangeScene { scene: Id },
+    MoveWithKeys {
+        speed: f32,
+    },
+    Jump {
+        power: f32,
+    },
+    AddToVariable {
+        variable: Id,
+        amount: f32,
+    },
+    TakeDamage {
+        amount: f32,
+    },
+    ChangeScene {
+        scene: Id,
+    },
     ReachGoal,
-    PlaySound { clip: String, volume: f32 },
-    StopSound { clip: String },
-    PlayMusic { clip: String, crossfade: f32 },
+    PlaySound {
+        clip: String,
+        volume: f32,
+    },
+    StopSound {
+        clip: String,
+    },
+    PlayMusic {
+        clip: String,
+        crossfade: f32,
+    },
+    ChangeVariable {
+        variable: Id,
+        op: VariableOp,
+        value: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value_max: Option<f32>,
+    },
+    Wait {
+        seconds: f32,
+    },
+    TweenTo {
+        x: f32,
+        y: f32,
+        duration: f32,
+    },
+    Spawn {
+        entity: Id,
+        x: f32,
+        y: f32,
+        spread: f32,
+    },
+    BroadcastEvent {
+        name: String,
+    },
     DestroySelf,
-    Patrol { speed: f32 },
-    CameraShake { strength: f32, duration: f32 },
-    CameraPan { x: f32, y: f32, duration: f32 },
-    CameraZoom { zoom: f32, duration: f32 },
-    CameraFollow { target: String },
+    Patrol {
+        speed: f32,
+    },
+    CameraShake {
+        strength: f32,
+        duration: f32,
+    },
+    CameraPan {
+        x: f32,
+        y: f32,
+        duration: f32,
+    },
+    CameraZoom {
+        zoom: f32,
+        duration: f32,
+    },
+    CameraFollow {
+        target: String,
+    },
 }
 
 impl BehaviourAction {
@@ -1836,6 +1930,11 @@ impl BehaviourAction {
             Self::PlaySound { .. } => "playSound",
             Self::StopSound { .. } => "stopSound",
             Self::PlayMusic { .. } => "playMusic",
+            Self::ChangeVariable { .. } => "changeVariable",
+            Self::Wait { .. } => "wait",
+            Self::TweenTo { .. } => "tweenTo",
+            Self::Spawn { .. } => "spawn",
+            Self::BroadcastEvent { .. } => "broadcastEvent",
             Self::DestroySelf => "destroySelf",
             Self::Patrol { .. } => "patrol",
             Self::CameraShake { .. } => "cameraShake",

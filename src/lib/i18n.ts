@@ -12,7 +12,10 @@ export type BehaviourTriggerId =
   | 'onTriggerEnter'
   | 'onTriggerExit'
   | 'onCollect'
-  | 'onHealthZero';
+  | 'onHealthZero'
+  | 'onVariableChanged'
+  | 'onTimer'
+  | 'onEvent';
 export type BehaviourActionId =
   | 'moveWithKeys'
   | 'jump'
@@ -28,7 +31,12 @@ export type BehaviourActionId =
   | 'cameraShake'
   | 'cameraPan'
   | 'cameraZoom'
-  | 'cameraFollow';
+  | 'cameraFollow'
+  | 'changeVariable'
+  | 'wait'
+  | 'tweenTo'
+  | 'spawn'
+  | 'broadcastEvent';
 
 export interface BehaviourUiCopy {
   targetGlobal: string;
@@ -58,6 +66,29 @@ export interface BehaviourUiCopy {
   panY: string;
   zoom: string;
   followTarget: string;
+  x: string;
+  y: string;
+  timerSeconds: string;
+  eventName: string;
+  varOp: string;
+  value: string;
+  valueMax: string;
+  waitSeconds: string;
+  tweenDuration: string;
+  spawnEntity: string;
+  spawnSpread: string;
+  variablesTitle: string;
+  variableName: string;
+  variableType: string;
+  variableScope: string;
+  variableValue: string;
+  persistent: string;
+  addVariable: string;
+  deleteVariable: string;
+  scopeGlobal: string;
+  scopeScene: string;
+  varOps: Record<'set' | 'add' | 'sub' | 'mul' | 'div' | 'random', string>;
+  varTypes: Record<'number' | 'bool' | 'text' | 'list', string>;
   triggers: Record<BehaviourTriggerId, string>;
   actions: Record<BehaviourActionId, string>;
 }
@@ -446,6 +477,8 @@ export interface EditorCopy {
   runtimeStartSubtitle: string;
   runtimeStart: string;
   runtimeStartHint: string;
+  runtimeWatchTitle: string;
+  runtimeWatchHint: string;
   runtimeControls: string;
   runtimeWinTitle: string;
   runtimeWinSubtitle: string;
@@ -1014,6 +1047,8 @@ export const COPY: Record<Lang, Copy> = {
       runtimeStartSubtitle: 'دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.',
       runtimeStart: 'شروع بازی',
       runtimeStartHint: 'برای شروع بزن',
+      runtimeWatchTitle: 'نگاه متغیرها',
+      runtimeWatchHint: 'F8 برای باز و بسته کردن',
       runtimeControls: 'با کلیدهای جهت‌نما یا A/D بدو، Space بپر، Shift سریع‌تر بدو.',
       runtimeWinTitle: 'بردی!',
       runtimeWinSubtitle: 'هر دو مرحله رو تموم کردی.',
@@ -1162,6 +1197,29 @@ export const COPY: Record<Lang, Copy> = {
         panY: 'عمق هدف',
         zoom: 'زوم',
         followTarget: 'دنبال‌کننده',
+        x: 'افق',
+        y: 'عمق',
+        timerSeconds: 'چند ثانیه',
+        eventName: 'اسم رخداد',
+        varOp: 'چه حسابی',
+        value: 'مقدار',
+        valueMax: 'تا چقدر',
+        waitSeconds: 'مدت صبر (ثانیه)',
+        tweenDuration: 'مدت حرکت (ثانیه)',
+        spawnEntity: 'کدوم موجودیت',
+        spawnSpread: 'پخش تصادفی',
+        variablesTitle: 'متغیرها',
+        variableName: 'نام متغیر',
+        variableType: 'نوع',
+        variableScope: 'محدوده',
+        variableValue: 'مقدار اول',
+        persistent: 'توی ذخیره بمونه',
+        addVariable: 'متغیر تازه',
+        deleteVariable: 'حذف متغیر',
+        scopeGlobal: 'همهٔ بازی',
+        scopeScene: 'همین صحنه',
+        varOps: { set: 'بشه', add: 'اضافه بشه', sub: 'کم بشه', mul: 'ضرب بشه', div: 'تقسیم بشه', random: 'تصادفی' },
+        varTypes: { number: 'عدد', bool: 'درست/غلط', text: 'متن', list: 'لیست اعداد' },
         triggers: {
           onStart: 'بازی شروع بشه',
           onUpdate: 'هر لحظه',
@@ -1171,6 +1229,9 @@ export const COPY: Record<Lang, Copy> = {
           onTriggerExit: 'از محدوده بیاد بیرون',
           onCollect: 'سکه رو بگیره',
           onHealthZero: 'جونش تموم بشه',
+          onVariableChanged: 'مقدار متغیر عوض بشه',
+          onTimer: 'وقتش برسه',
+          onEvent: 'یه رخداد برسه',
         },
         actions: {
           moveWithKeys: 'با کلیدها حرکت کن',
@@ -1188,6 +1249,11 @@ export const COPY: Record<Lang, Copy> = {
           cameraPan: 'دوربین بره اون‌جا',
           cameraZoom: 'زوم دوربین عوض بشه',
           cameraFollow: 'دوربین دنبالش کنه',
+          changeVariable: 'متغیر رو حساب کن',
+          wait: 'یه کم صبر کن',
+          tweenTo: 'نرم بره اون‌جا',
+          spawn: 'ظاهر بشه',
+          broadcastEvent: 'رخداد بفرست',
         },
       },
     },
@@ -1651,6 +1717,8 @@ export const COPY: Record<Lang, Copy> = {
       runtimeStartSubtitle: 'Two short levels — grab the coins and reach the flag.',
       runtimeStart: 'Start game',
       runtimeStartHint: 'Tap to start',
+      runtimeWatchTitle: 'Variable watch',
+      runtimeWatchHint: 'F8 to toggle',
       runtimeControls: 'Run with ← → or A/D, jump with Space, hold Shift to sprint.',
       runtimeWinTitle: 'You win!',
       runtimeWinSubtitle: 'You cleared both levels.',
@@ -1799,6 +1867,29 @@ export const COPY: Record<Lang, Copy> = {
         panY: 'Target Y',
         zoom: 'Zoom',
         followTarget: 'Follow target',
+        x: 'X',
+        y: 'Y',
+        timerSeconds: 'Seconds',
+        eventName: 'Event name',
+        varOp: 'Operation',
+        value: 'Value',
+        valueMax: 'Up to',
+        waitSeconds: 'Wait (seconds)',
+        tweenDuration: 'Duration (seconds)',
+        spawnEntity: 'Entity to spawn',
+        spawnSpread: 'Random spread',
+        variablesTitle: 'Variables',
+        variableName: 'Variable name',
+        variableType: 'Type',
+        variableScope: 'Scope',
+        variableValue: 'Initial value',
+        persistent: 'Keep in save data',
+        addVariable: 'New variable',
+        deleteVariable: 'Delete variable',
+        scopeGlobal: 'Whole game',
+        scopeScene: 'This scene',
+        varOps: { set: 'set to', add: 'add', sub: 'subtract', mul: 'multiply by', div: 'divide by', random: 'random between' },
+        varTypes: { number: 'Number', bool: 'True / false', text: 'Text', list: 'Number list' },
         triggers: {
           onStart: 'the game starts',
           onUpdate: 'every tick',
@@ -1808,6 +1899,9 @@ export const COPY: Record<Lang, Copy> = {
           onTriggerExit: 'it leaves a zone',
           onCollect: 'a coin is collected',
           onHealthZero: 'health reaches zero',
+          onVariableChanged: 'a variable changes',
+          onTimer: 'the timer rings',
+          onEvent: 'an event arrives',
         },
         actions: {
           moveWithKeys: 'move with the keys',
@@ -1825,6 +1919,11 @@ export const COPY: Record<Lang, Copy> = {
           cameraPan: 'pan the camera there',
           cameraZoom: 'zoom the camera',
           cameraFollow: 'follow that target',
+          changeVariable: 'change a variable',
+          wait: 'wait a moment',
+          tweenTo: 'glide to a point',
+          spawn: 'spawn an entity',
+          broadcastEvent: 'send an event',
         },
       },
     },
