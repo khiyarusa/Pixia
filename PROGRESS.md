@@ -3,6 +3,44 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 18 — Variables, events, sentence builder depth (2026-12-27)
+
+- Code commits `9ade8cf` + fixes `c347c4f`; CI run `52124862364`
+  green (clippy, Rust tests, check/test/build/budget, full Playwright
+  screenshots + goldens).
+- IR schema v6: typed `Variable` values (number/bool/text/list) with
+  global/scene scope, default value, and persistent save flag; validation
+  of names/types/duplicates; `SetVariable`/`RemoveVariable` commands with
+  requires/ensures/inverse/undo labels and no-op guard so unchanged edits
+  do not create empty transactions (editor runtime no-op guard added in
+  `c347c4f`); compiler bakes variables for the runtime.
+- Sentence compiler depth: typed math/compare/random range/timer/spawn/
+  tween/wait cards compiled with friendly fa/en errors; empty collide tag
+  and event-name slots are rejected as a plain card error pointing at the
+  exact card instead of silently defaulting (`c347c4f`); action/trigger
+  catalogue keeps impossible choices absent.
+- Deterministic runtime ABI 10: seeded PCG random, timers, variable change
+  events, global event bus (`OnEvent`/`BroadcastEvent` broadcast/listen
+  across entities), typed variable watch snapshot via `variables_json`
+  (polled only while the F8 watch overlay is open; zero sim cost closed).
+- Editor: Behaviour panel variable editor (add/rename/type/value/scope/
+  persistence/delete), depth sentence builder slots (OnTimer, OnEvent,
+  BroadcastEvent, ChangeVariable ops), live F8 variable watch overlay in
+  Play; template ships `coins` plus persistent `quest` flag/OnTimer demo.
+- Tests: 3 Rust playtests in `variables_events_playtest.rs` (deterministic
+  quest counter + timer + random spawn across runs, variable commands
+  undo/redo/validation, event broadcast/watch snapshot); compiler
+  proptests for random sentence programs; 39 Vitest green; full Playwright
+  suite 486 checks PASS locally including variable editor one-step undo,
+  rename/value/persistence undo chain, OnTimer + ChangeVariable card,
+  OnEvent/BroadcastEvent slots, F8 watch closed by default -> quest=5 ->
+  deterministic 5 -> 7 -> closed, sentence-builder empty-tag error and
+  drag reorder at 1280 and 1920, zero console/page errors. New goldens
+  `variables-fa-1280x800.png` / `variables-en-1280x800.png` (fa RTL + en
+  LTR eyeballed: horizontal Persian labels, readable variable rows);
+  refreshed `behaviour-fa/en-1280x800.png` and `-1920x1080.png` after the
+  new panel UI (pixelmatch clean).
+
 ## Stage 17 — HUD and UI builder for games (2026-12-27)
 
 - Code commit `14615e1`; CI run `52095810787` (Run 39) green.
@@ -754,7 +792,7 @@ here (+ screenshots for visual stages). Newest first.
 | 15 Camera system | done | commit 31c53bc, CI 52071008768 green; deterministic camera follow/lookahead/deadzone/bounds/shake/zoom zones, CameraTarget component, camera behaviour cards + inspector, preview frame overlay, interpolated camera runtime+export, 4 Rust camera playtests + camera proptests, Playwright bounds/zoom/shake + exported camera, camera fa/en goldens |
 | 16 Audio engine, SFX synth, music | done | commit 35c0ac5, CI 52084528859 green; WebAudio buses/limiter/32-voice pool/crossfade/loops/blur-mute, spatial SoundEmitter + PlayMusic/StopSound cards, Rust pixia-audio synth WASM + hash goldens, SoundPanel CC0 library/waveforms/synth, level2 music crossfade, autoplay hint, sound fa/en goldens, dist 5.65 MB |
 | 17 HUD and UI builder for games | done | commit 14615e1, CI 52095810787 green; IR v5 UiScreen/widgets/anchors/bindings/actions + commands, deterministic Rust bindings + UI actions, IR-rendered menus/HUD/pause/win/settings with RTL mirror + keyboard/gamepad focus, UiPanel frame presets/palette/drag/properties, gzip-shipped WASM (dist 2.55 MB), ui fa/en goldens |
-| 18 Variables, events, sentence builder depth | not started | — |
+| 18 Variables, events, sentence builder depth | done | commit 9ade8cf + fixes c347c4f, CI 52124862364 green; IR v6 typed number/bool/text/list variables + scopes/persistence + SetVariable/RemoveVariable commands, typed sentence compiler with fa/en errors and rejected empty slots, seeded random/timers, global event bus broadcast/listen, F8 live variable watch (zero cost closed), template quest counter + persistent flag, 3 Rust playtests + 39 Vitest + 486 Playwright checks, variables fa/en goldens + refreshed behaviour fa/en 1280/1920 |
 | 19 Direct code mode (JS/TS scripting) | not started | — |
 | 20 Top-down genre: motor, rooms, template | not started | — |
 | 21 Endless runner template + procedural chunks | not started | — |
