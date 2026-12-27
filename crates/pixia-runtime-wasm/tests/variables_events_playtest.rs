@@ -191,7 +191,9 @@ fn setup_project() -> (pixia_ir::Project, Id, Id, Id, Id, Id) {
     (project, hero, coin, quest, score, hits)
 }
 
-fn run_trace() -> (Vec<(f64, f64, f64, f64, f32, f32)>, Id) {
+type TraceRow = (f64, f64, f64, f64, f32, f32);
+
+fn run_trace() -> (Vec<TraceRow>, Id) {
     let (project, _hero, coin, _q, _s, _h) = setup_project();
     let (_compiled, mut engine) =
         RuntimeEngine::compile_and_start(&project, &[], Some(0x5049_5849)).unwrap();
@@ -336,15 +338,8 @@ fn variable_commands_undo_redo_and_validation_are_total() {
     )
     .unwrap();
     let after_add = pixia_ir::serialize_project(bus.project()).unwrap();
-    assert_eq!(
-        bus.project()
-            .variables
-            .iter()
-            .find(|v| v.id == id)
-            .unwrap()
-            .persistent,
-        true
-    );
+    let added = bus.project().variables.iter().find(|v| v.id == id).unwrap();
+    assert!(added.persistent);
     bus.undo().unwrap();
     assert_eq!(pixia_ir::serialize_project(bus.project()).unwrap(), before);
     bus.redo().unwrap();

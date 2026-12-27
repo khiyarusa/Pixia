@@ -820,9 +820,20 @@ try {
     await page.waitForSelector('[data-testid="behaviour-card-1"]');
     await waitForAttr(page, 'data-undo-depth', beforeBehaviour + 3);
     // Drag reorder = one transaction.
-    await page
-      .locator('[data-testid="card-drag-1"]')
-      .dragTo(page.locator('[data-testid="behaviour-card-0"]'));
+    {
+      const fromBox = await page.locator('[data-testid="card-drag-1"]').boundingBox();
+      const toBox = await page.locator('[data-testid="behaviour-card-0"]').boundingBox();
+      if (fromBox && toBox) {
+        await page.mouse.move(fromBox.x + fromBox.width / 2, fromBox.y + fromBox.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(
+          toBox.x + toBox.width / 2,
+          toBox.y + toBox.height / 2,
+          { steps: 12 },
+        );
+        await page.mouse.up();
+      }
+    }
     await waitForAttr(page, 'data-undo-depth', beforeBehaviour + 4);
     check(
       (await page.locator('[data-testid="card-0-trigger"]').inputValue()) === 'onKeyPressed' &&
@@ -1781,7 +1792,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 5'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 6'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -3673,6 +3684,7 @@ try {
     await page.waitForSelector('[data-testid="builder-event-name"]');
     check(true, 'sentence builder exposes OnEvent and BroadcastEvent slots');
 
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
     await page.locator('.inspector-body').evaluate((el) => {
       el.scrollTop = 0;
     });

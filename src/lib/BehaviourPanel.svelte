@@ -257,13 +257,13 @@
       case 'onCollide':
       case 'onTriggerEnter':
       case 'onTriggerExit':
-        return { type: builderTrigger, tag: builderTag.trim() || 'goal' };
+        return { type: builderTrigger, tag: builderTag.trim() };
       case 'onVariableChanged':
         return { type: 'onVariableChanged', variable: resolveVariable() };
       case 'onTimer':
         return { type: 'onTimer', seconds: Number(builderTimerSeconds) };
       case 'onEvent':
-        return { type: 'onEvent', name: builderEvent.trim() || 'opened' };
+        return { type: 'onEvent', name: builderEvent.trim() };
       default:
         return { type: builderTrigger } as BehaviourTriggerDto;
     }
@@ -344,7 +344,7 @@
           spread: Number(builderSpawnSpread),
         };
       case 'broadcastEvent':
-        return { type: 'broadcastEvent', name: builderEvent.trim() || 'opened' };
+        return { type: 'broadcastEvent', name: builderEvent.trim() };
     }
   }
 
@@ -663,6 +663,7 @@
 
   function updateVariable(variable: VariableDto, patch: Partial<VariableDto>, label: string): void {
     const next: VariableDto = { ...variable, ...patch };
+    if (JSON.stringify(next) === JSON.stringify(variable)) return;
     void onApply(
       [{ type: 'setVariable', variable: next }],
       `تغییر ${label} «${next.name}»`,
