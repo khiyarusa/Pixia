@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 6;
+export const IR_SCHEMA_VERSION = 7;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -293,11 +293,19 @@ export interface BehaviourCardDto {
   action: BehaviourActionDto;
 }
 
+export type ScriptLanguageDto = 'js' | 'ts';
+
+export interface BehaviourScriptDto {
+  language?: ScriptLanguageDto;
+  source: string;
+}
+
 export interface BehaviourDto {
   id: IdDto;
   name: string;
   owner: IdDto | null;
   cards: BehaviourCardDto[];
+  script?: BehaviourScriptDto | null;
 }
 
 export type LoopModeDto = 'loop' | 'once' | 'pingPong';
@@ -418,6 +426,7 @@ export interface UiScreenDto {
 export interface ProjectDto {
   schemaVersion: number;
   pixiaVersion: string;
+  gameApiVersion?: number;
   name: string;
   nextId: number;
   scenes: SceneDto[];
@@ -470,6 +479,11 @@ export type CommandDto =
   | { type: 'attachBehaviour'; behaviour: BehaviourDto }
   | { type: 'detachBehaviour'; behaviour: BehaviourDto }
   | { type: 'editBehaviourGraph'; behaviour: IdDto; cards: BehaviourCardDto[] }
+  | {
+      type: 'setBehaviourScript';
+      behaviour: IdDto;
+      script: BehaviourScriptDto | null;
+    }
   | { type: 'addAsset'; asset: AssetDto }
   | { type: 'removeAsset'; asset: AssetDto; restoreNextId?: number }
   | { type: 'createScene'; scene: SceneDto }
@@ -1003,6 +1017,16 @@ export function isBehaviourCardDto(value: unknown): value is BehaviourCardDto {
   );
 }
 
+export function isScriptDto(value: unknown): value is BehaviourScriptDto {
+  return (
+    isRecord(value) &&
+    isString(value.source) &&
+    (value.language === undefined ||
+      value.language === 'js' ||
+      value.language === 'ts')
+  );
+}
+
 export function isBehaviourDto(value: unknown): value is BehaviourDto {
   return (
     isRecord(value) &&
@@ -1010,7 +1034,10 @@ export function isBehaviourDto(value: unknown): value is BehaviourDto {
     isString(value.name) &&
     (value.owner === null || isFiniteNumber(value.owner)) &&
     Array.isArray(value.cards) &&
-    value.cards.every(isBehaviourCardDto)
+    value.cards.every(isBehaviourCardDto) &&
+    (value.script === undefined ||
+      value.script === null ||
+      isScriptDto(value.script))
   );
 }
 
@@ -1155,6 +1182,7 @@ export function isProjectDto(value: unknown): value is ProjectDto {
     isRecord(value) &&
     isFiniteNumber(value.schemaVersion) &&
     isString(value.pixiaVersion) &&
+    (value.gameApiVersion === undefined || isFiniteNumber(value.gameApiVersion)) &&
     isString(value.name) &&
     isFiniteNumber(value.nextId) &&
     Array.isArray(value.scenes) &&
@@ -1276,6 +1304,11 @@ export function isCommandDto(value: unknown): value is CommandDto {
         isFiniteNumber(value.behaviour) &&
         Array.isArray(value.cards) &&
         value.cards.every(isBehaviourCardDto)
+      );
+    case 'setBehaviourScript':
+      return (
+        isFiniteNumber(value.behaviour) &&
+        (value.script === null || isScriptDto(value.script))
       );
     case 'addAnimation':
       return isAnimationDto(value.animation);

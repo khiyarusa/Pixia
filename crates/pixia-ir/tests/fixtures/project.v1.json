@@ -1,6 +1,7 @@
 {
-  "schemaVersion": 6,
+  "schemaVersion": 7,
   "pixiaVersion": "0.1.0",
+  "gameApiVersion": 1,
   "name": "Golden Slice",
   "nextId": 8,
   "scenes": [

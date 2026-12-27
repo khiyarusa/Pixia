@@ -16,7 +16,11 @@
     "shots:update": "node scripts/screenshots.mjs --update"
   },
   "dependencies": {
+    "@codemirror/lang-javascript": "6.2.5",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.5",
     "@tauri-apps/api": "2.13.0",
+    "codemirror": "6.0.2",
     "svelte": "5.63.0"
   },
   "devDependencies": {

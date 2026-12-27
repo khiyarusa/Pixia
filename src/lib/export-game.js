@@ -6,7 +6,8 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 10;
+  var ABI = 11;
+  var SCRIPT_WORKER_SOURCE = /*__PIXIA_SCRIPT_WORKER__*/ '';
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
   var VERTEX_FLOATS = 8;
@@ -101,6 +102,174 @@
   hud.style.display = 'none';
   hint.style.display = 'none';
 
+  /* ---------------- Direct-code scripts (sandboxed worker, stage 19) ---------------- */
+  var SCRIPT_BUDGET_MS = 50;
+  var scriptHost = null, scriptReady = false, scriptBusy = false, scriptFailed = false, scriptDeadline = 0;
+  var scriptError = null;
+  var scriptLogs = [];
+  var scriptConsoleEl = el('div', { class: 'export-console', 'data-testid': 'runtime-console' });
+  var scriptErrorEl = el('div', { class: 'export-script-error', 'data-testid': 'runtime-script-error', role: 'alert' });
+  scriptConsoleEl.style.display = 'none';
+  scriptErrorEl.style.display = 'none';
+  root.appendChild(scriptConsoleEl);
+  root.appendChild(scriptErrorEl);
+
+  function readWasmJson(ptrFn, freeFn) {
+    var ptr = ptrFn();
+    if (!ptr) return '';
+    var view = new DataView(wasm.memory.buffer);
+    var len = view.getUint32(ptr, true);
+    var bytes = new Uint8Array(wasm.memory.buffer, ptr + 4, len);
+    var text = new TextDecoder().decode(bytes);
+    freeFn(ptr, 4 + len);
+    return text;
+  }
+  function parseVars(json) {
+    try { var parsed = JSON.parse(json); return parsed && parsed.variables ? parsed.variables : []; }
+    catch (e) { return []; }
+  }
+  function renderScriptError() {
+    if (!scriptError) { scriptErrorEl.style.display = 'none'; return; }
+    var fa = lang === 'fa';
+    scriptErrorEl.setAttribute('dir', fa ? 'rtl' : 'ltr');
+    var title = fa ? 'خطای کد بازی' : 'Game script error';
+    var hint = fa ? 'بازی امن متوقف شد. کد را درست کن و دوباره اجرا کن.' : 'The game paused safely. Fix the code and play again.';
+    var lineText = scriptError.line ? ((fa ? 'خط ' : 'Line ') + scriptError.line + ':' + (scriptError.column || 1)) : '';
+    scriptErrorEl.innerHTML = '';
+    var card = el('div', { class: 'export-script-card' });
+    card.appendChild(el('span', { class: 'export-script-mark' }, 'Pixia'));
+    card.appendChild(el('strong', null, title));
+    if (scriptError.behaviourName) card.appendChild(el('span', { class: 'export-script-where' }, scriptError.behaviourName));
+    card.appendChild(el('code', { class: 'export-script-message' }, String(scriptError.message || 'script error')));
+    if (lineText) card.appendChild(el('span', { class: 'export-script-line', 'data-testid': 'runtime-script-error-line' }, lineText));
+    card.appendChild(el('p', null, hint));
+    var ok = el('button', { type: 'button', class: 'export-script-ok', 'data-testid': 'script-error-close' }, fa ? 'باشه' : 'OK');
+    ok.addEventListener('click', function () { scriptErrorEl.style.display = 'none'; });
+    card.appendChild(ok);
+    scriptErrorEl.appendChild(card);
+    scriptErrorEl.style.display = 'grid';
+  }
+  function renderScriptConsole() {
+    if (!scriptLogs.length) { scriptConsoleEl.style.display = 'none'; return; }
+    var fa = lang === 'fa';
+    scriptConsoleEl.setAttribute('dir', fa ? 'rtl' : 'ltr');
+    scriptConsoleEl.innerHTML = '';
+    var head = el('div', { class: 'export-console-head' });
+    head.appendChild(el('strong', null, fa ? 'کنسول' : 'Console'));
+    var clear = el('button', { type: 'button', 'data-testid': 'runtime-console-clear' }, fa ? 'پاک کردن' : 'Clear');
+    clear.addEventListener('click', function () { scriptLogs = []; renderScriptConsole(); });
+    head.appendChild(clear);
+    scriptConsoleEl.appendChild(head);
+    for (var i = 0; i < scriptLogs.length; i += 1) {
+      var entry = scriptLogs[i];
+      var line = el('div', { class: 'export-console-line level-' + (entry.level || 'log') });
+      line.appendChild(el('span', { class: 'export-console-tick' }, String(entry.tick || 0)));
+      line.appendChild(el('span', { class: 'export-console-msg' }, String(entry.message || '')));
+      scriptConsoleEl.appendChild(line);
+    }
+    scriptConsoleEl.style.display = 'grid';
+  }
+  function appendScriptLogs(logs) {
+    for (var i = 0; i < logs.length; i += 1) scriptLogs.push(logs[i]);
+    if (scriptLogs.length > 50) scriptLogs = scriptLogs.slice(-50);
+    root.setAttribute('data-script-console-count', String(scriptLogs.length));
+    renderScriptConsole();
+  }
+  function disposeScriptHost() {
+    if (scriptDeadline) { clearTimeout(scriptDeadline); scriptDeadline = 0; }
+    if (scriptHost) { try { scriptHost.terminate(); } catch (e) {} }
+    scriptHost = null; scriptReady = false; scriptBusy = false; scriptFailed = false; scriptError = null;
+    scriptErrorEl.style.display = 'none';
+  }
+  function failScript(error) {
+    if (scriptFailed) return;
+    scriptFailed = true; scriptReady = false; scriptBusy = false;
+    if (scriptDeadline) { clearTimeout(scriptDeadline); scriptDeadline = 0; }
+    if (scriptHost) { try { scriptHost.terminate(); } catch (e) {} scriptHost = null; }
+    scriptError = error || { code: 'worker', message: 'unknown script error' };
+    state = 'script-error';
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    root.setAttribute('data-script-error', 'true');
+    root.setAttribute('data-script-error-line', scriptError.line ? String(scriptError.line) : '');
+    renderScriptError();
+  }
+  function applyScriptActions(actions) {
+    try {
+      var encoded = new TextEncoder().encode(JSON.stringify(actions));
+      var ptr = wasm.pixia_alloc(encoded.length);
+      new Uint8Array(wasm.memory.buffer, ptr, encoded.length).set(encoded);
+      wasm.pixia_runtime_script_actions(ptr, encoded.length);
+      readState();
+      prev.set(current);
+    } catch (e) { failScript({ code: 'worker', message: String(e && e.message ? e.message : e) }); }
+  }
+  function onScriptMessage(msg) {
+    if (!msg || scriptFailed) return;
+    if (msg.logs && msg.logs.length) appendScriptLogs(msg.logs);
+    if (msg.type === 'ready') { scriptReady = true; return; }
+    if (scriptDeadline) { clearTimeout(scriptDeadline); scriptDeadline = 0; }
+    scriptBusy = false;
+    if (msg.type === 'error') { failScript(msg.error); return; }
+    if (msg.type === 'actions' && msg.actions && msg.actions.length) applyScriptActions(msg.actions);
+  }
+  function initScriptHost() {
+    disposeScriptHost();
+    root.setAttribute('data-script-error', 'false');
+    root.setAttribute('data-script-error-line', '');
+    root.setAttribute('data-script-console-count', '0');
+    scriptLogs = [];
+    renderScriptConsole();
+    var scripts = [];
+    var behaviours = data.behaviours || [];
+    for (var i = 0; i < behaviours.length; i += 1) {
+      var behaviour = behaviours[i];
+      if (behaviour.script && behaviour.script.code) scripts.push({ id: behaviour.id, owner: behaviour.owner, name: behaviour.name, code: behaviour.script.code });
+    }
+    if (!scripts.length || typeof Worker === 'undefined') return;
+    var entities = [], scenes = [];
+    var allScenes = data.scenes || [];
+    for (var s = 0; s < allScenes.length; s += 1) {
+      scenes.push({ id: allScenes[s].id, name: allScenes[s].name });
+      var list = allScenes[s].entities || [];
+      for (var e = 0; e < list.length; e += 1) entities.push({ id: list[e].id, name: list[e].name });
+    }
+    try {
+      var blob = new Blob([SCRIPT_WORKER_SOURCE], { type: 'text/javascript' });
+      var url = URL.createObjectURL(blob);
+      var worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      scriptHost = worker;
+      worker.onmessage = function (ev) { onScriptMessage(ev.data); };
+      worker.onerror = function (ev) { failScript({ code: 'worker', message: (ev && ev.message) || 'script worker crashed' }); };
+      worker.postMessage({
+        type: 'init',
+        apiVersion: data.gameApiVersion || 1,
+        scripts: scripts,
+        entities: entities,
+        scenes: scenes,
+        variables: parseVars(readWasmJson(wasm.pixia_runtime_variables_json, wasm.pixia_runtime_variables_free))
+      });
+    } catch (e) { failScript({ code: 'worker', message: String(e && e.message ? e.message : e) }); }
+  }
+  function pumpScripts(tick) {
+    if (!scriptHost || !scriptReady || scriptBusy || scriptFailed) return;
+    var eventsText = readWasmJson(wasm.pixia_runtime_script_events, wasm.pixia_runtime_script_events_free);
+    if (!eventsText || eventsText === '[]') return;
+    var events;
+    try { events = JSON.parse(eventsText); } catch (e) { return; }
+    if (!events.length) return;
+    scriptBusy = true;
+    scriptDeadline = setTimeout(function () {
+      failScript({ code: 'timeout', message: 'script exceeded the ' + SCRIPT_BUDGET_MS + ' ms per-tick CPU budget and was stopped' });
+    }, SCRIPT_BUDGET_MS);
+    scriptHost.postMessage({
+      type: 'frame',
+      tick: Number(tick) || 0,
+      events: events,
+      variables: parseVars(readWasmJson(wasm.pixia_runtime_variables_json, wasm.pixia_runtime_variables_free))
+    });
+  }
+
   function tr() { return T[lang]; }
   function applyLangDom() {
     document.documentElement.lang = lang;
@@ -110,6 +279,8 @@
     hud.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
     var loadingText = document.querySelector('.loading-text');
     if (loadingText) loadingText.textContent = tr().loading;
+    if (typeof renderScriptError === 'function') renderScriptError();
+    if (typeof renderScriptConsole === 'function') renderScriptConsole();
   }
   langBtn.addEventListener('click', function () {
     lang = lang === 'fa' ? 'en' : 'fa';
@@ -1547,6 +1718,7 @@
   function replay() {
     try {
       loadEngine();
+      initScriptHost();
       renderer.setScene(0);
       readState();
       prev.set(current);
@@ -1599,6 +1771,7 @@
       lastCoin = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
     }
     var tick = wasm.pixia_runtime_tick_count();
+    pumpScripts(tick);
     if (steps > 0 && wasm.pixia_runtime_variable_count() > 0) {
       var coins = wasm.pixia_runtime_variable_value(0);
       if (coins > lastCoin + 0.001) renderer.spawnCollectBurst(prev, current, tick);
@@ -1649,6 +1822,7 @@
       wasm = instantiated.instance ? instantiated.instance.exports : instantiated.exports;
       if (wasm.pixia_abi_version() !== ABI) throw new Error('ABI mismatch');
       loadEngine();
+      initScriptHost();
       var img = new Image();
       img.src = B.atlas;
       await new Promise(function (resolve, reject) {

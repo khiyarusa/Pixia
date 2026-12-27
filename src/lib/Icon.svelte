@@ -18,6 +18,7 @@
       | 'assets'
       | 'behaviour'
       | 'sound'
+      | 'code'
       | 'ai'
       | 'close'
       | 'grid'
@@ -112,6 +113,8 @@
     <path d="M4 10v4h3.5L12 18V6L7.5 10H4Z" />
     <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
     <path d="M18 6.5a8 8 0 0 1 0 11" />
+  {:else if name === 'code'}
+    <path d="M9 7 4 12l5 5M15 7l5 5-5 5" />
   {:else if name === 'ai'}
     <path d="M11 4l1.5 4.2L16.7 9.7l-4.2 1.5L11 15.4l-1.5-4.2L5.3 9.7l4.2-1.5L11 4Z" />
     <path d="M18 14l.9 2.4 2.4.9-2.4.9L18 20.6l-.9-2.4-2.4-.9 2.4-.9L18 14Z" />

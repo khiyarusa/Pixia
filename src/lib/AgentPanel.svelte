@@ -243,6 +243,10 @@
           } else {
             pushLog(step.tool, step.titleFa, 'ok', 0);
           }
+          if (step.tool === 'read_behaviour_script') {
+            const preview = lang === 'fa' ? step.previewFa : step.previewEn;
+            if (preview) addAgentMessage(preview);
+          }
           stepStates[index] = 'done';
           await wait(reducedMotion ? 60 : 120);
         } else {

@@ -91,7 +91,8 @@ proptest! {
                 .into_iter()
                 .map(|(trigger, action)| BehaviourCard { trigger, action })
                 .collect(),
-        });
+
+        script: None,});
         match compile(&project) {
             Ok(bundle) => {
                 prop_assert!(!bundle.data_json.is_empty());

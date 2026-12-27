@@ -3,8 +3,14 @@
 // Rust owns validation, atlas packing, stripping, credits and deterministic zip.
 import exportWasmUrl from './wasm/pixia_export.wasm.gz?url';
 import runtimeWasmUrl from './wasm/pixia_runtime.wasm.gz?url';
-import gameJsSource from './export-game.js?raw';
+import gameJsRaw from './export-game.js?raw';
 import gameCssSource from './export-game.css?raw';
+import { WORKER_SOURCE } from './scriptRuntime';
+
+const gameJsSource = gameJsRaw.replace(
+  "/*__PIXIA_SCRIPT_WORKER__*/ ''",
+  JSON.stringify(WORKER_SOURCE),
+);
 import type { ProjectDto } from './bridge';
 import { getImportedAssetBase64 } from './storage';
 import { fetchGzipBytes } from './wasmLoad';

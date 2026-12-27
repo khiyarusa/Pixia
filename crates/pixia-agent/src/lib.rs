@@ -126,6 +126,16 @@ pub const TOOL_CATALOGUE: &[(&str, ToolClass, &str)] = &[
     ("delete_entity", ToolClass::Confirm, "preview required"),
     ("paint_tiles", ToolClass::Mutate, "region paint"),
     ("attach_behaviour", ToolClass::Mutate, "cards/sentences"),
+    (
+        "read_behaviour_script",
+        ToolClass::Read,
+        "read direct-code script",
+    ),
+    (
+        "set_behaviour_script",
+        ToolClass::Confirm,
+        "diff preview required",
+    ),
     ("set_variable", ToolClass::Mutate, "typed value"),
     ("export_game", ToolClass::Confirm, "target + size report"),
     ("ask_user", ToolClass::Read, "one clarifying question"),
@@ -430,6 +440,8 @@ impl Planner {
                             amount: 1.0,
                         },
                     }],
+
+                    script: None,
                 };
                 self.push(
                     "attach_behaviour",
@@ -501,6 +513,8 @@ impl Planner {
                 trigger: BehaviourTrigger::OnUpdate,
                 action: BehaviourAction::Patrol { speed: 55.0 },
             }],
+
+            script: None,
         };
         self.push(
             "attach_behaviour",
@@ -595,6 +609,8 @@ impl Planner {
                 },
                 action: BehaviourAction::Jump { power: 560.0 },
             }],
+
+            script: None,
         };
         self.push(
             "attach_behaviour",
@@ -668,6 +684,78 @@ impl Planner {
             .unwrap_or((0.0, 0.0));
         Some((entity.clone(), position))
     }
+}
+
+fn find_behaviour_for_tool<'a>(
+    project: &'a Project,
+    args: &serde_json::Value,
+) -> Option<&'a Behaviour> {
+    let wanted = arg_str(args, "behaviour").or_else(|| arg_str(args, "name"));
+    match wanted {
+        Some(value) => {
+            let lower = value.to_ascii_lowercase();
+            if let Ok(numeric) = value.parse::<u64>() {
+                project
+                    .behaviours
+                    .iter()
+                    .find(|item| item.id.raw() == numeric)
+            } else if lower == "global" {
+                project.behaviours.iter().find(|item| item.owner.is_none())
+            } else {
+                project
+                    .behaviours
+                    .iter()
+                    .find(|item| item.name.to_ascii_lowercase().contains(&lower))
+            }
+        }
+        None => project.behaviours.first(),
+    }
+}
+
+/// Compact diff preview for the confirmation dialog: shows changed lines
+/// (bounded to 8 lines) with `-`/`+` markers plus line counts.
+fn code_diff_preview(
+    behaviour: &str,
+    before: &str,
+    after: &str,
+    language: &str,
+) -> (String, String) {
+    let old_lines: Vec<&str> = before.lines().collect();
+    let new_lines: Vec<&str> = after.lines().collect();
+    let mut changes: Vec<String> = Vec::new();
+    let max = old_lines.len().max(new_lines.len());
+    for index in 0..max {
+        let old = old_lines.get(index).copied();
+        let new = new_lines.get(index).copied();
+        if old == new {
+            continue;
+        }
+        if let Some(line) = old {
+            changes.push(format!("- {line}"));
+        }
+        if let Some(line) = new {
+            changes.push(format!("+ {line}"));
+        }
+        if changes.len() >= 8 {
+            changes.push("…".to_string());
+            break;
+        }
+    }
+    if changes.is_empty() {
+        changes.push("(بدون تغییر)".to_string());
+    }
+    let body = changes.join("\n");
+    let fa = format!(
+        "کد «{behaviour}» ({language}) عوض می‌شه — {} خط قبلی، {} خط جدید:\n{body}\nبا «واگرد» برمی‌گرده.",
+        old_lines.len(),
+        new_lines.len()
+    );
+    let en = format!(
+        "Code for \"{behaviour}\" ({language}) will change — {} old line(s), {} new line(s):\n{body}\nUndo restores the previous code.",
+        old_lines.len(),
+        new_lines.len()
+    );
+    (fa, en)
 }
 
 fn detect_delete(lower: &str) -> bool {
@@ -1304,6 +1392,8 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                 name: arg_str(args, "name").unwrap_or_else(|| format!("Assistant {}", id.raw())),
                 owner,
                 cards: vec![BehaviourCard { trigger, action }],
+
+                script: None,
             };
             let focus = owner.and_then(|owner| {
                 scene
@@ -1320,6 +1410,89 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                 vec![pixia_commands::Command::AttachBehaviour { behaviour }],
                 focus,
             );
+        }
+        "read_behaviour_script" => {
+            let Some(behaviour) = find_behaviour_for_tool(project, args) else {
+                return PlanResponse::error("behaviour not found");
+            };
+            let (preview_fa, preview_en) = match &behaviour.script {
+                Some(script) => (
+                    format!(
+                        "کد «{}» ({})، {} خط:\n{}",
+                        behaviour.name,
+                        script.language.as_str(),
+                        script.source.lines().count().max(1),
+                        script.source
+                    ),
+                    format!(
+                        "Code for \"{}\" ({}), {} line(s):\n{}",
+                        behaviour.name,
+                        script.language.as_str(),
+                        script.source.lines().count().max(1),
+                        script.source
+                    ),
+                ),
+                None => (
+                    format!("«{}» هنوز کدی ندارد.", behaviour.name),
+                    format!("\"{}\" has no code yet.", behaviour.name),
+                ),
+            };
+            let step_id = planner.next_step_id();
+            planner.steps.push(PlanStep {
+                id: step_id,
+                title_fa: format!("خواندن کد «{}»", behaviour.name),
+                title_en: format!("Read code of \"{}\"", behaviour.name),
+                tool: "read_behaviour_script".to_string(),
+                commands: Vec::new(),
+                requires_confirm: false,
+                preview_fa: Some(preview_fa),
+                preview_en: Some(preview_en),
+                focus_x: None,
+                focus_y: None,
+                read_only: true,
+            });
+        }
+        "set_behaviour_script" => {
+            let Some(behaviour) = find_behaviour_for_tool(project, args) else {
+                return PlanResponse::error("behaviour not found");
+            };
+            let Some(source) = arg_str(args, "source") else {
+                return PlanResponse::error("set_behaviour_script needs a source string");
+            };
+            let language = match arg_str(args, "language")
+                .unwrap_or_else(|| "js".to_string())
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "ts" | "typescript" => pixia_ir::ScriptLanguage::Ts,
+                "js" | "javascript" => pixia_ir::ScriptLanguage::Js,
+                _ => return PlanResponse::error("language must be js or ts"),
+            };
+            let script = pixia_ir::BehaviourScript::new(language, source);
+            let before = behaviour
+                .script
+                .as_ref()
+                .map(|item| item.source.as_str())
+                .unwrap_or("");
+            let (preview_fa, preview_en) =
+                code_diff_preview(&behaviour.name, before, &script.source, language.as_str());
+            let step_id = planner.next_step_id();
+            planner.steps.push(PlanStep {
+                id: step_id,
+                title_fa: format!("نوشتن کد «{}»", behaviour.name),
+                title_en: format!("Write code for \"{}\"", behaviour.name),
+                tool: "set_behaviour_script".to_string(),
+                commands: vec![pixia_commands::Command::SetBehaviourScript {
+                    behaviour: behaviour.id,
+                    script: Some(script),
+                }],
+                requires_confirm: true,
+                preview_fa: Some(preview_fa),
+                preview_en: Some(preview_en),
+                focus_x: None,
+                focus_y: None,
+                read_only: false,
+            });
         }
         "set_variable" => {
             let name = arg_str(args, "name").unwrap_or_else(|| "coins".to_string());
@@ -1776,6 +1949,101 @@ mod tests {
     }
 
     #[test]
+    fn script_tools_read_write_with_diff_confirmation_and_undo() {
+        let project = template();
+        let behaviour = project.behaviours[0].clone();
+        let read = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "read_behaviour_script".to_string(),
+            args: serde_json::json!({"behaviour": behaviour.name}),
+            lang: "en".to_string(),
+        });
+        assert!(read.ok);
+        assert!(read.steps[0].read_only);
+        assert!(read.steps[0]
+            .preview_en
+            .as_ref()
+            .unwrap()
+            .contains("no code yet"));
+        let planned = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "set_behaviour_script".to_string(),
+            args: serde_json::json!({
+                "behaviour": behaviour.name,
+                "language": "js",
+                "source": "game.on('start', () => game.variables.add('coins', 1));"
+            }),
+            lang: "en".to_string(),
+        });
+        assert!(planned.ok, "{:?}", planned.error);
+        let step = &planned.steps[0];
+        assert_eq!(step.tool, "set_behaviour_script");
+        assert!(step.requires_confirm);
+        assert!(step
+            .preview_en
+            .as_ref()
+            .unwrap()
+            .contains("+ game.on('start'"));
+        assert!(step.preview_en.as_ref().unwrap().contains("Undo restores"));
+        // Refused without explicit confirmation: project stays untouched.
+        assert!(apply_plan(&project, &planned.steps, false).is_err());
+        assert!(project.behaviours[0].script.is_none());
+        // Confirmed write rides the Command Bus as one undoable transaction.
+        let mut bus = pixia_commands::CommandBus::new(project.clone()).unwrap();
+        bus.execute_named(
+            Actor::Ai,
+            step.title_fa.clone(),
+            step.title_en.clone(),
+            step.commands.clone(),
+        )
+        .unwrap();
+        let saved = bus.project().behaviours[0]
+            .script
+            .as_ref()
+            .unwrap()
+            .source
+            .clone();
+        assert!(saved.contains("game.on('start'"));
+        // A second write shows a real diff preview (old line removed, new added).
+        let next_project = bus.project().clone();
+        let rewrite = plan_tool(&ToolRequest {
+            project: next_project,
+            tool: "set_behaviour_script".to_string(),
+            args: serde_json::json!({
+                "behaviour": behaviour.name,
+                "language": "ts",
+                "source": "game.on('start', (): void => game.variables.set('coins', 9));"
+            }),
+            lang: "fa".to_string(),
+        });
+        assert!(rewrite.ok);
+        let preview = rewrite.steps[0].preview_fa.as_ref().unwrap();
+        assert!(preview.contains("- game.on('start'"));
+        assert!(preview.contains("+ game.on('start'"));
+        assert!(preview.contains("ts"));
+        // One undo restores the original card-only behaviour.
+        bus.undo().unwrap();
+        assert!(bus.project().behaviours[0].script.is_none());
+        // Invalid script payloads are rejected by IR validation.
+        let empty = plan_tool(&ToolRequest {
+            project: template(),
+            tool: "set_behaviour_script".to_string(),
+            args: serde_json::json!({"behaviour": behaviour.name, "source": "   "}),
+            lang: "en".to_string(),
+        });
+        assert!(empty.ok);
+        let mut bad_bus = pixia_commands::CommandBus::new(template()).unwrap();
+        assert!(bad_bus
+            .execute_named(
+                Actor::User,
+                "نوشتن کد".to_string(),
+                "Write code".to_string(),
+                empty.steps[0].commands.clone(),
+            )
+            .is_err());
+    }
+
+    #[test]
     fn provider_endpoint_requires_https_and_key_is_never_part_of_config() {
         let ok = ProviderEndpoint {
             base_url: "https://api.example.com/v1".to_string(),
@@ -1821,6 +2089,8 @@ mod tests {
         assert_eq!(tool_class("read_project_summary"), Some(ToolClass::Read));
         assert_eq!(tool_class("create_entity"), Some(ToolClass::Mutate));
         assert_eq!(tool_class("delete_entity"), Some(ToolClass::Confirm));
+        assert_eq!(tool_class("read_behaviour_script"), Some(ToolClass::Read));
+        assert_eq!(tool_class("set_behaviour_script"), Some(ToolClass::Confirm));
         assert_eq!(tool_class("export_game"), Some(ToolClass::Confirm));
         assert_eq!(tool_class("shell"), None);
         assert_eq!(tool_class("write_file"), None);

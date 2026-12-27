@@ -103,3 +103,20 @@ function, golden old-project fixture, migration test, and a changelog line in
 PROGRESS.md. Migrations are pure Rust, total (never panic on old data), and
 preserve user content; anything un-migratable becomes a warning with the data
 kept in a `legacy` bag, never silently dropped.
+
+### Schema 7 — direct-code scripts and gameApiVersion (stage 19)
+
+- New root field `gameApiVersion` (currently `1`). Projects missing it
+  (schema ≤ 6) migrate to `1`; unknown versions are rejected by validation
+  with a typed error. Game API changes bump `GAME_API_VERSION` and ship a
+  migration note here.
+- `Behaviour` gains an optional `script: { language: "js" | "ts", source }`
+  (max 32 KiB, no NUL bytes, non-empty). Cards and scripts coexist on the
+  same behaviour; the compiler bakes the stripped runnable JavaScript plus
+  `apiVersion` into `BakedScript`.
+- TypeScript is a documented typed subset: `interface` / `type` aliases are
+  removed, parameter/return/variable annotations and `as` casts are stripped
+  preserving line numbers; `enum` / `namespace` / `declare` fail compilation
+  with a friendly error. Runtime scripts always execute in a sandboxed Web
+  Worker with network globals removed; actions ride the same typed
+  `BehaviourAction` schema as cards through the Rust engine.

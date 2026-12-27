@@ -89,6 +89,17 @@ export interface BehaviourUiCopy {
   scopeScene: string;
   varOps: Record<'set' | 'add' | 'sub' | 'mul' | 'div' | 'random', string>;
   varTypes: Record<'number' | 'bool' | 'text' | 'list', string>;
+  codeMode: string;
+  codeTitle: string;
+  codeLanguage: string;
+  codeJs: string;
+  codeTs: string;
+  codeApply: string;
+  codeClear: string;
+  codeClose: string;
+  codeHint: string;
+  codeHasScript: string;
+  codeNoScript: string;
   triggers: Record<BehaviourTriggerId, string>;
   actions: Record<BehaviourActionId, string>;
 }
@@ -479,6 +490,11 @@ export interface EditorCopy {
   runtimeStartHint: string;
   runtimeWatchTitle: string;
   runtimeWatchHint: string;
+  runtimeScriptErrorTitle: string;
+  runtimeScriptErrorHint: string;
+  runtimeScriptLine: string;
+  runtimeConsoleTitle: string;
+  runtimeConsoleClear: string;
   runtimeControls: string;
   runtimeWinTitle: string;
   runtimeWinSubtitle: string;
@@ -1049,6 +1065,11 @@ export const COPY: Record<Lang, Copy> = {
       runtimeStartHint: 'برای شروع بزن',
       runtimeWatchTitle: 'نگاه متغیرها',
       runtimeWatchHint: 'F8 برای باز و بسته کردن',
+      runtimeScriptErrorTitle: 'خطای کد بازی',
+      runtimeScriptErrorHint: 'بازی امن متوقف شد. کد را درست کن و دوباره اجرا کن.',
+      runtimeScriptLine: 'خط',
+      runtimeConsoleTitle: 'کنسول',
+      runtimeConsoleClear: 'پاک کردن',
       runtimeControls: 'با کلیدهای جهت‌نما یا A/D بدو، Space بپر، Shift سریع‌تر بدو.',
       runtimeWinTitle: 'بردی!',
       runtimeWinSubtitle: 'هر دو مرحله رو تموم کردی.',
@@ -1220,6 +1241,17 @@ export const COPY: Record<Lang, Copy> = {
         scopeScene: 'همین صحنه',
         varOps: { set: 'بشه', add: 'اضافه بشه', sub: 'کم بشه', mul: 'ضرب بشه', div: 'تقسیم بشه', random: 'تصادفی' },
         varTypes: { number: 'عدد', bool: 'درست/غلط', text: 'متن', list: 'لیست اعداد' },
+        codeMode: 'کد',
+        codeTitle: 'کد رفتار',
+        codeLanguage: 'زبان',
+        codeJs: 'جاوااسکریپت',
+        codeTs: 'تایپ‌اسکریپت',
+        codeApply: 'ذخیرهٔ کد',
+        codeClear: 'پاک کردن کد',
+        codeClose: 'بستن',
+        codeHint: 'کد و کارت‌ها با هم کار می‌کنن؛ توی بازی با F8 متغیرها رو ببین.',
+        codeHasScript: 'کد دارد',
+        codeNoScript: 'کد ندارد',
         triggers: {
           onStart: 'بازی شروع بشه',
           onUpdate: 'هر لحظه',
@@ -1719,6 +1751,11 @@ export const COPY: Record<Lang, Copy> = {
       runtimeStartHint: 'Tap to start',
       runtimeWatchTitle: 'Variable watch',
       runtimeWatchHint: 'F8 to toggle',
+      runtimeScriptErrorTitle: 'Game script error',
+      runtimeScriptErrorHint: 'The game paused safely. Fix the code and play again.',
+      runtimeScriptLine: 'Line',
+      runtimeConsoleTitle: 'Console',
+      runtimeConsoleClear: 'Clear',
       runtimeControls: 'Run with ← → or A/D, jump with Space, hold Shift to sprint.',
       runtimeWinTitle: 'You win!',
       runtimeWinSubtitle: 'You cleared both levels.',
@@ -1890,6 +1927,17 @@ export const COPY: Record<Lang, Copy> = {
         scopeScene: 'This scene',
         varOps: { set: 'set to', add: 'add', sub: 'subtract', mul: 'multiply by', div: 'divide by', random: 'random between' },
         varTypes: { number: 'Number', bool: 'True / false', text: 'Text', list: 'Number list' },
+        codeMode: 'Code',
+        codeTitle: 'Behaviour code',
+        codeLanguage: 'Language',
+        codeJs: 'JavaScript',
+        codeTs: 'TypeScript',
+        codeApply: 'Save code',
+        codeClear: 'Clear code',
+        codeClose: 'Close',
+        codeHint: 'Code and cards run together; press F8 in Play to watch variables.',
+        codeHasScript: 'has code',
+        codeNoScript: 'no code',
         triggers: {
           onStart: 'the game starts',
           onUpdate: 'every tick',

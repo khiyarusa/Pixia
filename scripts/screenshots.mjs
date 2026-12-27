@@ -1792,7 +1792,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 6'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 7'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -3724,6 +3724,255 @@ try {
     await page.keyboard.press('F8');
     await page.waitForFunction(() => !document.querySelector('[data-testid="runtime-watch"]'));
     check(true, 'F8 closes the watch panel again');
+    await context.close();
+  }
+
+  // ---- Stage 19: direct-code mode (sandboxed worker, typed API, errors) ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`code: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`code: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    await page.locator('[data-section="behaviour"]').click();
+    await page.waitForSelector('[data-testid="code-toggle"]');
+    await page.waitForTimeout(150);
+
+    // Code mode + lazy CodeMirror 6 load; no code on the template at first.
+    check(
+      (await page.locator('.code-state').getAttribute('data-script-present')) === 'false',
+      'template behaviour starts without code',
+    );
+    await page.locator('[data-testid="code-toggle"]').click();
+    await page.waitForSelector('[data-testid="code-editor"]');
+    await page.waitForSelector('.cm-content');
+    await page.waitForTimeout(250);
+    check(true, 'code editor lazily loads CodeMirror 6');
+    check(
+      (await page.locator('.cm-lineNumbers').count()) > 0,
+      'code editor shows line numbers',
+    );
+    const withCode = `game.on('start', () => {
+  game.log('hello-code');
+  game.variables.set('coins', 4);
+});
+`;
+    await page.locator('.cm-content').click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.insertText(withCode);
+    await page.waitForTimeout(180);
+    await waitForPaint(page);
+    captureAndCompare('code-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('code-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    const depthBeforeCode = await undoDepth(page);
+    await page.locator('[data-testid="code-apply"]').click();
+    await waitForAttr(page, 'data-undo-depth', depthBeforeCode + 1);
+    await page.waitForFunction(
+      () => document.querySelector('.code-state')?.getAttribute('data-script-present') === 'true',
+    );
+    check(true, 'saving code is one Command Bus transaction');
+
+    async function reopenCode() {
+      if (!(await page.locator('[data-testid="inspector"]').getAttribute('class'))?.includes('open')) {
+        await page.locator('[data-section="behaviour"]').click();
+        await page.waitForSelector('[data-testid="code-toggle"]');
+      }
+      if ((await page.locator('[data-testid="code-editor"]').count()) === 0) {
+        await page.locator('[data-testid="code-toggle"]').click();
+        await page.waitForSelector('[data-testid="code-editor"]');
+        await page.waitForSelector('.cm-content');
+        await page.waitForTimeout(200);
+      }
+    }
+
+    async function replaceCode(text, language) {
+      await reopenCode();
+      await page.locator('[data-testid="code-language"]').selectOption(language);
+      await page.waitForFunction(
+        (value) =>
+          document.querySelector('[data-testid="code-editor"]')?.getAttribute('data-language') ===
+          value,
+        language,
+      );
+      await page.waitForSelector('.cm-content');
+      await page.waitForTimeout(150);
+      await page.locator('.cm-content').click();
+      await page.keyboard.press('Control+A');
+      await page.keyboard.insertText(text);
+      await page.waitForTimeout(150);
+      await page.locator('[data-testid="code-apply"]').click();
+      await page.waitForFunction(
+        () => document.querySelector('[data-testid="code-panel"]') === null,
+      );
+      await page.waitForTimeout(150);
+    }
+
+    async function startScriptedPlay() {
+      await page.locator('[data-testid="play-btn"]').click();
+      await startRuntime(page);
+    }
+
+    async function stopScriptedPlay() {
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(
+        () => document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+      );
+      await page.waitForTimeout(200);
+    }
+
+    // Real JS script runs in the sandboxed worker and drives engine state.
+    await startScriptedPlay();
+    await page.waitForSelector('[data-testid="runtime-console"]', { timeout: 5000 });
+    await page.waitForFunction(
+      () => {
+        const vars = document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-variables') ?? '';
+        return vars.startsWith('4');
+      },
+      null,
+      { timeout: 5000 },
+    );
+    check(true, 'code-driven script sets coins=4 through the Rust engine');
+    check(
+      ((await page.locator('[data-testid="runtime-console"]').textContent()) ?? '').includes(
+        'hello-code',
+      ),
+      'game.log appears in the runtime console panel',
+    );
+    await page.locator('[data-testid="runtime-console-clear"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="runtime-console"]'));
+    check(true, 'console panel clears');
+    await stopScriptedPlay();
+
+    // TypeScript subset compiles in Rust; sandbox globals are removed.
+    await replaceCode(
+      `const gain: number = 6;
+const leaked: number = (typeof fetch !== 'undefined' || typeof XMLHttpRequest !== 'undefined' || typeof document !== 'undefined' || typeof importScripts !== 'undefined' || typeof WebSocket !== 'undefined') ? 99 : 0;
+game.on('start', (ctx: EventCtx): void => {
+  game.variables.set('coins', leaked > 0 ? leaked : gain);
+});
+`,
+      'ts',
+    );
+    check(
+      /TypeScript|تایپ/.test((await page.locator('.code-state em').textContent()) ?? ''),
+      'editor records TypeScript language for the behaviour script',
+    );
+    await startScriptedPlay();
+    await page.waitForFunction(
+      () => {
+        const vars = document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-variables') ?? '';
+        return vars.startsWith('6');
+      },
+      null,
+      { timeout: 5000 },
+    );
+    check(true, 'typed TS script compiles and sandbox hides fetch/DOM/globals');
+    await stopScriptedPlay();
+
+    // Runtime error points at the exact line, pauses safely, and shows overlay.
+    await replaceCode(`game.on('start', () => {\n  throw new Error('boom');\n});\n`, 'js');
+    await startScriptedPlay();
+    await page.waitForSelector('[data-testid="runtime-script-error"]', { timeout: 5000 });
+    const errorText = (await page.locator('[data-testid="runtime-script-error"]').textContent()) ?? '';
+    check(errorText.includes('boom'), 'runtime error overlay shows the script error message');
+    check(
+      (await page.locator('[data-testid="runtime-shell"]').getAttribute('data-script-error-line')) === '2',
+      `runtime error points at line 2 (got ${await page.locator('[data-testid="runtime-shell"]').getAttribute('data-script-error-line')})`,
+    );
+    const tickAtError = Number(
+      await page.locator('[data-testid="runtime-shell"]').getAttribute('data-tick-count'),
+    );
+    await page.waitForTimeout(350);
+    const tickAfterError = Number(
+      await page.locator('[data-testid="runtime-shell"]').getAttribute('data-tick-count'),
+    );
+    check(
+      tickAfterError - tickAtError <= 2,
+      `game pauses safely after script error (tick ${tickAtError} -> ${tickAfterError})`,
+    );
+    await waitForPaint(page);
+    captureAndCompare('script-error-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('script-error-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await stopScriptedPlay();
+
+    // Infinite loop is cut off by the per-tick CPU budget.
+    await replaceCode(`game.on('start', () => {\n  while (true) {}\n});\n`, 'js');
+    await startScriptedPlay();
+    await page.waitForSelector('[data-testid="runtime-script-error"]', { timeout: 5000 });
+    const budgetText =
+      (await page.locator('[data-testid="runtime-script-error"]').textContent()) ?? '';
+    check(
+      budgetText.includes('CPU budget') || budgetText.includes('50 ms'),
+      'infinite loop is stopped with a friendly CPU budget error',
+    );
+    await stopScriptedPlay();
+
+    // Export the scripted project: the standalone file:// game runs the same
+    // sandboxed worker + Rust script ABI (no editor preview involved).
+    await replaceCode(`game.on('start', () => {\n  game.log('export-code');\n  game.variables.set('coins', 4);\n});\n`, 'js');
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const exportDl = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    const exportZip = await exportDl;
+    const scriptedZip = '/tmp/opencode/pixia-export-stage19.zip';
+    await exportZip.saveAs(scriptedZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    const scriptedDir = '/tmp/opencode/pixia-export-stage19';
+    execFileSync('rm', ['-rf', scriptedDir]);
+    execFileSync('mkdir', ['-p', scriptedDir]);
+    execFileSync('unzip', ['-q', scriptedZip, '-d', scriptedDir]);
+    const scriptedJsGzip = Number(
+      execFileSync('bash', ['-c', `gzip -9c '${join(scriptedDir, 'game.js')}' | wc -c`]).toString().trim(),
+    );
+    check(
+      scriptedJsGzip <= 120 * 1024,
+      `scripted export game.js <= 120 KB gzip (${(scriptedJsGzip / 1024).toFixed(1)} KB)`,
+    );
+    const exportedPage = await context.newPage();
+    exportedPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`code-export: ${msg.text()}`);
+    });
+    exportedPage.on('pageerror', (err) => errors.push(`code-export: ${err.message}`));
+    await exportedPage.goto(`file://${join(scriptedDir, 'index.html')}?lang=en`);
+    await exportedPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    await exportedPage.locator('[data-testid="runtime-start"]').click();
+    await exportedPage.waitForSelector('[data-testid="runtime-console"]', { timeout: 5000 });
+    check(
+      ((await exportedPage.locator('[data-testid="runtime-console"]').textContent()) ?? '').includes(
+        'export-code',
+      ),
+      'exported file:// game runs the sandboxed behaviour script and shows its console log',
+    );
+    await exportedPage.close();
     await context.close();
   }
 

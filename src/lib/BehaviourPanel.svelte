@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Component } from 'svelte';
   import Icon from './Icon.svelte';
   import {
     COPY,
@@ -10,11 +11,14 @@
     BehaviourActionDto,
     BehaviourCardDto,
     BehaviourDto,
+    BehaviourScriptDto,
     BehaviourTriggerDto,
     CommandDto,
     ProjectDto,
+    ScriptLanguageDto,
     VariableDto,
   } from './bridge';
+  import { SCRIPT_STARTER } from './scriptApi';
 
   interface Props {
     lang: Lang;
@@ -661,6 +665,59 @@
     );
   }
 
+  let codeOpen = $state(false);
+  let codeDraft = $state('');
+  let codeLanguage = $state<ScriptLanguageDto>('js');
+  let codeLoading = $state(false);
+  let codeLoadError = $state(false);
+  type CodeEditorProps = {
+    value: string;
+    language: ScriptLanguageDto;
+    lang: Lang;
+    onChange: (source: string) => void;
+  };
+  let CodeEditor = $state<Component<CodeEditorProps> | null>(null);
+
+  async function openCode(): Promise<void> {
+    if (!behaviour) return;
+    codeDraft = behaviour.script?.source ?? SCRIPT_STARTER;
+    codeLanguage = behaviour.script?.language ?? 'js';
+    codeOpen = true;
+    if (!CodeEditor && !codeLoading) {
+      codeLoading = true;
+      codeLoadError = false;
+      try {
+        const mod = await import('./CodeEditor.svelte');
+        CodeEditor = mod.default as Component<CodeEditorProps>;
+      } catch {
+        codeLoadError = true;
+      } finally {
+        codeLoading = false;
+      }
+    }
+  }
+
+  async function applyCode(): Promise<void> {
+    if (!behaviour || codeDraft.trim() === '') return;
+    const script: BehaviourScriptDto = { language: codeLanguage, source: codeDraft };
+    await onApply(
+      [{ type: 'setBehaviourScript', behaviour: behaviour.id, script }],
+      `نوشتن کد «${behaviour.name}»`,
+      `Write code "${behaviour.name}"`,
+    );
+    codeOpen = false;
+  }
+
+  async function clearCode(): Promise<void> {
+    if (!behaviour) return;
+    await onApply(
+      [{ type: 'setBehaviourScript', behaviour: behaviour.id, script: null }],
+      `پاک کردن کد «${behaviour.name}»`,
+      `Clear code "${behaviour.name}"`,
+    );
+    codeOpen = false;
+  }
+
   function updateVariable(variable: VariableDto, patch: Partial<VariableDto>, label: string): void {
     const next: VariableDto = { ...variable, ...patch };
     if (JSON.stringify(next) === JSON.stringify(variable)) return;
@@ -916,6 +973,100 @@
       <span>{copy.create}</span>
     </button>
   {:else}
+    <div class="code-bar">
+      <span class="code-state" data-script-present={behaviour.script ? 'true' : 'false'}>
+        {behaviour.script ? copy.codeHasScript : copy.codeNoScript}
+        {#if behaviour.script}
+          <em>{behaviour.script.language === 'ts' ? copy.codeTs : copy.codeJs}</em>
+        {/if}
+      </span>
+      <button
+        type="button"
+        class="code-toggle {codeOpen ? 'active' : ''}"
+        data-testid="code-toggle"
+        onclick={() => void (codeOpen ? (codeOpen = false) : openCode())}
+      >
+        <Icon name="code" size={14} />
+        <span>{copy.codeMode}</span>
+      </button>
+    </div>
+    {#if codeOpen}
+      <section class="code-panel" data-testid="code-panel">
+        <div class="code-head">
+          <strong>{copy.codeTitle}</strong>
+          <label class="code-lang">
+            <span>{copy.codeLanguage}</span>
+            <select
+              data-testid="code-language"
+              value={codeLanguage}
+              onchange={(event) => {
+                codeLanguage = event.currentTarget.value as ScriptLanguageDto;
+              }}
+            >
+              <option value="js">{copy.codeJs}</option>
+              <option value="ts">{copy.codeTs}</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            class="code-close"
+            data-testid="code-close"
+            aria-label={copy.codeClose}
+            title={copy.codeClose}
+            onclick={() => {
+              codeOpen = false;
+            }}
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </div>
+        <div class="code-surface">
+          {#if codeLoading}
+            <p class="code-note">…</p>
+          {:else if codeLoadError}
+            <p class="code-note">—</p>
+          {:else if CodeEditor}
+            {#key codeLanguage}
+              <CodeEditor
+                value={codeDraft}
+                language={codeLanguage}
+                {lang}
+                onChange={(source) => (codeDraft = source)}
+              />
+            {/key}
+          {:else}
+            <textarea
+              class="code-fallback"
+              data-testid="code-fallback"
+              spellcheck="false"
+              value={codeDraft}
+              oninput={(event) => (codeDraft = event.currentTarget.value)}
+            ></textarea>
+          {/if}
+        </div>
+        <p class="code-hint">{copy.codeHint}</p>
+        <div class="code-actions">
+          {#if behaviour.script}
+            <button
+              type="button"
+              class="code-clear"
+              data-testid="code-clear"
+              onclick={() => void clearCode()}
+            >
+              {copy.codeClear}
+            </button>
+          {/if}
+          <button
+            type="button"
+            class="code-apply"
+            data-testid="code-apply"
+            onclick={() => void applyCode()}
+          >
+            {copy.codeApply}
+          </button>
+        </div>
+      </section>
+    {/if}
     <div class="card-list" data-testid="behaviour-cards">
       {#if behaviour.cards.length === 0}
         <p class="panel-note" data-testid="behaviour-empty">{copy.noCards}</p>
@@ -2175,5 +2326,157 @@
   }
   .variable-delete {
     justify-self: end;
+  }
+  .code-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 8px 0 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #0d1322;
+    font-size: 11px;
+  }
+  .code-state {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted);
+  }
+  .code-state[data-script-present='true'] {
+    color: #8fe3ff;
+  }
+  .code-state em {
+    font-style: normal;
+    font-size: 9px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: rgb(111 183 255 / 0.14);
+    color: #9fc9ff;
+    direction: ltr;
+  }
+  .code-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 1px solid var(--border);
+    background: #141c2e;
+    color: var(--text);
+    border-radius: 7px;
+    padding: 4px 9px;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .code-toggle.active,
+  .code-toggle:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .code-panel {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 8px;
+    border-radius: 12px;
+    border: 1px solid #2b3550;
+    background: #0c1120;
+  }
+  .code-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+  }
+  .code-head strong {
+    color: var(--accent);
+    margin-inline-end: auto;
+  }
+  .code-lang {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .code-lang select {
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #121a2b;
+    color: var(--text);
+    font: inherit;
+    font-size: 10px;
+    padding: 2px 4px;
+  }
+  .code-close {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .code-surface {
+    height: 170px;
+    min-height: 140px;
+  }
+  .code-surface :global(.code-editor-host) {
+    height: 100%;
+  }
+  .code-fallback {
+    width: 100%;
+    height: 100%;
+    box-sizing: border-box;
+    resize: none;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: #12141b;
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    padding: 8px;
+    direction: ltr;
+    text-align: left;
+  }
+  .code-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.6;
+  }
+  .code-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .code-apply,
+  .code-clear {
+    border-radius: 7px;
+    padding: 5px 10px;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .code-apply {
+    border: 1px solid #ffd166;
+    background: #ffd166;
+    color: #171a22;
+    font-weight: 700;
+  }
+  .code-clear {
+    border: 1px solid #5a2b2b;
+    background: transparent;
+    color: #ff9c9c;
+  }
+  .code-note {
+    margin: 0;
+    padding: 16px;
+    text-align: center;
+    color: var(--muted);
   }
 </style>

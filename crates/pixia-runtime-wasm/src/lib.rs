@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 10;
+pub const ABI_VERSION: u32 = 11;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -382,6 +382,53 @@ pub unsafe extern "C" fn pixia_runtime_ui_free(ptr: *mut u8, len: usize) {
     unsafe {
         drop(Box::from_raw(slice));
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Drains pending direct-code triggers as JSON `[ScriptTriggerEvent]`,
+/// allocated like `pixia_runtime_variables_json` (4-byte LE len prefix).
+#[no_mangle]
+pub extern "C" fn pixia_runtime_script_events() -> *mut u8 {
+    let text = ENGINE.with(|cell| match cell.borrow_mut().as_mut() {
+        Some(engine) => engine.take_script_events_json(),
+        None => "[]".to_string(),
+    });
+    let mut out = Vec::with_capacity(4 + text.len());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(text.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+/// # Safety
+/// `ptr` must come from `pixia_runtime_script_events` and `len` must be 4 + payload len.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_script_events_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    let slice = std::ptr::slice_from_raw_parts_mut(ptr, len);
+    unsafe {
+        drop(Box::from_raw(slice));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Applies a JSON array of script actions through the deterministic engine.
+/// Input buffer is consumed. Returns the number of accepted actions.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_script_actions(ptr: *mut u8, len: usize) -> u32 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let Ok(text) = std::str::from_utf8(&input_box) else {
+        return 0;
+    };
+    ENGINE.with(|cell| match cell.borrow_mut().as_mut() {
+        Some(engine) => engine.apply_script_actions(text),
+        None => 0,
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

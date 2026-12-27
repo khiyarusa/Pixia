@@ -8,10 +8,14 @@
 
 use pixia_ir::{
     Animation, AudioSettings, AutotileMode, BehaviourAction, BehaviourTrigger, CameraSettings,
-    Component, Entity, Id, Project, Scene, StateMachine, TileCell, TileLayerKind,
+    Component, Entity, Id, Project, Scene, ScriptLanguage, StateMachine, TileCell, TileLayerKind,
     TilePropertiesEntry, UiScreen, ValidationError, VariableValue,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+mod ts_strip;
+pub use ts_strip::{compile_script_source, strip_typescript};
 
 pub const COMPILED_SCHEMA_VERSION: u32 = 1;
 pub const DEFAULT_ATLAS_MAX_WIDTH: u32 = 1024;
@@ -142,10 +146,22 @@ pub struct BakedRule {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BakedScript {
+    pub language: ScriptLanguage,
+    /// Compiled runnable JavaScript (TypeScript subset already stripped).
+    pub code: String,
+    pub api_version: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct BakedBehaviour {
+    pub id: Id,
     pub name: String,
     pub owner: Option<Id>,
     pub rules: Vec<BakedRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<BakedScript>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -154,6 +170,8 @@ pub struct BakedData {
     pub schema_version: u32,
     pub project_name: String,
     pub pixia_version: String,
+    #[serde(default = "default_game_api_version")]
+    pub game_api_version: u32,
     pub tick_hz: u32,
     pub scenes: Vec<BakedScene>,
     pub assets: Vec<BakedAsset>,
@@ -191,6 +209,12 @@ pub enum CompileError {
     InvalidProject(#[from] ValidationError),
     #[error("failed to serialize compiled bundle: {0}")]
     Serialize(String),
+    #[error("script error: {0}")]
+    InvalidScript(String),
+}
+
+fn default_game_api_version() -> u32 {
+    pixia_ir::GAME_API_VERSION
 }
 
 /// Basic palette v0: maps tile ids to the bundled CC0 tile images.
@@ -302,7 +326,32 @@ pub fn pack_atlas(project: &Project, sizes: &[AssetSize]) -> AtlasLayout {
     }
 }
 
-fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
+fn compile_scripts(project: &Project) -> Result<BTreeMap<Id, BakedScript>, CompileError> {
+    let mut scripts = BTreeMap::new();
+    for behaviour in &project.behaviours {
+        let Some(script) = &behaviour.script else {
+            continue;
+        };
+        let code = compile_script_source(script.language, &script.source).map_err(|message| {
+            CompileError::InvalidScript(format!("behaviour \"{}\": {message}", behaviour.name))
+        })?;
+        scripts.insert(
+            behaviour.id,
+            BakedScript {
+                language: script.language,
+                code,
+                api_version: project.game_api_version,
+            },
+        );
+    }
+    Ok(scripts)
+}
+
+fn bake_data(
+    project: &Project,
+    atlas: &AtlasLayout,
+    scripts: &BTreeMap<Id, BakedScript>,
+) -> BakedData {
     let mut tile_assets = Vec::new();
     if !project.scenes.is_empty() {
         for tile in 1..=3_u16 {
@@ -325,6 +374,7 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
         schema_version: COMPILED_SCHEMA_VERSION,
         project_name: project.name.clone(),
         pixia_version: project.pixia_version.clone(),
+        game_api_version: project.game_api_version,
         tick_hz: pixia_physics::TICK_HZ,
         scenes: project.scenes.iter().map(bake_scene).collect(),
         assets: project
@@ -360,6 +410,7 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
             sorted
                 .into_iter()
                 .map(|behaviour| BakedBehaviour {
+                    id: behaviour.id,
                     name: behaviour.name.clone(),
                     owner: behaviour.owner,
                     rules: behaviour
@@ -370,6 +421,7 @@ fn bake_data(project: &Project, atlas: &AtlasLayout) -> BakedData {
                             action: card.action.clone(),
                         })
                         .collect(),
+                    script: scripts.get(&behaviour.id).cloned(),
                 })
                 .collect()
         },
@@ -411,8 +463,9 @@ pub fn compile_with_sizes(
     sizes: &[AssetSize],
 ) -> Result<RuntimeBundle, CompileError> {
     project.validate()?;
+    let scripts = compile_scripts(project)?;
     let atlas = pack_atlas(project, sizes);
-    let data = bake_data(project, &atlas);
+    let data = bake_data(project, &atlas, &scripts);
     let data_json =
         serde_json::to_string(&data).map_err(|e| CompileError::Serialize(e.to_string()))?;
     Ok(RuntimeBundle {
@@ -557,6 +610,8 @@ mod tests {
                     action: BehaviourAction::ReachGoal,
                 },
             ],
+
+            script: None,
         });
         let bundle = compile(&project).unwrap();
         let parsed: BakedData = serde_json::from_str(&bundle.data_json).unwrap();

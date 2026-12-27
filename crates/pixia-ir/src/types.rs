@@ -1439,6 +1439,54 @@ impl Variable {
     }
 }
 
+/// Maximum script source size accepted into the IR (32 KiB). Keeps baked
+/// projects and exported bundles bounded.
+pub const MAX_SCRIPT_BYTES: usize = 32 * 1024;
+
+/// Direct-code language for behaviour scripts (stage 19). `js` runs as-is;
+/// `ts` accepts a typed subset that the compiler strips to JS.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScriptLanguage {
+    #[default]
+    Js,
+    Ts,
+}
+
+impl ScriptLanguage {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Js => "js",
+            Self::Ts => "ts",
+        }
+    }
+}
+
+/// Optional code attached to a behaviour; coexists with its card list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BehaviourScript {
+    #[serde(default)]
+    pub language: ScriptLanguage,
+    pub source: String,
+}
+
+impl BehaviourScript {
+    pub fn js(source: impl Into<String>) -> Self {
+        Self {
+            language: ScriptLanguage::Js,
+            source: source.into(),
+        }
+    }
+
+    pub fn new(language: ScriptLanguage, source: impl Into<String>) -> Self {
+        Self {
+            language,
+            source: source.into(),
+        }
+    }
+}
+
 /// Animation clip (stage 13): a frame list into a sprite-sheet asset plus
 /// deterministic playback timing and frame events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -1754,6 +1802,9 @@ pub struct Behaviour {
     /// `None` = global rules (any entity), `Some(entity)` = attached to entity.
     pub owner: Option<Id>,
     pub cards: Vec<BehaviourCard>,
+    /// Optional direct-code script that coexists with the cards (stage 19).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<BehaviourScript>,
 }
 
 impl Behaviour {
@@ -1763,6 +1814,7 @@ impl Behaviour {
             name: name.into(),
             owner,
             cards: Vec::new(),
+            script: None,
         }
     }
 }

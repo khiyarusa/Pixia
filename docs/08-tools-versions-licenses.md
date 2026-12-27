@@ -63,7 +63,7 @@ exactly in `package.json`, `package-lock.json`, `rust-toolchain.toml` and
 | Node.js | 24 (CI `actions/setup-node` node-version 24) | MIT | Frontend build/test runtime |
 | Vitest | 5.1.2 (root devDependency; also in `tools/devtools`) | MIT | Frontend unit tests |
 | wasm-pack / wasm-bindgen | 0.15.2 / matching (added when WASM build lands) | MIT/Apache-2.0 | Rust → WASM runtime core |
-| CodeMirror 6 | latest 6.x at stage 19 | MIT | Direct-code editor, lazy-loaded |
+| CodeMirror 6 | codemirror 6.0.2, @codemirror/state 6.7.6, @codemirror/view 6.44.5, @codemirror/lang-javascript 6.2.5 (pinned exact, stage 19; grammar in its own lazy chunk) | MIT | Direct-code editor, lazy-loaded |
 | Vazirmatn font | v33.003 | SIL OFL 1.1 | Persian UI + games |
 | Inter font | v4.1 | SIL OFL 1.1 | Latin UI |
 

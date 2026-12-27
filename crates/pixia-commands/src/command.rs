@@ -1,7 +1,8 @@
 use pixia_ir::{
-    Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, CameraSettings, Component,
-    ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene, StateMachine, TileCell,
-    TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen, ValidationError, Variable,
+    Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
+    CameraSettings, Component, ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene,
+    StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen,
+    ValidationError, Variable,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -209,6 +210,7 @@ pub enum ChangeKind {
     BehaviourAttached,
     BehaviourDetached,
     BehaviourEdited,
+    BehaviourScriptChanged,
     AssetAdded,
     AssetRemoved,
     SceneCreated,
@@ -304,6 +306,11 @@ pub enum Command {
     EditBehaviourGraph {
         behaviour: Id,
         cards: Vec<BehaviourCard>,
+    },
+    /// Sets or clears (None) the optional direct-code script on a behaviour.
+    SetBehaviourScript {
+        behaviour: Id,
+        script: Option<BehaviourScript>,
     },
     AddAsset {
         asset: pixia_ir::Asset,
@@ -764,6 +771,17 @@ impl Command {
                 }
                 target.cards = cards.clone();
             }
+            Self::SetBehaviourScript { behaviour, script } => {
+                let target = project
+                    .behaviours
+                    .iter_mut()
+                    .find(|item| item.id == *behaviour)
+                    .ok_or(CommandError::BehaviourNotFound(*behaviour))?;
+                if target.script == *script {
+                    return Err(CommandError::NoChange);
+                }
+                target.script = script.clone();
+            }
             Self::AddAsset { asset } => {
                 if project.assets.iter().any(|item| item.id == asset.id) {
                     return Err(CommandError::Validation(ValidationError::InvalidId(
@@ -1138,6 +1156,13 @@ impl IrCommand for Command {
             Self::AttachBehaviour { behaviour } => format!("ساختن رفتار «{}»", behaviour.name),
             Self::DetachBehaviour { behaviour } => format!("برداشتن رفتار «{}»", behaviour.name),
             Self::EditBehaviourGraph { .. } => "ویرایش کارت‌های رفتار".to_string(),
+            Self::SetBehaviourScript { script, .. } => {
+                if script.is_some() {
+                    "نوشتن کد رفتار".to_string()
+                } else {
+                    "پاک کردن کد رفتار".to_string()
+                }
+            }
             Self::AddAsset { asset } => format!("افزودن دارایی «{}»", asset.name),
             Self::RemoveAsset { asset, .. } => format!("برداشتن دارایی «{}»", asset.name),
             Self::CreateScene { scene } => format!("ساختن صحنهٔ «{}»", scene.name),
@@ -1192,6 +1217,13 @@ impl IrCommand for Command {
                 format!("Remove behaviour \"{}\"", behaviour.name)
             }
             Self::EditBehaviourGraph { .. } => "Edit behaviour cards".to_string(),
+            Self::SetBehaviourScript { script, .. } => {
+                if script.is_some() {
+                    "Write behaviour code".to_string()
+                } else {
+                    "Clear behaviour code".to_string()
+                }
+            }
             Self::AddAsset { asset } => format!("Add asset \"{}\"", asset.name),
             Self::RemoveAsset { asset, .. } => format!("Remove asset \"{}\"", asset.name),
             Self::CreateScene { scene } => format!("Create scene \"{}\"", scene.name),
@@ -1388,6 +1420,19 @@ impl IrCommand for Command {
                 Ok(Self::EditBehaviourGraph {
                     behaviour: *behaviour,
                     cards: old,
+                })
+            }
+            Self::SetBehaviourScript { behaviour, .. } => {
+                let old = before
+                    .behaviours
+                    .iter()
+                    .find(|item| item.id == *behaviour)
+                    .ok_or(CommandError::BehaviourNotFound(*behaviour))?
+                    .script
+                    .clone();
+                Ok(Self::SetBehaviourScript {
+                    behaviour: *behaviour,
+                    script: old,
                 })
             }
             Self::AddAsset { asset } => Ok(Self::RemoveAsset {
@@ -1642,6 +1687,9 @@ impl IrCommand for Command {
             }
             Self::EditBehaviourGraph { behaviour, .. } => {
                 vec![ChangeEvent::new(ChangeKind::BehaviourEdited).on_behaviour(*behaviour)]
+            }
+            Self::SetBehaviourScript { behaviour, .. } => {
+                vec![ChangeEvent::new(ChangeKind::BehaviourScriptChanged).on_behaviour(*behaviour)]
             }
             Self::AddAsset { asset } => {
                 vec![ChangeEvent::new(ChangeKind::AssetAdded).on_entity(asset.id)]

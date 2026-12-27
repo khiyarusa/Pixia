@@ -197,6 +197,8 @@ fn attach(
                 name: name.to_string(),
                 owner,
                 cards,
+
+                script: None,
             },
         }],
     )?;

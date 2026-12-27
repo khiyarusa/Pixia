@@ -14,6 +14,13 @@ import type {
 } from './bridge';
 import { defaultAudioBusSettings, type AudioBusSettings, type EmitterSoundState } from './gameAudio';
 import { fetchGzipBytes } from './wasmLoad';
+import { ScriptHost, type ScriptError, type ScriptLog } from './scriptRuntime';
+
+export interface RuntimeScriptHooks {
+  onScriptError?: (error: ScriptError) => void;
+  onScriptLogs?: (logs: ScriptLog[]) => void;
+  onScriptReady?: () => void;
+}
 
 export const ACTION_LEFT = 1 << 0;
 export const ACTION_RIGHT = 1 << 1;
@@ -22,7 +29,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 10;
+export const RUNTIME_ABI_VERSION = 11;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -108,16 +115,25 @@ export interface BakedBakedCard {
   action: { type: string } & Record<string, unknown>;
 }
 
+export interface BakedScript {
+  language: 'js' | 'ts';
+  code: string;
+  apiVersion: number;
+}
+
 export interface BakedBehaviour {
+  id?: number;
   name: string;
   owner: number | null;
   rules: BakedBakedCard[];
+  script?: BakedScript | null;
 }
 
 export interface BakedData {
   schemaVersion: number;
   projectName: string;
   pixiaVersion: string;
+  gameApiVersion?: number;
   tickHz: number;
   scenes: BakedScene[];
   assets: BakedAsset[];
@@ -186,6 +202,9 @@ interface RuntimeWasmExports {
   pixia_runtime_sound_emitter_loop: (index: number) => number;
   pixia_runtime_variables_json: () => number;
   pixia_runtime_variables_free: (ptr: number, len: number) => void;
+  pixia_runtime_script_events: () => number;
+  pixia_runtime_script_events_free: (ptr: number, len: number) => void;
+  pixia_runtime_script_actions: (ptr: number, len: number) => number;
   pixia_runtime_ui_bindings: () => number;
   pixia_runtime_ui_free: (ptr: number, len: number) => void;
   pixia_runtime_ui_action: (widgetId: number) => number;
@@ -299,6 +318,8 @@ export interface RuntimeEngine {
   soundEmitterPan(index: number): number;
   soundEmitterLoop(index: number): boolean;
   variablesJson(): string;
+  scriptEvents(): string;
+  scriptActions(actionsJson: string): number;
   uiBindings(): string;
   uiAction(widgetId: number): number;
   uiPaused(): boolean;
@@ -402,6 +423,22 @@ export async function compileRuntime(
       const text = new TextDecoder().decode(bytes);
       wasm.pixia_runtime_variables_free(ptr, 4 + len);
       return text;
+    },
+    scriptEvents: () => {
+      const ptr = wasm.pixia_runtime_script_events();
+      if (ptr === 0) return '[]';
+      const view = new DataView(wasm.memory.buffer);
+      const len = view.getUint32(ptr, true);
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr + 4, len);
+      const text = new TextDecoder().decode(bytes);
+      wasm.pixia_runtime_script_events_free(ptr, 4 + len);
+      return text;
+    },
+    scriptActions: (actionsJson: string) => {
+      const encoded = encoder.encode(actionsJson);
+      const ptr = wasm.pixia_alloc(encoded.length);
+      new Uint8Array(wasm.memory.buffer, ptr, encoded.length).set(encoded);
+      return wasm.pixia_runtime_script_actions(ptr, encoded.length);
     },
     uiBindings: () => {
       const ptr = wasm.pixia_runtime_ui_bindings();
@@ -1351,6 +1388,9 @@ export class RuntimeShell {
   private lastAudioScene = -1;
   private lastSceneMusicClip: string | null = null;
   private readonly emitterScratch: EmitterSoundState[] = [];
+  private scriptHost: ScriptHost | null = null;
+  private scriptFailed = false;
+  private readonly scriptHooks?: RuntimeScriptHooks;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -1359,6 +1399,7 @@ export class RuntimeShell {
     onStats: (stats: RuntimeStats) => void,
     onCamera?: (camera: RenderCamera) => void,
     audio?: RuntimeAudioBridge,
+    scriptHooks?: RuntimeScriptHooks,
   ) {
     this.canvas = canvas;
     this.engine = engine;
@@ -1366,6 +1407,7 @@ export class RuntimeShell {
     this.onStats = onStats;
     this.onCamera = onCamera;
     this.audio = audio;
+    this.scriptHooks = scriptHooks;
     if (this.audio) {
       const baked = this.engine.data.audio;
       const settings: AudioBusSettings = {
@@ -1382,6 +1424,55 @@ export class RuntimeShell {
     this.curCamera = this.readCamera();
     this.prevCamera = { ...this.curCamera };
     this.attachInput();
+    this.initScriptHost();
+  }
+
+  private initScriptHost(): void {
+    const scripts = this.engine.data.behaviours
+      .filter((behaviour) => Boolean(behaviour.script?.code))
+      .map((behaviour) => ({
+        id: behaviour.id ?? 0,
+        owner: behaviour.owner,
+        name: behaviour.name,
+        code: behaviour.script?.code ?? '',
+      }));
+    if (scripts.length === 0) return;
+    const entities = this.engine.data.scenes.flatMap((scene) =>
+      scene.entities.map((entity) => ({ id: entity.id, name: entity.name })),
+    );
+    const scenes = this.engine.data.scenes.map((scene) => ({ id: scene.id, name: scene.name }));
+    this.scriptHost = new ScriptHost(
+      {
+        apiVersion: this.engine.data.gameApiVersion ?? 1,
+        dev: true,
+        scripts,
+        variables: this.engine.variablesJson(),
+        entities,
+        scenes,
+      },
+      {
+        onActions: (actionsJson) => {
+          if (this.disposed || this.scriptFailed) return;
+          this.engine.scriptActions(actionsJson);
+          this.readState(this.current);
+        },
+        onError: (error) => {
+          if (this.disposed) return;
+          this.scriptFailed = true;
+          this.stop();
+          this.scriptHooks?.onScriptError?.(error);
+        },
+        onLogs: (logs) => this.scriptHooks?.onScriptLogs?.(logs),
+        onReady: () => this.scriptHooks?.onScriptReady?.(),
+      },
+    );
+  }
+
+  private pumpScripts(): void {
+    if (!this.scriptHost || this.scriptFailed || !this.scriptHost.canFrame()) return;
+    const events = this.engine.scriptEvents();
+    if (events === '[]') return;
+    this.scriptHost.frame(events, this.engine.variablesJson());
   }
 
   private readCamera(): RenderCamera {
@@ -1599,6 +1690,14 @@ export class RuntimeShell {
     return this.engine.variablesJson();
   }
 
+  scriptEvents(): string {
+    return this.engine.scriptEvents();
+  }
+
+  scriptActions(actionsJson: string): number {
+    return this.engine.scriptActions(actionsJson);
+  }
+
   uiBindings(): string {
     return this.engine.uiBindings();
   }
@@ -1654,6 +1753,7 @@ export class RuntimeShell {
       }
       if (this.accumulator > FIXED_DT * 5) this.accumulator = 0;
       if (steps > 0) this.tickMs = stepMsTotal / steps;
+      this.pumpScripts();
       const sceneIndex = this.engine.activeScene();
       if (sceneIndex !== this.lastScene) {
         this.lastScene = sceneIndex;
@@ -1704,6 +1804,8 @@ export class RuntimeShell {
 
   dispose(): void {
     this.disposed = true;
+    this.scriptHost?.dispose();
+    this.scriptHost = null;
     if (this.raf !== 0) cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.detachInput();

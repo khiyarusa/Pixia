@@ -14,7 +14,14 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
+
+/// Version of the typed scripting game API baked into projects (stage 19).
+pub const GAME_API_VERSION: u32 = 1;
+
+fn default_game_api_version() -> u32 {
+    GAME_API_VERSION
+}
 
 /// Version of the typed Tauri bridge message schema (docs/01, stage 01).
 pub const BRIDGE_SCHEMA_VERSION: u32 = 1;
@@ -80,6 +87,10 @@ pub enum ValidationError {
     InvalidAudio { reason: String },
     #[error("UI screen {screen} is invalid: {reason}")]
     InvalidUiScreen { screen: Id, reason: String },
+    #[error("unsupported game API version {found} (expected {expected})")]
+    UnsupportedGameApiVersion { found: u32, expected: u32 },
+    #[error("behaviour {behaviour} script is invalid: {reason}")]
+    InvalidScript { behaviour: Id, reason: String },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -88,6 +99,9 @@ pub enum ValidationError {
 pub struct Project {
     pub schema_version: u32,
     pub pixia_version: String,
+    /// Version of the direct-code game API the project targets (stage 19).
+    #[serde(default = "default_game_api_version")]
+    pub game_api_version: u32,
     pub name: String,
     pub next_id: u64,
     pub scenes: Vec<Scene>,
@@ -119,6 +133,7 @@ impl Project {
         Self {
             schema_version: SCHEMA_VERSION,
             pixia_version: env!("CARGO_PKG_VERSION").to_string(),
+            game_api_version: GAME_API_VERSION,
             name: name.into(),
             next_id: 1,
             scenes: Vec::new(),
@@ -150,6 +165,12 @@ impl Project {
             return Err(ValidationError::UnsupportedSchema {
                 found: self.schema_version,
                 expected: SCHEMA_VERSION,
+            });
+        }
+        if self.game_api_version != GAME_API_VERSION {
+            return Err(ValidationError::UnsupportedGameApiVersion {
+                found: self.game_api_version,
+                expected: GAME_API_VERSION,
             });
         }
         if self.name.trim().is_empty() {
@@ -532,6 +553,29 @@ impl Project {
                     kind: "behaviour",
                     id: behaviour.id,
                 });
+            }
+            if let Some(script) = &behaviour.script {
+                if script.source.trim().is_empty() {
+                    return Err(ValidationError::InvalidScript {
+                        behaviour: behaviour.id,
+                        reason: "source must not be empty".to_string(),
+                    });
+                }
+                if script.source.len() > MAX_SCRIPT_BYTES {
+                    return Err(ValidationError::InvalidScript {
+                        behaviour: behaviour.id,
+                        reason: format!(
+                            "source is {} bytes (limit {MAX_SCRIPT_BYTES})",
+                            script.source.len()
+                        ),
+                    });
+                }
+                if script.source.contains('\0') {
+                    return Err(ValidationError::InvalidScript {
+                        behaviour: behaviour.id,
+                        reason: "source must not contain NUL bytes".to_string(),
+                    });
+                }
             }
             if let Some(owner) = behaviour.owner {
                 if !entity_ids.contains(&owner) {

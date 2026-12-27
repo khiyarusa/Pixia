@@ -13,6 +13,7 @@
     RuntimeShell,
     type RuntimeStats,
   } from './runtime';
+  import type { ScriptError, ScriptLog } from './scriptRuntime';
 
   interface Props {
     lang: Lang;
@@ -40,6 +41,8 @@
   let uiMasterVolume = 1;
   let watchOpen = $state(false);
   let watchRows = $state<Array<{ index: number; name: string; type: string; text: string }>>([]);
+  let scriptError = $state<ScriptError | null>(null);
+  let scriptLogs = $state<ScriptLog[]>([]);
 
   function buildUiCopy(): UiCopy {
     const e = COPY[lang].editor;
@@ -142,6 +145,8 @@
     failed = false;
     started = false;
     stats = null;
+    scriptError = null;
+    scriptLogs = [];
     const cancelled = (): boolean => token !== runToken;
     try {
       const paths = project.assets.map((asset) => asset.path);
@@ -195,6 +200,21 @@
           );
         },
         audio,
+        {
+          onScriptError: (error) => {
+            if (cancelled()) return;
+            scriptError = error;
+            wrapper.setAttribute('data-script-error', 'true');
+            wrapper.setAttribute(
+              'data-script-error-line',
+              error.line ? String(error.line) : '',
+            );
+          },
+          onScriptLogs: (logs) => {
+            if (cancelled()) return;
+            scriptLogs = [...scriptLogs, ...logs].slice(-50);
+          },
+        },
       );
       runtimeRef = runtime;
       uiMasterVolume = engine.data.audio?.masterVolume ?? 1;
@@ -336,6 +356,8 @@
   data-goal={stats ? String(stats.goalReached) : 'false'}
   data-sound-serial={stats ? String(stats.soundSerial) : '0'}
   data-overlay={overlayVisible ? 'true' : 'false'}
+  data-script-error={scriptError ? 'true' : 'false'}
+  data-script-error-line={scriptError?.line ? String(scriptError.line) : ''}
 >
   <canvas class="runtime-canvas" bind:this={canvasEl}></canvas>
 
@@ -351,6 +373,63 @@
     <div class="runtime-loading" role="alert" data-testid="runtime-error">
       <div class="loading-card error">
         <span class="loading-text">{t.runtimeError}</span>
+      </div>
+    </div>
+  {/if}
+
+  {#if scriptLogs.length > 0}
+    <div class="runtime-console" data-testid="runtime-console" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+      <div class="console-head">
+        <strong>{t.runtimeConsoleTitle}</strong>
+        <button
+          type="button"
+          data-testid="runtime-console-clear"
+          onclick={() => {
+            scriptLogs = [];
+          }}
+        >
+          {t.runtimeConsoleClear}
+        </button>
+      </div>
+      {#each scriptLogs as entry, index (index)}
+        <div class="console-line level-{entry.level}">
+          <span class="console-tick">{entry.tick}</span>
+          <span class="console-msg">{entry.message}</span>
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if scriptError}
+    <div
+      class="runtime-script-error"
+      data-testid="runtime-script-error"
+      role="alert"
+      dir={lang === 'fa' ? 'rtl' : 'ltr'}
+    >
+      <div class="script-error-card">
+        <span class="script-error-mark">Pixia</span>
+        <strong>{t.runtimeScriptErrorTitle}</strong>
+        {#if scriptError.behaviourName}
+          <span class="script-error-where">{scriptError.behaviourName}</span>
+        {/if}
+        <code class="script-error-message">{scriptError.message}</code>
+        {#if scriptError.line}
+          <span class="script-error-line" data-testid="runtime-script-error-line">
+            {t.runtimeScriptLine} {scriptError.line}:{scriptError.column ?? 1}
+          </span>
+        {/if}
+        <p>{t.runtimeScriptErrorHint}</p>
+        <button
+          type="button"
+          class="script-error-close"
+          data-testid="script-error-close"
+          onclick={() => {
+            scriptError = null;
+          }}
+        >
+          {lang === 'fa' ? 'باشه' : 'OK'}
+        </button>
       </div>
     </div>
   {/if}
@@ -597,5 +676,119 @@
   .watch-empty {
     margin: 0;
     text-align: center;
+  }
+  .runtime-console {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 6;
+    display: grid;
+    gap: 2px;
+    width: min(360px, 46%);
+    max-height: 170px;
+    overflow: auto;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgb(14 16 22 / 0.9);
+    color: var(--muted);
+    font-size: 11px;
+    direction: ltr;
+    text-align: left;
+  }
+  .console-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    color: var(--accent);
+    margin-bottom: 2px;
+  }
+  .console-head button {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    border-radius: 6px;
+    font: inherit;
+    padding: 1px 7px;
+    cursor: pointer;
+  }
+  .console-line {
+    display: grid;
+    grid-template-columns: 34px 1fr;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .console-tick {
+    color: #6f7686;
+    text-align: right;
+  }
+  .console-line.level-warn .console-msg {
+    color: #ffd479;
+  }
+  .console-line.level-error .console-msg {
+    color: #ff8f8f;
+  }
+  .runtime-script-error {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgb(8 10 14 / 0.72);
+    backdrop-filter: blur(3px);
+  }
+  .script-error-card {
+    display: grid;
+    gap: 8px;
+    max-width: 440px;
+    padding: 18px 20px;
+    border-radius: 14px;
+    border: 1px solid rgb(255 110 110 / 0.55);
+    background: #171a22;
+    color: var(--text, #e9ecf5);
+    box-shadow: 0 18px 50px rgb(0 0 0 / 0.45);
+    font-size: 13px;
+  }
+  .script-error-mark {
+    color: #ff7b7b;
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+  }
+  .script-error-where {
+    color: var(--muted, #98a0b3);
+    font-size: 12px;
+  }
+  .script-error-message {
+    display: block;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgb(255 110 110 / 0.1);
+    color: #ffb3b3;
+    white-space: pre-wrap;
+    word-break: break-word;
+    direction: ltr;
+    text-align: left;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .script-error-line {
+    color: #ffd479;
+    font-weight: 600;
+  }
+  .script-error-card p {
+    margin: 0;
+    color: var(--muted, #98a0b3);
+    line-height: 1.6;
+  }
+  .script-error-close {
+    justify-self: end;
+    border: 1px solid var(--border, #2c3040);
+    background: var(--accent, #ffd166);
+    color: #171a22;
+    font-weight: 700;
+    border-radius: 8px;
+    padding: 6px 14px;
+    cursor: pointer;
   }
 </style>

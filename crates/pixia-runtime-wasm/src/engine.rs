@@ -409,6 +409,26 @@ struct EmitterRuntime {
     out_volume: f32,
 }
 
+/// Trigger delivered to the sandboxed direct-code worker (stage 19).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScriptTriggerEvent {
+    pub behaviour: Id,
+    pub trigger: BehaviourTrigger,
+    #[serde(default)]
+    pub entity: Option<Id>,
+    #[serde(default)]
+    pub other: Option<Id>,
+    pub tick: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ScriptActionRequest {
+    behaviour: Id,
+    action: BehaviourAction,
+}
+
 #[derive(Debug, Clone)]
 pub struct RuntimeEngine {
     sim: Simulation,
@@ -453,6 +473,7 @@ pub struct RuntimeEngine {
     pending_actions: Vec<PendingAction>,
     tweens: Vec<TweenRuntime>,
     timers_fired: Vec<bool>,
+    script_events: VecDeque<ScriptTriggerEvent>,
 }
 
 impl RuntimeEngine {
@@ -529,6 +550,7 @@ impl RuntimeEngine {
             pending_actions: Vec::new(),
             tweens: Vec::new(),
             timers_fired: vec![false; timer_slots],
+            script_events: VecDeque::new(),
         };
         engine.reset_camera();
         engine.reset_emitters();
@@ -1254,6 +1276,15 @@ impl RuntimeEngine {
                     }
                 }
             }
+            if behaviour.script.is_some() && self.script_events.len() < 512 {
+                self.script_events.push_back(ScriptTriggerEvent {
+                    behaviour: behaviour.id,
+                    trigger: trigger.clone(),
+                    entity: event_entity,
+                    other: event_other,
+                    tick: now,
+                });
+            }
             for rule in &behaviour.rules {
                 if rule.trigger == *trigger {
                     if let BehaviourAction::Wait { seconds } = &rule.action {
@@ -1795,6 +1826,50 @@ impl RuntimeEngine {
         serde_json::json!({ "variables": items }).to_string()
     }
 
+    /// Drains queued script triggers as a JSON array (stage 19 worker bridge).
+    /// Zero cost when no behaviour carries a script: the queue stays empty.
+    pub fn take_script_events_json(&mut self) -> String {
+        let events: Vec<ScriptTriggerEvent> = self.script_events.drain(..).collect();
+        serde_json::to_string(&events).unwrap_or_else(|_| "[]".to_string())
+    }
+
+    /// Applies typed script actions (same `BehaviourAction` schema as cards)
+    /// through the deterministic engine. Returns how many were accepted.
+    pub fn apply_script_actions(&mut self, actions_json: &str) -> u32 {
+        let Ok(items) = serde_json::from_str::<Vec<ScriptActionRequest>>(actions_json) else {
+            return 0;
+        };
+        let mut applied = 0_u32;
+        for item in items.into_iter().take(64) {
+            let Some((owner, has_script)) = self
+                .data
+                .behaviours
+                .iter()
+                .find(|behaviour| behaviour.id == item.behaviour)
+                .map(|behaviour| (behaviour.owner, behaviour.script.is_some()))
+            else {
+                continue;
+            };
+            if !has_script {
+                continue;
+            }
+            self.apply_action(owner, &item.action, None, None);
+            applied += 1;
+            if self.rule_depth == 0 {
+                while let Some(next) = self.pending_triggers.pop_front() {
+                    if self.rule_depth >= 12 {
+                        self.pending_triggers.clear();
+                        break;
+                    }
+                    self.rule_depth += 1;
+                    self.run_rules(&next, None, None, None);
+                    self.rule_depth -= 1;
+                }
+            }
+        }
+        applied
+    }
+
     pub fn goal_reached(&self) -> bool {
         self.goal_reached
     }
@@ -2143,6 +2218,7 @@ pub fn handle_compile_request(
             let code = match error {
                 CompileError::InvalidProject(_) => "validation",
                 CompileError::Serialize(_) => "compile",
+                CompileError::InvalidScript(_) => "script",
             };
             RuntimeCompileResponse::error(RuntimeErrorInfo::new(code, error.to_string()))
         }
@@ -2259,6 +2335,8 @@ mod tests {
                     action: BehaviourAction::ReachGoal,
                 },
             ],
+
+            script: None,
         });
         let mut scene = Scene::new(scene_id, "Level");
         scene.entities.push(hero);
@@ -2322,6 +2400,8 @@ mod tests {
                     action: BehaviourAction::ChangeScene { scene: scene_id },
                 },
             ],
+
+            script: None,
         });
         let mut scene = Scene::new(scene_id, "Level");
         scene.entities.push(hero);
