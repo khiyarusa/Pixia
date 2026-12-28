@@ -3,6 +3,54 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 22 — Puzzle genre template (2026-12-28)
+
+- Code commit `752c111`; CI run `52398177838` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v10: `GridMotor` component (`parMoves`), puzzle `UiAction`s
+  (`undo`, `nextLevel`, `startScene`) and `BehaviourTrigger::OnBlockOnTarget`;
+  validation allows at most one grid actor per puzzle scene; migration 9→10
+  in `pixia-store` and fixtures updated.
+- Physics/runtime: deterministic grid simulation separate from the physics
+  tick (`pixia-physics/src/puzzle.rs`) with push-blocks, targets, latching
+  switches + gated doors, undo stack, reset/restart, move-par stars (1–3) and
+  a bounded BFS solver (minimum + move path); Rust engine extracts grid
+  levels from baked tiles/tags, applies arrow input and UI Undo/Restart/
+  NextLevel/StartScene actions, waits 10 ticks for win settle before win
+  detection, updates `moves`/`stars` and keeps per-level `s1`..`s10` stars;
+  session snapshots emit bounded solver warnings for unsolvable/no-target/
+  impossible-par puzzle scenes (shown in editor validation warnings).
+- Editor/runtime/export: `?template=puzzle` loads the Crate Puzzle template;
+  typed bridge/guards cover `gridMotor`, `onBlockOnTarget`, and the new UI
+  actions; BehaviourPanel exposes the «جعبه روی هدف بشینه» card, UiPanel
+  exposes the new actions, tile palette/compiler bake target (8) and switch
+  (9) tiles with new original sprites; runtime preview and exported game
+  refresh scene/state on StartScene/NextLevel/Undo/Restart (fixed
+  `uiAction`/`uiExec` refresh paths) and render all 10 levels.
+- Template: complete playable Crate Puzzle built through the Command Bus
+  (`templates/puzzle/project.json`): 10 handcrafted solvable 16×11 levels with
+  gentle difficulty curve (solver shortest moves 6..36, par = shortest + 2),
+  blocks/targets/switches/doors, CC0-1.0 records on every asset (3 new
+  original puzzle sprites generated in-repo and recorded in
+  `assets-cc0/SOURCE.md`), `moves`/`stars`/`s1`..`s10` variables, fa/en
+  level-select screen with 10 level buttons + per-level star readouts, HUD
+  moves/stars + Undo/Restart, pause, win with Next level/Replay, settings,
+  and grid-logic behaviour card OnBlockOnTarget → coin SFX + camera shake.
+- Tests/evidence: Rust unit tests for push/undo/wall/switch-door/solver
+  budget, template JSON equals Command Bus build + all 10 levels solver
+  validated + warning test, `puzzle_playtest.rs` solves levels 1–3 through
+  real key input with Undo/Restart/star storage/level select/NextLevel
+  transitions; Playwright puzzle suite passes editor fa/en, fa/en level
+  select (10 buttons, 10 star readouts), arrow move/push, Undo, Restart,
+  level 1 solved in 6 moves with 3 stars stored, Next level resets, exported
+  file:// build starts level 2 from level select and wins in 4 moves, zero
+  console/page errors; new goldens `puzzle-editor-{fa,en}-1280x800.png`,
+  `puzzle-{fa,en}-1280x800.png`, `puzzle-win-fa-1280x800.png` (RTL shaping,
+  horizontal Persian headings, canvas 100%, real scene graphics); existing
+  editor goldens refreshed for the two new palette swatches; budgets
+  unchanged (largest JS chunk 100.6 KB gzip, dist 3.22 MB).
+
 ## Stage 21 — Endless runner template + procedural chunks (2026-12-27)
 
 - Code commit `1e0b780`; CI run `52187796694` green (docs, Rust
@@ -338,7 +386,7 @@ here (+ screenshots for visual stages). Newest first.
 ## Stage 14 — Tilemap depth: autotile, parallax, layers (2026-12-26)
 
 - Code commit `edc8e82`; CI run `51982035907` green.
-- IR schema v2: `AutotileMode` (`none`/`blob47`/`full256`), `SlopeKind`
+- IR schema v3: `AutotileMode` (`none`/`blob47`/`full256`), `SlopeKind`
   (`none`/`upRight`/`upLeft`), `TileProperties` (solid, one-way, slope, hazard,
   ladder, ice, conveyor speed/angle) with per-scene `tile_properties` overrides;
   `TileLayer` gains opacity, locked, parallax X/Y and autotile mode; validation
@@ -921,7 +969,7 @@ here (+ screenshots for visual stages). Newest first.
 | 11 Asset import and spritesheet slicing | done | commit ef05c65, CI 51936181748 green; Rust import pipeline grid/auto/JSON slicing, trim, dedupe, resize offer, licence records, batch 200 one undo, search/chips tray, import goldens |
 | 12 Pixel-art editor inside Pixia | done | commit 3d63011, CI 51937907888 green; Canvas2D pixel editor tools/mirror/fill/line/rect/eyedropper, frames/onion/palettes/3200% zoom, PNG round-trip via one transaction, pixel-editor fa/en goldens |
 | 13 Animation timeline and state machines | done | commit ed49d28, CI 51961380809 green; IR v2 animations/state machines, Rust condition catalogue, compiler bake, runtime ABI 6 deterministic animation state + frame events, AnimationPanel with onion preview, animation fa/en goldens |
-| 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v2 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens |
+| 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v3 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens |
 | 15 Camera system | done | commit 31c53bc, CI 52071008768 green; deterministic camera follow/lookahead/deadzone/bounds/shake/zoom zones, CameraTarget component, camera behaviour cards + inspector, preview frame overlay, interpolated camera runtime+export, 4 Rust camera playtests + camera proptests, Playwright bounds/zoom/shake + exported camera, camera fa/en goldens |
 | 16 Audio engine, SFX synth, music | done | commit 35c0ac5, CI 52084528859 green; WebAudio buses/limiter/32-voice pool/crossfade/loops/blur-mute, spatial SoundEmitter + PlayMusic/StopSound cards, Rust pixia-audio synth WASM + hash goldens, SoundPanel CC0 library/waveforms/synth, level2 music crossfade, autoplay hint, sound fa/en goldens, dist 5.65 MB |
 | 17 HUD and UI builder for games | done | commit 14615e1, CI 52095810787 green; IR v5 UiScreen/widgets/anchors/bindings/actions + commands, deterministic Rust bindings + UI actions, IR-rendered menus/HUD/pause/win/settings with RTL mirror + keyboard/gamepad focus, UiPanel frame presets/palette/drag/properties, gzip-shipped WASM (dist 2.55 MB), ui fa/en goldens |
@@ -929,7 +977,7 @@ here (+ screenshots for visual stages). Newest first.
 | 19 Direct code mode (JS/TS scripting) | done | commit 48122d4 + fixes 673bc2d, CI 52147473775 green; IR v7 gameApiVersion + behaviour scripts, Rust TS-subset stripper compiler with line-preserving errors, runtime ABI 11 script trigger/action bridge, sandboxed Web Worker typed game API fa/en hover docs, lazy CodeMirror 6 editor, console panel + line-mapped error overlay safe pause, AI script tools with diff confirmation, standalone export worker, 3 Rust playtests + 4 stripper tests + Playwright, code + script-error fa/en goldens |
 | 20 Top-down genre: motor, rooms, template | done | commit b883281 + fix 9dc0560, CI 52166341597 green; IR v8 TopDownMotor 8-dir + separate aim, pushable blocks + trigger zones on shared physics core, rooms + door transitions + minimap, Y-sort by feet (stable Id tie-break) in runtime/export, top-down cards (chase/wander/shoot) + tile palette, complete playable Top-Down Adventure template (explore/key/door/enemy/treasure, CC0 records), 3 physics + 2 deterministic playtest + Playwright topdown suite, topdown fa/en editor+template goldens |
 | 21 Endless runner template + procedural chunks | done | commit 1e0b780, CI 52187796694 green; IR v9 RunnerMotor preset + validated runnerChunks + SetRunnerChunks command, reachability from real jump physics + 10k-seed property test, seeded Rust spawner with difficulty curve and pooled ground/hazards/beams/coins, score/best persistence (localStorage) + near-miss bonus + pooled dust/speed lines, complete Endless Runner template with menu/run/game-over/restart <1s, 60s bot playtest + determinism, runner fa/en editor+template goldens, exported file:// runner playtest |
-| 22 Puzzle genre template | not started | — |
+| 22 Puzzle genre template | done | commit 752c111, CI 52398177838 green; IR v10 GridMotor + puzzle UI actions + OnBlockOnTarget, deterministic grid push/switch/door/undo/stars + bounded BFS solver and warnings, complete Crate Puzzle template (10 handcrafted levels, level select + per-level stars, CC0 sprites), Rust playtest levels 1–3 + Playwright/export file:// puzzle suite, puzzle fa/en editor+template+win goldens |
 | 23 2D shooter template | not started | — |
 | 24 Platformer depth: moving platforms, slopes, dash | not started | — |
 | 25 Enemy AI behaviours | not started | — |
