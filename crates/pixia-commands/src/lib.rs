@@ -26,7 +26,8 @@ pub use session::{
 };
 pub use template::{
     platformer_template, platformer_template_session, puzzle_template, puzzle_template_session,
-    runner_template, runner_template_session, topdown_template, topdown_template_session,
+    runner_template, runner_template_session, shooter_template, shooter_template_session,
+    topdown_template, topdown_template_session,
 };
 
 /// Re-exported actor identity for logs and history (shared with the AI agent).

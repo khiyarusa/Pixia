@@ -4279,6 +4279,810 @@ pub fn puzzle_template(name: impl Into<String>) -> Result<Project, CommandError>
     Ok(project)
 }
 
+/// Complete playable arena-shooter template (stage 23) built through the
+/// Command Bus: twin-stick aim/fire with pooled bullets, 3 enemy waves with
+/// health/weapon pickups, phase-2 boss, hit-stop + camera shake juice,
+/// score/wave HUD, menu/pause/win/lose/settings and restart.
+pub fn shooter_template(name: impl Into<String>) -> Result<Project, CommandError> {
+    let base = starter_project(name);
+    let mut bus = CommandBus::new(base).map_err(CommandError::Validation)?;
+
+    let hero_asset = add_asset(
+        &mut bus,
+        "Shooter Hero",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/hero-sheet.png",
+        5,
+    )?;
+    let enemy_asset = add_asset(
+        &mut bus,
+        "Shooter Gunner",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/enemy-sheet.png",
+        2,
+    )?;
+    let boss_asset = add_asset(
+        &mut bus,
+        "Shooter Warden",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/shooter-boss.png",
+        1,
+    )?;
+    let weapon_asset = add_asset(
+        &mut bus,
+        "Shooter Weapon Orb",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/shooter-weapon.png",
+        1,
+    )?;
+    let bullet_asset = add_asset(
+        &mut bus,
+        "Shooter Bullet",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-bullet.png",
+        1,
+    )?;
+    let heart_asset = add_asset(
+        &mut bus,
+        "Shooter Health Orb",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/heart.png",
+        1,
+    )?;
+    let _ = (
+        add_asset(
+            &mut bus,
+            "Shooter Floor",
+            AssetKind::Sprite,
+            "assets-cc0/pixia-original/sprites/topdown-floor.png",
+            1,
+        )?,
+        add_asset(
+            &mut bus,
+            "Shooter Wall",
+            AssetKind::Sprite,
+            "assets-cc0/pixia-original/sprites/topdown-wall.png",
+            1,
+        )?,
+    );
+    let mut music_asset = None;
+    for (asset_name, path, kind) in [
+        (
+            "Coin SFX",
+            "assets-cc0/pixia-original/audio/coin.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Hurt SFX",
+            "assets-cc0/pixia-original/audio/hurt.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Win SFX",
+            "assets-cc0/pixia-original/audio/win.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Jump SFX",
+            "assets-cc0/pixia-original/audio/jump.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Music",
+            "assets-cc0/pixia-original/audio/music.wav",
+            AssetKind::Music,
+        ),
+    ] {
+        let id = add_asset(&mut bus, asset_name, kind, path, 1)?;
+        if asset_name == "Music" {
+            music_asset = Some(id);
+        }
+    }
+
+    let score_id = bus
+        .project()
+        .variables
+        .iter()
+        .find(|variable| variable.name == "coins")
+        .map(|variable| variable.id)
+        .expect("starter project has coins variable");
+    apply(
+        &mut bus,
+        "Rename coins to score",
+        vec![Command::SetVariable {
+            variable: Variable::global(score_id, "score", VariableValue::Number(0.0)),
+        }],
+    )?;
+    let variable = |bus: &mut CommandBus, name: &str, value: f32| -> Result<Id, CommandError> {
+        let id = next_id(bus);
+        apply(
+            bus,
+            &format!("Add variable {name}"),
+            vec![Command::SetVariable {
+                variable: Variable::global(id, name, VariableValue::Number(value)),
+            }],
+        )?;
+        Ok(id)
+    };
+    let wave_id = variable(&mut bus, "wave", 0.0)?;
+    let boss_phase_id = variable(&mut bus, "boss_phase", 0.0)?;
+    let weapon_id = variable(&mut bus, "weapon", 0.0)?;
+
+    let waves = vec![
+        pixia_ir::ShooterWave {
+            name: "Warm Up".into(),
+            enemies: 6,
+            interval_ticks: 45,
+            enemy_hp: 2.0,
+            enemy_speed: 55.0,
+            enemy_fire_ticks: 150,
+            pickups: 1,
+        },
+        pixia_ir::ShooterWave {
+            name: "Crossfire".into(),
+            enemies: 8,
+            interval_ticks: 38,
+            enemy_hp: 3.0,
+            enemy_speed: 68.0,
+            enemy_fire_ticks: 125,
+            pickups: 2,
+        },
+        pixia_ir::ShooterWave {
+            name: "Pressure".into(),
+            enemies: 10,
+            interval_ticks: 32,
+            enemy_hp: 4.0,
+            enemy_speed: 80.0,
+            enemy_fire_ticks: 100,
+            pickups: 2,
+        },
+    ];
+    let scene_id = next_id(&bus);
+    let layer_id = Id(scene_id.raw() + 1);
+    let mut scene = Scene::new(scene_id, "Neon Arena");
+    scene.size = Size {
+        width: 960,
+        height: 544,
+    };
+    scene.background = Some("#101624".to_string());
+    scene.music = music_asset;
+    scene.camera = CameraSettings {
+        follow: false,
+        stiffness: 8.0,
+        lookahead: 0.0,
+        deadzone_x: 0.0,
+        deadzone_y: 0.0,
+        bounds: true,
+        zoom: 1.0,
+        pixel_perfect: true,
+        shake_decay: 1.8,
+        zoom_zones: Vec::new(),
+        room_mode: false,
+    };
+    scene
+        .layers
+        .push(TileLayer::new(layer_id, "Arena", TileLayerKind::Ground));
+    let old_scene = bus.project().scenes[0].clone();
+    apply(
+        &mut bus,
+        "Create shooter arena scene",
+        vec![
+            Command::CreateScene { scene },
+            Command::DeleteScene {
+                scene: old_scene,
+                restore_next_id: None,
+            },
+        ],
+    )?;
+    apply(
+        &mut bus,
+        "Configure shooter arena tiles",
+        vec![
+            Command::SetTileProperties {
+                tile: 5,
+                properties: Some(TileProperties {
+                    solid: false,
+                    ..TileProperties::default()
+                }),
+            },
+            Command::SetTileProperties {
+                tile: 6,
+                properties: Some(TileProperties {
+                    solid: true,
+                    ..TileProperties::default()
+                }),
+            },
+        ],
+    )?;
+    let mut cells = rect_cells(0, 29, 0, 16, 5);
+    cells.extend(rect_cells(0, 29, 0, 0, 6));
+    cells.extend(rect_cells(0, 29, 16, 16, 6));
+    cells.extend(rect_cells(0, 0, 1, 15, 6));
+    cells.extend(rect_cells(29, 29, 1, 15, 6));
+    paint(&mut bus, scene_id, layer_id, cells)?;
+
+    create_entity(
+        &mut bus,
+        scene_id,
+        "Arena Hero",
+        Transform {
+            x: 468.0,
+            y: 248.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(hero_asset),
+            Component::Body(Body {
+                kind: BodyKind::Dynamic,
+                width: 26.0,
+                height: 26.0,
+                offset_x: 3.0,
+                offset_y: 3.0,
+                layer: 2,
+                mask: u32::MAX,
+                trigger: false,
+                ..Body::default()
+            }),
+            Component::TopDownMotor(TopDownMotor {
+                move_speed: 230.0,
+                acceleration: 1900.0,
+                friction: 1700.0,
+                push_strength: 0.0,
+            }),
+            Component::Health(Health {
+                max: 5.0,
+                current: 5.0,
+                invincible_time: 1.0,
+            }),
+            tag(&["player", "shooterPlayer"]),
+        ],
+    )?;
+    for index in 0..12_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Gunner {}", index + 1),
+            Transform {
+                x: -200.0,
+                y: -200.0,
+                ..Transform::default()
+            },
+            vec![sprite(enemy_asset), tag(&["shooterEnemy"])],
+        )?;
+    }
+    create_entity(
+        &mut bus,
+        scene_id,
+        "Arena Warden",
+        Transform {
+            x: -260.0,
+            y: -260.0,
+            scale_x: 2.0,
+            scale_y: 2.0,
+            ..Transform::default()
+        },
+        vec![sprite(boss_asset), tag(&["shooterBoss"])],
+    )?;
+    for index in 0..64_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Bullet {}", index + 1),
+            Transform {
+                x: -300.0,
+                y: -300.0,
+                ..Transform::default()
+            },
+            vec![sprite(bullet_asset), tag(&["shooterBulletVisual"])],
+        )?;
+    }
+    for index in 0..4_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Health Orb {}", index + 1),
+            Transform {
+                x: -320.0,
+                y: -320.0,
+                scale_x: 1.7,
+                scale_y: 1.7,
+                ..Transform::default()
+            },
+            vec![sprite(heart_asset), tag(&["shooterPickupHealth"])],
+        )?;
+    }
+    for index in 0..4_u32 {
+        create_entity(
+            &mut bus,
+            scene_id,
+            &format!("Weapon Orb {}", index + 1),
+            Transform {
+                x: -340.0,
+                y: -340.0,
+                scale_x: 1.2,
+                scale_y: 1.2,
+                ..Transform::default()
+            },
+            vec![sprite(weapon_asset), tag(&["shooterPickupWeapon"])],
+        )?;
+    }
+
+    apply(
+        &mut bus,
+        "Set shooter waves and boss",
+        vec![Command::SetShooterWaves {
+            waves,
+            boss: Some(pixia_ir::ShooterBoss {
+                hp: 48.0,
+                speed: 45.0,
+                phase2_at: 0.5,
+                fire_interval: 70,
+                bullet_speed: 225.0,
+            }),
+            restore_next_id: None,
+        }],
+    )?;
+
+    let mut ui_id = bus.project().next_id;
+    let mut alloc_ui = || {
+        let id = Id(ui_id);
+        ui_id += 1;
+        id
+    };
+    let hud_id = alloc_ui();
+    let main_menu_id = alloc_ui();
+    let pause_id = alloc_ui();
+    let win_id = alloc_ui();
+    let lose_id = alloc_ui();
+    let settings_id = alloc_ui();
+
+    let mut hud_widgets = Vec::new();
+    let mut hearts_hud = ui_widget(
+        alloc_ui(),
+        "hearts",
+        UiWidgetKind::Bar,
+        24.0,
+        18.0,
+        170.0,
+        28.0,
+        UiAnchor::TopLeft,
+        "جون",
+        "Health",
+    );
+    hearts_hud.binding = Some(UiBinding::Hearts);
+    hearts_hud.max_value = Some(5.0);
+    hud_widgets.push(hearts_hud);
+    let mut score_hud = ui_widget(
+        alloc_ui(),
+        "score",
+        UiWidgetKind::Text,
+        0.0,
+        14.0,
+        220.0,
+        34.0,
+        UiAnchor::TopCenter,
+        "امتیاز",
+        "Score",
+    );
+    score_hud.binding = Some(UiBinding::Variable { variable: score_id });
+    score_hud.font_size = 22.0;
+    score_hud.style = UiStyle::Primary;
+    hud_widgets.push(score_hud);
+    let mut wave_hud = ui_widget(
+        alloc_ui(),
+        "wave",
+        UiWidgetKind::Text,
+        24.0,
+        18.0,
+        150.0,
+        30.0,
+        UiAnchor::TopRight,
+        "موج",
+        "Wave",
+    );
+    wave_hud.binding = Some(UiBinding::Variable { variable: wave_id });
+    wave_hud.font_size = 18.0;
+    hud_widgets.push(wave_hud);
+    let mut weapon_hud = ui_widget(
+        alloc_ui(),
+        "weapon",
+        UiWidgetKind::Text,
+        24.0,
+        52.0,
+        150.0,
+        26.0,
+        UiAnchor::TopRight,
+        "سلاح ویژه",
+        "Boost",
+    );
+    weapon_hud.binding = Some(UiBinding::Variable {
+        variable: weapon_id,
+    });
+    weapon_hud.font_size = 14.0;
+    hud_widgets.push(weapon_hud);
+    let mut pause_btn = ui_widget(
+        alloc_ui(),
+        "pause",
+        UiWidgetKind::Button,
+        24.0,
+        86.0,
+        130.0,
+        42.0,
+        UiAnchor::TopRight,
+        "توقف",
+        "Pause",
+    );
+    pause_btn.action = UiAction::Pause;
+    hud_widgets.push(pause_btn);
+
+    let mut menu_widgets = Vec::new();
+    let mut menu_title = ui_widget(
+        alloc_ui(),
+        "menu-title",
+        UiWidgetKind::Text,
+        0.0,
+        120.0,
+        760.0,
+        64.0,
+        UiAnchor::TopCenter,
+        "میدان آتش",
+        "Arena Shooter",
+    );
+    menu_title.font_size = 44.0;
+    menu_title.style = UiStyle::Primary;
+    menu_widgets.push(menu_title);
+    let mut menu_subtitle = ui_widget(
+        alloc_ui(),
+        "menu-subtitle",
+        UiWidgetKind::Text,
+        0.0,
+        196.0,
+        820.0,
+        36.0,
+        UiAnchor::TopCenter,
+        "سه موج دشمن رو رد کن و نگهبان میدان رو با دو فاز شکست بده.",
+        "Beat three enemy waves, then take down the two-phase arena warden.",
+    );
+    menu_subtitle.font_size = 18.0;
+    menu_widgets.push(menu_subtitle);
+    let mut menu_hint = ui_widget(
+        alloc_ui(),
+        "menu-hint",
+        UiWidgetKind::Text,
+        0.0,
+        252.0,
+        860.0,
+        28.0,
+        UiAnchor::TopCenter,
+        "با ماوس نشانه بگیر و کلیک کن؛ WASD یا کلیدهای جهت‌دار برای جابه‌جایی.",
+        "Aim with the mouse and click to fire; WASD or arrows to move.",
+    );
+    menu_hint.font_size = 15.0;
+    menu_widgets.push(menu_hint);
+    let mut menu_start = ui_widget(
+        alloc_ui(),
+        "start",
+        UiWidgetKind::Button,
+        0.0,
+        344.0,
+        260.0,
+        56.0,
+        UiAnchor::TopCenter,
+        "شروع نبرد",
+        "Start battle",
+    );
+    menu_start.action = UiAction::StartGame;
+    menu_start.style = UiStyle::Primary;
+    menu_start.font_size = 20.0;
+    menu_widgets.push(menu_start);
+    let mut menu_settings = ui_widget(
+        alloc_ui(),
+        "open-settings",
+        UiWidgetKind::Button,
+        0.0,
+        424.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    menu_settings.action = UiAction::OpenScreen {
+        screen: settings_id,
+    };
+    menu_widgets.push(menu_settings);
+
+    let mut pause_widgets = Vec::new();
+    let mut pause_title = ui_widget(
+        alloc_ui(),
+        "pause-title",
+        UiWidgetKind::Text,
+        0.0,
+        170.0,
+        480.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "مکث",
+        "Paused",
+    );
+    pause_title.font_size = 42.0;
+    pause_title.style = UiStyle::Primary;
+    pause_widgets.push(pause_title);
+    let mut resume = ui_widget(
+        alloc_ui(),
+        "resume",
+        UiWidgetKind::Button,
+        0.0,
+        280.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "ادامه",
+        "Resume",
+    );
+    resume.action = UiAction::Resume;
+    resume.style = UiStyle::Primary;
+    pause_widgets.push(resume);
+    let mut pause_restart = ui_widget(
+        alloc_ui(),
+        "pause-restart",
+        UiWidgetKind::Button,
+        0.0,
+        348.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "از اول",
+        "Restart",
+    );
+    pause_restart.action = UiAction::Restart;
+    pause_widgets.push(pause_restart);
+    let mut pause_menu = ui_widget(
+        alloc_ui(),
+        "pause-menu",
+        UiWidgetKind::Button,
+        0.0,
+        408.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "منوی اصلی",
+        "Main menu",
+    );
+    pause_menu.action = UiAction::OpenScreen {
+        screen: main_menu_id,
+    };
+    pause_widgets.push(pause_menu);
+
+    let mut win_widgets = Vec::new();
+    let mut win_title = ui_widget(
+        alloc_ui(),
+        "win-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        560.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "پیروز شدی!",
+        "Arena cleared!",
+    );
+    win_title.font_size = 40.0;
+    win_title.style = UiStyle::Primary;
+    win_widgets.push(win_title);
+    let mut win_score = ui_widget(
+        alloc_ui(),
+        "win-score",
+        UiWidgetKind::Text,
+        0.0,
+        264.0,
+        320.0,
+        38.0,
+        UiAnchor::TopCenter,
+        "امتیاز",
+        "Score",
+    );
+    win_score.binding = Some(UiBinding::Variable { variable: score_id });
+    win_score.font_size = 22.0;
+    win_score.style = UiStyle::Primary;
+    win_widgets.push(win_score);
+    let mut win_replay = ui_widget(
+        alloc_ui(),
+        "replay",
+        UiWidgetKind::Button,
+        0.0,
+        346.0,
+        250.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "دوباره بجنگ",
+        "Play again",
+    );
+    win_replay.action = UiAction::StartGame;
+    win_replay.style = UiStyle::Primary;
+    win_widgets.push(win_replay);
+
+    let mut lose_widgets = Vec::new();
+    let mut lose_title = ui_widget(
+        alloc_ui(),
+        "lose-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        560.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "اومدی پایین!",
+        "You went down!",
+    );
+    lose_title.font_size = 40.0;
+    lose_title.style = UiStyle::Danger;
+    lose_widgets.push(lose_title);
+    let mut lose_score = ui_widget(
+        alloc_ui(),
+        "lose-score",
+        UiWidgetKind::Text,
+        0.0,
+        264.0,
+        320.0,
+        38.0,
+        UiAnchor::TopCenter,
+        "امتیاز",
+        "Score",
+    );
+    lose_score.binding = Some(UiBinding::Variable { variable: score_id });
+    lose_score.font_size = 22.0;
+    lose_score.style = UiStyle::Primary;
+    lose_widgets.push(lose_score);
+    let mut lose_retry = ui_widget(
+        alloc_ui(),
+        "retry",
+        UiWidgetKind::Button,
+        0.0,
+        346.0,
+        250.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "دوباره امتحان کن",
+        "Try again",
+    );
+    lose_retry.action = UiAction::Restart;
+    lose_retry.style = UiStyle::Primary;
+    lose_widgets.push(lose_retry);
+
+    let mut settings_widgets = Vec::new();
+    let mut settings_title = ui_widget(
+        alloc_ui(),
+        "settings-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        480.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    settings_title.font_size = 38.0;
+    settings_title.style = UiStyle::Primary;
+    settings_widgets.push(settings_title);
+    let mut settings_lang = ui_widget(
+        alloc_ui(),
+        "toggle-language",
+        UiWidgetKind::Button,
+        0.0,
+        300.0,
+        260.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "تغییر زبان",
+        "Switch language",
+    );
+    settings_lang.action = UiAction::ToggleLanguage;
+    settings_widgets.push(settings_lang);
+    let mut settings_down = ui_widget(
+        alloc_ui(),
+        "volume-down",
+        UiWidgetKind::Button,
+        -90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای کمتر",
+        "Volume down",
+    );
+    settings_down.action = UiAction::VolumeDown;
+    settings_widgets.push(settings_down);
+    let mut settings_up = ui_widget(
+        alloc_ui(),
+        "volume-up",
+        UiWidgetKind::Button,
+        90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای بیشتر",
+        "Volume up",
+    );
+    settings_up.action = UiAction::VolumeUp;
+    settings_widgets.push(settings_up);
+    let mut settings_back = ui_widget(
+        alloc_ui(),
+        "settings-back",
+        UiWidgetKind::Button,
+        0.0,
+        458.0,
+        220.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "برگشت",
+        "Back",
+    );
+    settings_back.action = UiAction::CloseScreen;
+    settings_back.style = UiStyle::Primary;
+    settings_widgets.push(settings_back);
+
+    let screens = vec![
+        UiScreen {
+            id: settings_id,
+            name: "Settings".into(),
+            kind: UiScreenKind::Settings,
+            widgets: settings_widgets,
+        },
+        UiScreen {
+            id: main_menu_id,
+            name: "Main Menu".into(),
+            kind: UiScreenKind::MainMenu,
+            widgets: menu_widgets,
+        },
+        UiScreen {
+            id: pause_id,
+            name: "Pause".into(),
+            kind: UiScreenKind::Pause,
+            widgets: pause_widgets,
+        },
+        UiScreen {
+            id: win_id,
+            name: "Win".into(),
+            kind: UiScreenKind::Win,
+            widgets: win_widgets,
+        },
+        UiScreen {
+            id: lose_id,
+            name: "Lose".into(),
+            kind: UiScreenKind::Lose,
+            widgets: lose_widgets,
+        },
+        UiScreen {
+            id: hud_id,
+            name: "HUD".into(),
+            kind: UiScreenKind::Hud,
+            widgets: hud_widgets,
+        },
+    ];
+    apply(
+        &mut bus,
+        "Add shooter UI screens",
+        screens
+            .into_iter()
+            .map(|screen| Command::AddUiScreen { screen })
+            .collect(),
+    )?;
+    let _ = boss_phase_id;
+
+    let project = bus.project().clone();
+    project.validate().map_err(CommandError::Validation)?;
+    Ok(project)
+}
+
+/// Convenience wrapper around the live command session for the shooter template.
+pub fn shooter_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
+    let project = shooter_template(name)?;
+    CommandSession::new(project).map_err(CommandError::Validation)
+}
+
 /// Convenience wrapper around the live command session for the puzzle template.
 pub fn puzzle_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
     let project = puzzle_template(name)?;
@@ -4372,6 +5176,46 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c, Component::RunnerMotor(_)))
         }));
+    }
+
+    #[test]
+    fn committed_shooter_template_matches_command_built_project() {
+        let committed: Project =
+            pixia_ir::deserialize_project(include_str!("../../../templates/shooter/project.json"))
+                .expect("committed shooter template parses");
+        let built = shooter_template("Arena Shooter").unwrap();
+        assert_eq!(committed, built);
+        committed.validate().unwrap();
+        assert_eq!(committed.scenes.len(), 1);
+        assert_eq!(committed.shooter_waves.len(), 3);
+        assert!(committed.shooter_boss.is_some());
+        assert!(committed
+            .assets
+            .iter()
+            .all(|asset| asset.licence == "CC0-1.0" && !asset.source.is_empty()));
+        let tags: Vec<String> = committed.scenes[0]
+            .entities
+            .iter()
+            .flat_map(|entity| entity.components.iter())
+            .filter_map(|component| match component {
+                Component::Tag(tag) => Some(tag.tags.clone()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert!(tags.iter().any(|tag| tag == "shooterPlayer"));
+        assert!(tags.iter().any(|tag| tag == "shooterEnemy"));
+        assert!(tags.iter().any(|tag| tag == "shooterBoss"));
+        assert_eq!(
+            tags.iter()
+                .filter(|tag| tag.as_str() == "shooterBulletVisual")
+                .count(),
+            64
+        );
+        assert!(committed
+            .ui_screens
+            .iter()
+            .any(|screen| screen.kind == UiScreenKind::Lose));
     }
 
     #[test]

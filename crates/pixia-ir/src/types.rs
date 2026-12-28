@@ -428,6 +428,39 @@ impl RunnerChunk {
     }
 }
 
+/// One arena-shooter wave (stage 23): enemies spawn over time, each wave can
+/// drop health/weapon pickups. Boss stats live in [`ShooterBoss`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShooterWave {
+    pub name: String,
+    /// Number of enemies spawned in this wave (1..=40).
+    pub enemies: u32,
+    /// Ticks between enemy spawns (1..=600).
+    pub interval_ticks: u32,
+    /// Enemy hit points (0.5..=500).
+    pub enemy_hp: f32,
+    /// Enemy chase speed in px/s (0..=600).
+    pub enemy_speed: f32,
+    /// Ticks between enemy shots (1..=600).
+    pub enemy_fire_ticks: u32,
+    /// Number of pickup orbs dropped during the wave (0..=8).
+    pub pickups: u32,
+}
+
+/// Arena-shooter boss definition (stage 23): two phases triggered by health
+/// fraction, radial + aimed patterns depending on phase.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShooterBoss {
+    pub hp: f32,
+    pub speed: f32,
+    /// Health fraction at or below which phase 2 starts (0.05..=0.95).
+    pub phase2_at: f32,
+    pub fire_interval: u32,
+    pub bullet_speed: f32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Health {

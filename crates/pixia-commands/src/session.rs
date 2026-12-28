@@ -348,6 +348,7 @@ pub fn handle_core_request(
                 Some("topdown") => crate::template::topdown_template_session(name),
                 Some("runner") => crate::template::runner_template_session(name),
                 Some("puzzle") => crate::template::puzzle_template_session(name),
+                Some("shooter") => crate::template::shooter_template_session(name),
                 _ => crate::template::platformer_template_session(name),
             };
             match result {

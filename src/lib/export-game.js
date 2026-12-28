@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 12;
+  var ABI = 13;
   var SCRIPT_WORKER_SOURCE = /*__PIXIA_SCRIPT_WORKER__*/ '';
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
@@ -1346,11 +1346,70 @@
   var GAME_CODES = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyZ: 1, Space: 1, ShiftLeft: 1, ShiftRight: 1 };
   window.addEventListener('keydown', function (e) {
     if (GAME_CODES[e.code]) { keys[e.code] = true; if (state === 'play') e.preventDefault(); }
+    if (e.code === 'Space') { keyFire = true; syncShooterFire(); }
   });
   window.addEventListener('keyup', function (e) {
     if (GAME_CODES[e.code]) keys[e.code] = false;
+    if (e.code === 'Space') { keyFire = false; syncShooterFire(); }
   });
-  window.addEventListener('blur', function () { keys = {}; });
+  window.addEventListener('blur', function () { keys = {}; pointerDown = false; keyFire = false; padFire = false; syncShooterFire(); });
+  var pointerDown = false, keyFire = false, padFire = false;
+  function syncShooterFire() {
+    if (wasm && wasm.pixia_runtime_set_fire) wasm.pixia_runtime_set_fire(pointerDown || keyFire || padFire ? 1 : 0);
+  }
+  function shooterPointerAim(e) {
+    if (!wasm || !renderer || !wasm.pixia_runtime_aim_at) return;
+    var sceneIndex = wasm.pixia_runtime_active_scene ? wasm.pixia_runtime_active_scene() : 0;
+    var scene = data.scenes[sceneIndex];
+    if (!scene) return;
+    var rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    var px = e.clientX - rect.left;
+    var py = e.clientY - rect.top;
+    var camX = wasm.pixia_runtime_camera_x ? wasm.pixia_runtime_camera_x() : 0;
+    var camY = wasm.pixia_runtime_camera_y ? wasm.pixia_runtime_camera_y() : 0;
+    var zoom = wasm.pixia_runtime_camera_zoom ? wasm.pixia_runtime_camera_zoom() : 1;
+    var wx, wy;
+    if (camX !== 0 || camY !== 0 || Math.abs(zoom - 1) > 0.001) {
+      var scaleH = (rect.height / Math.max(1, scene.height)) * zoom;
+      wx = (px + camX * scaleH) / scaleH;
+      wy = (py + camY * scaleH) / scaleH;
+    } else {
+      var fit = Math.min(rect.width / Math.max(1, scene.width), rect.height / Math.max(1, scene.height));
+      wx = (px - (rect.width - scene.width * fit) / 2) / fit;
+      wy = (py - (rect.height - scene.height * fit) / 2) / fit;
+    }
+    wasm.pixia_runtime_aim_at(wx, wy);
+  }
+  window.addEventListener('pointermove', function (e) {
+    if (state === 'play') shooterPointerAim(e);
+  });
+  window.addEventListener('pointerdown', function (e) {
+    if (state !== 'play') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    shooterPointerAim(e);
+    pointerDown = true;
+    syncShooterFire();
+  });
+  window.addEventListener('pointerup', function () { pointerDown = false; syncShooterFire(); });
+  window.addEventListener('pointercancel', function () { pointerDown = false; syncShooterFire(); });
+  window.setInterval(function () {
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
+    var pads = [];
+    try { pads = navigator.getGamepads() || []; } catch (e) { pads = []; }
+    var pad = null;
+    for (var i = 0; i < pads.length; i += 1) if (pads[i]) { pad = pads[i]; break; }
+    if (!pad) {
+      if (padFire) { padFire = false; syncShooterFire(); }
+      return;
+    }
+    var ax = pad.axes[2] || 0;
+    var ay = pad.axes[3] || 0;
+    if (ax * ax + ay * ay > 0.09 && wasm && wasm.pixia_runtime_set_aim) wasm.pixia_runtime_set_aim(ax, ay);
+    var trigger = pad.buttons[7];
+    var fire = !!((trigger && trigger.value > 0.25) || (trigger && trigger.pressed) || (pad.buttons[5] && pad.buttons[5].pressed));
+    if (fire !== padFire) { padFire = fire; syncShooterFire(); }
+  }, 120);
   window.addEventListener('resize', function () {
     if (renderer) syncSize();
     uiLayout();
@@ -1396,6 +1455,9 @@
     root.setAttribute('data-player-health', wasm.pixia_runtime_player_health().toFixed(1));
     root.setAttribute('data-player-max-health', wasm.pixia_runtime_player_max_health().toFixed(1));
     root.setAttribute('data-goal', wasm.pixia_runtime_goal_reached() !== 0 ? 'true' : 'false');
+    root.setAttribute('data-shooter-bullets', String(wasm.pixia_runtime_shooter_bullets ? wasm.pixia_runtime_shooter_bullets() : 0));
+    root.setAttribute('data-shooter-wave', String(wasm.pixia_runtime_shooter_wave ? wasm.pixia_runtime_shooter_wave() : 0));
+    root.setAttribute('data-shooter-boss-phase', String(wasm.pixia_runtime_shooter_boss_phase ? wasm.pixia_runtime_shooter_boss_phase() : 0));
     root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
     updateAudioDebug();
     updateHud();

@@ -1792,7 +1792,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 10'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 11'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -4547,6 +4547,213 @@ game.on('start', (ctx: EventCtx): void => {
     check(
       pzExportWin.scene === 1 && pzExportWin.vars[0] === 4 && pzExportWin.vars[1] >= 1,
       `exported puzzle starts level 2 from level select and wins in 4 moves (${pzExportWin.vars[0]})`,
+    );
+    await context.close();
+  }
+
+  // ---- Stage 23: arena shooter template, pooled bullets, aim/fire, waves ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`shooter: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`shooter: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=shooter', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 13);
+    await waitForPaint(page);
+    const shInfo = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return {
+        title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+        entities: Number(root?.getAttribute('data-entity-count')),
+        share: canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0,
+      };
+    });
+    check(shInfo.title === 'Arena Shooter', `shooter template loads (${shInfo.title})`);
+    check(shInfo.entities >= 80, `shooter scene has pooled bullets/enemies/pickups (${shInfo.entities})`);
+    check(shInfo.share >= 0.9, `shooter editor canvas >= 90% (${shInfo.share.toFixed(2)})`);
+    captureAndCompare('shooter-editor-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('shooter-editor-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await page.waitForSelector('[data-testid="runtime-start-screen"]');
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'میدان آتش',
+      'shooter fa menu title from IR widgets',
+    );
+    await waitForPaint(page);
+    captureAndCompare('shooter-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'Arena Shooter',
+      'shooter en menu title from IR widgets',
+    );
+    captureAndCompare('shooter-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = false;
+    });
+
+    await startRuntime(page);
+    await page.waitForFunction(
+      () => {
+        const root = document.querySelector('[data-testid="runtime-shell"]');
+        const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+        return vars[1] >= 1;
+      },
+      undefined,
+      { timeout: 8000 },
+    );
+    const shCanvas = await page.locator('.runtime-canvas').boundingBox();
+    check(Boolean(shCanvas), 'shooter runtime canvas present');
+    if (shCanvas) {
+      await page.mouse.move(shCanvas.x + shCanvas.width * 0.72, shCanvas.y + shCanvas.height * 0.5);
+      await page.mouse.down();
+      await page.waitForFunction(
+        () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-shooter-bullets')) > 0,
+        undefined,
+        { timeout: 4000 },
+      );
+      const shBullets = await page.evaluate(() => {
+        const root = document.querySelector('[data-testid="runtime-shell"]');
+        return {
+          bullets: Number(root?.getAttribute('data-shooter-bullets')),
+          frameMs: Number(root?.getAttribute('data-frame-ms')),
+          wave: Number(root?.getAttribute('data-shooter-wave')),
+        };
+      });
+      check(
+        shBullets.bullets > 0 && shBullets.bullets <= 64,
+        `shooter mouse aim+fire spawns pooled bullets within cap (${shBullets.bullets})`,
+      );
+      check(shBullets.frameMs <= 16.67, `shooter frame work fits 60fps budget (${shBullets.frameMs}ms)`);
+      await page.mouse.up();
+      await page.waitForTimeout(600);
+      const shAfter = await page.evaluate(() => ({
+        bullets: Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-shooter-bullets')),
+        hp: Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-player-health')),
+      }));
+      check(
+        shAfter.bullets <= 64,
+        `shooter pooled bullets stay within the 64-slot cap after release (${shAfter.bullets})`,
+      );
+    }
+    const shX0 = await page.evaluate(
+      () => Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-player-x')),
+    );
+    await page.keyboard.down('ArrowLeft');
+    await page.waitForTimeout(320);
+    await page.keyboard.up('ArrowLeft');
+    await page.waitForFunction(
+      ([start]) => {
+        const root = document.querySelector('[data-testid="runtime-shell"]');
+        return Number(root?.getAttribute('data-player-x')) < start - 4;
+      },
+      [shX0],
+      { timeout: 3000 },
+    );
+    check(true, 'shooter twin-stick movement responds to keyboard');
+    await page.locator('[data-testid="ui-pause"]').click();
+    await page.waitForSelector('[data-testid="runtime-pause"]', { timeout: 4000 });
+    check(true, 'shooter HUD pause opens the IR pause screen');
+    await page.locator('[data-testid="ui-resume"]').click();
+    await page.waitForSelector('[data-testid="runtime-hud"]', { timeout: 4000 });
+    check(true, 'shooter resume returns to play');
+
+    // Export the arena shooter and verify aim/fire works from file://.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const shZip = '/tmp/opencode/pixia-shooter-export.zip';
+    const shDir = '/tmp/opencode/pixia-shooter-export';
+    const shDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    await (await shDownload).saveAs(shZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    execFileSync('rm', ['-rf', shDir]);
+    execFileSync('mkdir', ['-p', shDir]);
+    execFileSync('unzip', ['-q', shZip, '-d', shDir]);
+    const shExportPage = await context.newPage();
+    shExportPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`shooter-export: ${msg.text()}`);
+    });
+    shExportPage.on('pageerror', (err) => errors.push(`shooter-export: ${err.message}`));
+    await shExportPage.goto(`file://${join(shDir, 'index.html')}`);
+    await shExportPage.bringToFront();
+    await shExportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    await waitForPaint(shExportPage);
+    await shExportPage.locator('[data-testid="runtime-start"]').click();
+    await shExportPage.waitForFunction(
+      () => {
+        const root = document.getElementById('game-root');
+        const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+        return root?.getAttribute('data-started') === 'true' && vars[1] >= 1;
+      },
+      undefined,
+      { timeout: 8000 },
+    );
+    await shExportPage.waitForTimeout(200);
+    const shBox = await shExportPage.locator('#game-canvas').boundingBox();
+    if (shBox) {
+      await shExportPage.mouse.move(shBox.x + shBox.width * 0.72, shBox.y + shBox.height * 0.5);
+      await shExportPage.mouse.down();
+      await shExportPage.waitForFunction(
+        () => Number(document.getElementById('game-root')?.getAttribute('data-shooter-bullets')) > 0,
+        undefined,
+        { timeout: 4000 },
+      );
+      await shExportPage.mouse.up();
+    }
+    const shExportState = await shExportPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        wave: Number(root?.getAttribute('data-shooter-wave')),
+        vars: (root?.getAttribute('data-variables') ?? '').split(',').map(Number),
+        renderer: root?.getAttribute('data-renderer'),
+      };
+    });
+    check(
+      shExportState.wave >= 0 && shExportState.vars[1] >= 1 && Boolean(shExportState.renderer),
+      `exported shooter boots from file:// and fires pooled bullets (${shExportState.renderer})`,
     );
     await context.close();
   }

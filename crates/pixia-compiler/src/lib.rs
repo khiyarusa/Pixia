@@ -205,6 +205,10 @@ pub struct BakedData {
     pub ui_screens: Vec<UiScreen>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runner_chunks: Vec<pixia_ir::RunnerChunk>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shooter_waves: Vec<pixia_ir::ShooterWave>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shooter_boss: Option<pixia_ir::ShooterBoss>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -487,6 +491,8 @@ fn bake_data(
             sorted
         },
         runner_chunks: project.runner_chunks.clone(),
+        shooter_waves: project.shooter_waves.clone(),
+        shooter_boss: project.shooter_boss.clone(),
     }
 }
 

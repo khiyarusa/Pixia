@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 10;
+pub const SCHEMA_VERSION: u32 = 11;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -87,6 +87,8 @@ pub enum ValidationError {
     InvalidRooms { scene: Id, reason: String },
     #[error("runner chunk {chunk} is invalid: {reason}")]
     InvalidRunnerChunk { chunk: Id, reason: String },
+    #[error("shooter config is invalid: {reason}")]
+    InvalidShooter { reason: String },
     #[error("audio settings are invalid: {reason}")]
     InvalidAudio { reason: String },
     #[error("UI screen {screen} is invalid: {reason}")]
@@ -125,6 +127,10 @@ pub struct Project {
     pub ui_screens: Vec<UiScreen>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runner_chunks: Vec<RunnerChunk>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shooter_waves: Vec<ShooterWave>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shooter_boss: Option<ShooterBoss>,
 }
 
 impl Default for Project {
@@ -152,6 +158,8 @@ impl Project {
             audio: AudioSettings::default(),
             ui_screens: Vec::new(),
             runner_chunks: Vec::new(),
+            shooter_waves: Vec::new(),
+            shooter_boss: None,
         }
     }
 
@@ -407,6 +415,88 @@ impl Project {
             for widget in &screen.widgets {
                 register(widget.id, &mut seen_ids, &mut max_id)?;
             }
+        }
+        if self.shooter_waves.len() > 8 {
+            return Err(ValidationError::InvalidShooter {
+                reason: "at most 8 shooter waves are allowed".to_string(),
+            });
+        }
+        let shooter_fail = |reason: &str| ValidationError::InvalidShooter {
+            reason: reason.to_string(),
+        };
+        for (index, wave) in self.shooter_waves.iter().enumerate() {
+            if wave.name.trim().is_empty() || wave.name.len() > 60 {
+                return Err(shooter_fail(&format!(
+                    "wave {} name must not be empty or too long",
+                    index + 1
+                )));
+            }
+            if !(1..=40).contains(&wave.enemies) {
+                return Err(shooter_fail(&format!(
+                    "wave {} enemies must be between 1 and 40",
+                    index + 1
+                )));
+            }
+            if !(1..=600).contains(&wave.interval_ticks) {
+                return Err(shooter_fail(&format!(
+                    "wave {} intervalTicks must be between 1 and 600",
+                    index + 1
+                )));
+            }
+            if !wave.enemy_hp.is_finite() || !(0.5..=500.0).contains(&wave.enemy_hp) {
+                return Err(shooter_fail(&format!(
+                    "wave {} enemyHp must be between 0.5 and 500",
+                    index + 1
+                )));
+            }
+            if !wave.enemy_speed.is_finite() || !(0.0..=600.0).contains(&wave.enemy_speed) {
+                return Err(shooter_fail(&format!(
+                    "wave {} enemySpeed must be between 0 and 600",
+                    index + 1
+                )));
+            }
+            if !(1..=600).contains(&wave.enemy_fire_ticks) {
+                return Err(shooter_fail(&format!(
+                    "wave {} enemyFireTicks must be between 1 and 600",
+                    index + 1
+                )));
+            }
+            if wave.pickups > 8 {
+                return Err(shooter_fail(&format!(
+                    "wave {} allows at most 8 pickups",
+                    index + 1
+                )));
+            }
+        }
+        if let Some(boss) = &self.shooter_boss {
+            if !boss.hp.is_finite() || !(1.0..=5000.0).contains(&boss.hp) {
+                return Err(shooter_fail("boss hp must be between 1 and 5000"));
+            }
+            if !boss.speed.is_finite() || !(0.0..=600.0).contains(&boss.speed) {
+                return Err(shooter_fail("boss speed must be between 0 and 600"));
+            }
+            if !boss.phase2_at.is_finite() || !(0.05..=0.95).contains(&boss.phase2_at) {
+                return Err(shooter_fail("boss phase2At must be between 0.05 and 0.95"));
+            }
+            if !(1..=600).contains(&boss.fire_interval) {
+                return Err(shooter_fail("boss fireInterval must be between 1 and 600"));
+            }
+            if !boss.bullet_speed.is_finite() || !(1.0..=2000.0).contains(&boss.bullet_speed) {
+                return Err(shooter_fail("boss bulletSpeed must be between 1 and 2000"));
+            }
+        }
+        if !self.shooter_waves.is_empty()
+            && !self.scenes.iter().any(|scene| {
+                scene.entities.iter().any(|entity| {
+                    entity.components.iter().any(|component| {
+                        matches!(component, Component::Tag(tag) if tag.tags.iter().any(|name| name == "shooterPlayer"))
+                    })
+                })
+            })
+        {
+            return Err(shooter_fail(
+                "an arena shooter needs a scene entity tagged shooterPlayer",
+            ));
         }
         if self.runner_chunks.len() > 64 {
             return Err(ValidationError::InvalidRunnerChunk {

@@ -1,0 +1,6070 @@
+{
+  "schemaVersion": 11,
+  "pixiaVersion": "0.1.0",
+  "gameApiVersion": 1,
+  "name": "Arena Shooter",
+  "nextId": 146,
+  "scenes": [
+    {
+      "id": 27,
+      "name": "Neon Arena",
+      "size": {
+        "width": 960,
+        "height": 544
+      },
+      "background": "#101624",
+      "entities": [
+        {
+          "id": 29,
+          "name": "Arena Hero",
+          "components": [
+            {
+              "type": "transform",
+              "x": 468.0,
+              "y": 248.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 11,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "dynamic",
+              "shape": "aabb",
+              "width": 26.0,
+              "height": 26.0,
+              "offsetX": 3.0,
+              "offsetY": 3.0,
+              "layer": 2,
+              "mask": 4294967295,
+              "trigger": false
+            },
+            {
+              "type": "topDownMotor",
+              "moveSpeed": 230.0,
+              "acceleration": 1900.0,
+              "friction": 1700.0,
+              "pushStrength": 0.0
+            },
+            {
+              "type": "health",
+              "max": 5.0,
+              "current": 5.0,
+              "invincibleTime": 1.0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "player",
+                "shooterPlayer"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 30,
+          "name": "Gunner 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 31,
+          "name": "Gunner 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 32,
+          "name": "Gunner 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 33,
+          "name": "Gunner 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 34,
+          "name": "Gunner 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 35,
+          "name": "Gunner 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 36,
+          "name": "Gunner 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 37,
+          "name": "Gunner 8",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 38,
+          "name": "Gunner 9",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 39,
+          "name": "Gunner 10",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 40,
+          "name": "Gunner 11",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 41,
+          "name": "Gunner 12",
+          "components": [
+            {
+              "type": "transform",
+              "x": -200.0,
+              "y": -200.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 12,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterEnemy"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 42,
+          "name": "Arena Warden",
+          "components": [
+            {
+              "type": "transform",
+              "x": -260.0,
+              "y": -260.0,
+              "rotation": 0.0,
+              "scaleX": 2.0,
+              "scaleY": 2.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 13,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBoss"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 43,
+          "name": "Bullet 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 44,
+          "name": "Bullet 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 45,
+          "name": "Bullet 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 46,
+          "name": "Bullet 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 47,
+          "name": "Bullet 5",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 48,
+          "name": "Bullet 6",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 49,
+          "name": "Bullet 7",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 50,
+          "name": "Bullet 8",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 51,
+          "name": "Bullet 9",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 52,
+          "name": "Bullet 10",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 53,
+          "name": "Bullet 11",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 54,
+          "name": "Bullet 12",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 55,
+          "name": "Bullet 13",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 56,
+          "name": "Bullet 14",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 57,
+          "name": "Bullet 15",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 58,
+          "name": "Bullet 16",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 59,
+          "name": "Bullet 17",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 60,
+          "name": "Bullet 18",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 61,
+          "name": "Bullet 19",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 62,
+          "name": "Bullet 20",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 63,
+          "name": "Bullet 21",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 64,
+          "name": "Bullet 22",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 65,
+          "name": "Bullet 23",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 66,
+          "name": "Bullet 24",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 67,
+          "name": "Bullet 25",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 68,
+          "name": "Bullet 26",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 69,
+          "name": "Bullet 27",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 70,
+          "name": "Bullet 28",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 71,
+          "name": "Bullet 29",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 72,
+          "name": "Bullet 30",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 73,
+          "name": "Bullet 31",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 74,
+          "name": "Bullet 32",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 75,
+          "name": "Bullet 33",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 76,
+          "name": "Bullet 34",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 77,
+          "name": "Bullet 35",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 78,
+          "name": "Bullet 36",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 79,
+          "name": "Bullet 37",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 80,
+          "name": "Bullet 38",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 81,
+          "name": "Bullet 39",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 82,
+          "name": "Bullet 40",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 83,
+          "name": "Bullet 41",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 84,
+          "name": "Bullet 42",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 85,
+          "name": "Bullet 43",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 86,
+          "name": "Bullet 44",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 87,
+          "name": "Bullet 45",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 88,
+          "name": "Bullet 46",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 89,
+          "name": "Bullet 47",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 90,
+          "name": "Bullet 48",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 91,
+          "name": "Bullet 49",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 92,
+          "name": "Bullet 50",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 93,
+          "name": "Bullet 51",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 94,
+          "name": "Bullet 52",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 95,
+          "name": "Bullet 53",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 96,
+          "name": "Bullet 54",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 97,
+          "name": "Bullet 55",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 98,
+          "name": "Bullet 56",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 99,
+          "name": "Bullet 57",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 100,
+          "name": "Bullet 58",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 101,
+          "name": "Bullet 59",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 102,
+          "name": "Bullet 60",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 103,
+          "name": "Bullet 61",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 104,
+          "name": "Bullet 62",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 105,
+          "name": "Bullet 63",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 106,
+          "name": "Bullet 64",
+          "components": [
+            {
+              "type": "transform",
+              "x": -300.0,
+              "y": -300.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 15,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterBulletVisual"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 107,
+          "name": "Health Orb 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": -320.0,
+              "y": -320.0,
+              "rotation": 0.0,
+              "scaleX": 1.7,
+              "scaleY": 1.7,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 16,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupHealth"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 108,
+          "name": "Health Orb 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": -320.0,
+              "y": -320.0,
+              "rotation": 0.0,
+              "scaleX": 1.7,
+              "scaleY": 1.7,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 16,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupHealth"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 109,
+          "name": "Health Orb 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": -320.0,
+              "y": -320.0,
+              "rotation": 0.0,
+              "scaleX": 1.7,
+              "scaleY": 1.7,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 16,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupHealth"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 110,
+          "name": "Health Orb 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": -320.0,
+              "y": -320.0,
+              "rotation": 0.0,
+              "scaleX": 1.7,
+              "scaleY": 1.7,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 16,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupHealth"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 111,
+          "name": "Weapon Orb 1",
+          "components": [
+            {
+              "type": "transform",
+              "x": -340.0,
+              "y": -340.0,
+              "rotation": 0.0,
+              "scaleX": 1.2,
+              "scaleY": 1.2,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupWeapon"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 112,
+          "name": "Weapon Orb 2",
+          "components": [
+            {
+              "type": "transform",
+              "x": -340.0,
+              "y": -340.0,
+              "rotation": 0.0,
+              "scaleX": 1.2,
+              "scaleY": 1.2,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupWeapon"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 113,
+          "name": "Weapon Orb 3",
+          "components": [
+            {
+              "type": "transform",
+              "x": -340.0,
+              "y": -340.0,
+              "rotation": 0.0,
+              "scaleX": 1.2,
+              "scaleY": 1.2,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupWeapon"
+              ]
+            }
+          ]
+        },
+        {
+          "id": 114,
+          "name": "Weapon Orb 4",
+          "components": [
+            {
+              "type": "transform",
+              "x": -340.0,
+              "y": -340.0,
+              "rotation": 0.0,
+              "scaleX": 1.2,
+              "scaleY": 1.2,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 14,
+              "frame": 0,
+              "tint": "#ffffff",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "tag",
+              "tags": [
+                "shooterPickupWeapon"
+              ]
+            }
+          ]
+        }
+      ],
+      "layers": [
+        {
+          "id": 28,
+          "name": "Arena",
+          "kind": "ground",
+          "tileSize": 32,
+          "visible": true,
+          "chunks": [
+            {
+              "x": 0,
+              "y": 0,
+              "cells": [
+                {
+                  "x": 0,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 2,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 3,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 4,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 5,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 6,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 7,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 8,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 9,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 10,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 11,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 12,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 13,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 14,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 15,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 16,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 17,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 18,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 19,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 20,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 21,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 22,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 23,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 24,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 25,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 26,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 27,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 28,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 29,
+                  "y": 0,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 1,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 1,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 1,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 2,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 2,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 2,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 3,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 3,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 3,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 4,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 4,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 4,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 5,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 5,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 5,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 6,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 6,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 6,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 7,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 7,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 7,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 8,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 8,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 8,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 9,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 9,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 9,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 10,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 10,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 10,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 11,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 11,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 11,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 12,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 12,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 12,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 13,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 13,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 13,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 14,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 14,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 14,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 15,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 2,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 3,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 4,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 5,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 6,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 7,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 8,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 9,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 10,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 11,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 12,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 13,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 14,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 15,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 16,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 17,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 18,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 19,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 20,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 21,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 22,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 23,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 24,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 25,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 26,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 27,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 28,
+                  "y": 15,
+                  "tile": 5
+                },
+                {
+                  "x": 29,
+                  "y": 15,
+                  "tile": 6
+                },
+                {
+                  "x": 0,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 1,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 2,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 3,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 4,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 5,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 6,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 7,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 8,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 9,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 10,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 11,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 12,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 13,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 14,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 15,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 16,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 17,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 18,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 19,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 20,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 21,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 22,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 23,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 24,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 25,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 26,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 27,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 28,
+                  "y": 16,
+                  "tile": 6
+                },
+                {
+                  "x": 29,
+                  "y": 16,
+                  "tile": 6
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "camera": {
+        "follow": false,
+        "stiffness": 8.0,
+        "lookahead": 0.0,
+        "deadzoneX": 0.0,
+        "deadzoneY": 0.0,
+        "bounds": true,
+        "zoom": 1.0,
+        "pixelPerfect": true,
+        "shakeDecay": 1.8
+      },
+      "music": 23
+    }
+  ],
+  "assets": [
+    {
+      "id": 5,
+      "name": "Hero",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-kenney.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 6,
+      "name": "Grass Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-grass.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 7,
+      "name": "Spike Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-spikes.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 8,
+      "name": "Gem Tile",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/tiles/tile-gem.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 9,
+      "name": "Sparkle",
+      "kind": "sprite",
+      "path": "assets-cc0/kenney-match3/sprites/particles/sparkle.png",
+      "source": "https://github.com/KenneyNL/Starter-Kit-Match-3",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 11,
+      "name": "Shooter Hero",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/hero-sheet.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0",
+      "frames": 5
+    },
+    {
+      "id": 12,
+      "name": "Shooter Gunner",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/enemy-sheet.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0",
+      "frames": 2
+    },
+    {
+      "id": 13,
+      "name": "Shooter Warden",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/shooter-boss.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 14,
+      "name": "Shooter Weapon Orb",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/shooter-weapon.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 15,
+      "name": "Shooter Bullet",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/topdown-bullet.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 16,
+      "name": "Shooter Health Orb",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/heart.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 17,
+      "name": "Shooter Floor",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/topdown-floor.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 18,
+      "name": "Shooter Wall",
+      "kind": "sprite",
+      "path": "assets-cc0/pixia-original/sprites/topdown-wall.png",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 19,
+      "name": "Coin SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/coin.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 20,
+      "name": "Hurt SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/hurt.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 21,
+      "name": "Win SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/win.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 22,
+      "name": "Jump SFX",
+      "kind": "sound",
+      "path": "assets-cc0/pixia-original/audio/jump.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    },
+    {
+      "id": 23,
+      "name": "Music",
+      "kind": "music",
+      "path": "assets-cc0/pixia-original/audio/music.wav",
+      "source": "Original Pixia work (scripts/generate_sample_assets.mjs)",
+      "licence": "CC0-1.0"
+    }
+  ],
+  "variables": [
+    {
+      "id": 10,
+      "name": "score",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 24,
+      "name": "wave",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 25,
+      "name": "boss_phase",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 26,
+      "name": "weapon",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    }
+  ],
+  "behaviours": [],
+  "tileProperties": [
+    {
+      "tile": 5,
+      "properties": {
+        "solid": false,
+        "oneWay": false,
+        "slope": "none",
+        "hazard": false,
+        "trigger": false,
+        "ladder": false,
+        "ice": false,
+        "conveyor": 0.0
+      }
+    },
+    {
+      "tile": 6,
+      "properties": {
+        "solid": true,
+        "oneWay": false,
+        "slope": "none",
+        "hazard": false,
+        "trigger": false,
+        "ladder": false,
+        "ice": false,
+        "conveyor": 0.0
+      }
+    }
+  ],
+  "uiScreens": [
+    {
+      "id": 115,
+      "name": "HUD",
+      "kind": "hud",
+      "widgets": [
+        {
+          "id": 121,
+          "name": "hearts",
+          "kind": "bar",
+          "x": 24.0,
+          "y": 18.0,
+          "width": 170.0,
+          "height": 28.0,
+          "anchor": "topLeft",
+          "text": "جون",
+          "textEn": "Health",
+          "binding": {
+            "type": "hearts"
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true,
+          "maxValue": 5.0
+        },
+        {
+          "id": 122,
+          "name": "score",
+          "kind": "text",
+          "x": 0.0,
+          "y": 14.0,
+          "width": 220.0,
+          "height": 34.0,
+          "anchor": "topCenter",
+          "text": "امتیاز",
+          "textEn": "Score",
+          "binding": {
+            "type": "variable",
+            "variable": 10
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 22.0,
+          "visible": true
+        },
+        {
+          "id": 123,
+          "name": "wave",
+          "kind": "text",
+          "x": 24.0,
+          "y": 18.0,
+          "width": 150.0,
+          "height": 30.0,
+          "anchor": "topRight",
+          "text": "موج",
+          "textEn": "Wave",
+          "binding": {
+            "type": "variable",
+            "variable": 24
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 18.0,
+          "visible": true
+        },
+        {
+          "id": 124,
+          "name": "weapon",
+          "kind": "text",
+          "x": 24.0,
+          "y": 52.0,
+          "width": 150.0,
+          "height": 26.0,
+          "anchor": "topRight",
+          "text": "سلاح ویژه",
+          "textEn": "Boost",
+          "binding": {
+            "type": "variable",
+            "variable": 26
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 14.0,
+          "visible": true
+        },
+        {
+          "id": 125,
+          "name": "pause",
+          "kind": "button",
+          "x": 24.0,
+          "y": 86.0,
+          "width": 130.0,
+          "height": 42.0,
+          "anchor": "topRight",
+          "text": "توقف",
+          "textEn": "Pause",
+          "action": {
+            "type": "pause"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 116,
+      "name": "Main Menu",
+      "kind": "mainMenu",
+      "widgets": [
+        {
+          "id": 126,
+          "name": "menu-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 120.0,
+          "width": 760.0,
+          "height": 64.0,
+          "anchor": "topCenter",
+          "text": "میدان آتش",
+          "textEn": "Arena Shooter",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 44.0,
+          "visible": true
+        },
+        {
+          "id": 127,
+          "name": "menu-subtitle",
+          "kind": "text",
+          "x": 0.0,
+          "y": 196.0,
+          "width": 820.0,
+          "height": 36.0,
+          "anchor": "topCenter",
+          "text": "سه موج دشمن رو رد کن و نگهبان میدان رو با دو فاز شکست بده.",
+          "textEn": "Beat three enemy waves, then take down the two-phase arena warden.",
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 18.0,
+          "visible": true
+        },
+        {
+          "id": 128,
+          "name": "menu-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 252.0,
+          "width": 860.0,
+          "height": 28.0,
+          "anchor": "topCenter",
+          "text": "با ماوس نشانه بگیر و کلیک کن؛ WASD یا کلیدهای جهت‌دار برای جابه‌جایی.",
+          "textEn": "Aim with the mouse and click to fire; WASD or arrows to move.",
+          "action": {
+            "type": "none"
+          },
+          "style": "secondary",
+          "fontSize": 15.0,
+          "visible": true
+        },
+        {
+          "id": 129,
+          "name": "start",
+          "kind": "button",
+          "x": 0.0,
+          "y": 344.0,
+          "width": 260.0,
+          "height": 56.0,
+          "anchor": "topCenter",
+          "text": "شروع نبرد",
+          "textEn": "Start battle",
+          "action": {
+            "type": "startGame"
+          },
+          "style": "primary",
+          "fontSize": 20.0,
+          "visible": true
+        },
+        {
+          "id": 130,
+          "name": "open-settings",
+          "kind": "button",
+          "x": 0.0,
+          "y": 424.0,
+          "width": 220.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "تنظیمات",
+          "textEn": "Settings",
+          "action": {
+            "type": "openScreen",
+            "screen": 120
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 117,
+      "name": "Pause",
+      "kind": "pause",
+      "widgets": [
+        {
+          "id": 131,
+          "name": "pause-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 170.0,
+          "width": 480.0,
+          "height": 58.0,
+          "anchor": "topCenter",
+          "text": "مکث",
+          "textEn": "Paused",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 42.0,
+          "visible": true
+        },
+        {
+          "id": 132,
+          "name": "resume",
+          "kind": "button",
+          "x": 0.0,
+          "y": 280.0,
+          "width": 240.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "ادامه",
+          "textEn": "Resume",
+          "action": {
+            "type": "resume"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 133,
+          "name": "pause-restart",
+          "kind": "button",
+          "x": 0.0,
+          "y": 348.0,
+          "width": 220.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "از اول",
+          "textEn": "Restart",
+          "action": {
+            "type": "restart"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 134,
+          "name": "pause-menu",
+          "kind": "button",
+          "x": 0.0,
+          "y": 408.0,
+          "width": 220.0,
+          "height": 46.0,
+          "anchor": "topCenter",
+          "text": "منوی اصلی",
+          "textEn": "Main menu",
+          "action": {
+            "type": "openScreen",
+            "screen": 116
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 118,
+      "name": "Win",
+      "kind": "win",
+      "widgets": [
+        {
+          "id": 135,
+          "name": "win-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 180.0,
+          "width": 560.0,
+          "height": 58.0,
+          "anchor": "topCenter",
+          "text": "پیروز شدی!",
+          "textEn": "Arena cleared!",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 40.0,
+          "visible": true
+        },
+        {
+          "id": 136,
+          "name": "win-score",
+          "kind": "text",
+          "x": 0.0,
+          "y": 264.0,
+          "width": 320.0,
+          "height": 38.0,
+          "anchor": "topCenter",
+          "text": "امتیاز",
+          "textEn": "Score",
+          "binding": {
+            "type": "variable",
+            "variable": 10
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 22.0,
+          "visible": true
+        },
+        {
+          "id": 137,
+          "name": "replay",
+          "kind": "button",
+          "x": 0.0,
+          "y": 346.0,
+          "width": 250.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "دوباره بجنگ",
+          "textEn": "Play again",
+          "action": {
+            "type": "startGame"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 119,
+      "name": "Lose",
+      "kind": "lose",
+      "widgets": [
+        {
+          "id": 138,
+          "name": "lose-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 180.0,
+          "width": 560.0,
+          "height": 58.0,
+          "anchor": "topCenter",
+          "text": "اومدی پایین!",
+          "textEn": "You went down!",
+          "action": {
+            "type": "none"
+          },
+          "style": "danger",
+          "fontSize": 40.0,
+          "visible": true
+        },
+        {
+          "id": 139,
+          "name": "lose-score",
+          "kind": "text",
+          "x": 0.0,
+          "y": 264.0,
+          "width": 320.0,
+          "height": 38.0,
+          "anchor": "topCenter",
+          "text": "امتیاز",
+          "textEn": "Score",
+          "binding": {
+            "type": "variable",
+            "variable": 10
+          },
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 22.0,
+          "visible": true
+        },
+        {
+          "id": 140,
+          "name": "retry",
+          "kind": "button",
+          "x": 0.0,
+          "y": 346.0,
+          "width": 250.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "دوباره امتحان کن",
+          "textEn": "Try again",
+          "action": {
+            "type": "restart"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 120,
+      "name": "Settings",
+      "kind": "settings",
+      "widgets": [
+        {
+          "id": 141,
+          "name": "settings-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 180.0,
+          "width": 480.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "تنظیمات",
+          "textEn": "Settings",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 38.0,
+          "visible": true
+        },
+        {
+          "id": 142,
+          "name": "toggle-language",
+          "kind": "button",
+          "x": 0.0,
+          "y": 300.0,
+          "width": 260.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "تغییر زبان",
+          "textEn": "Switch language",
+          "action": {
+            "type": "toggleLanguage"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 143,
+          "name": "volume-down",
+          "kind": "button",
+          "x": -90.0,
+          "y": 372.0,
+          "width": 170.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "صدای کمتر",
+          "textEn": "Volume down",
+          "action": {
+            "type": "volumeDown"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 144,
+          "name": "volume-up",
+          "kind": "button",
+          "x": 90.0,
+          "y": 372.0,
+          "width": 170.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "صدای بیشتر",
+          "textEn": "Volume up",
+          "action": {
+            "type": "volumeUp"
+          },
+          "style": "secondary",
+          "fontSize": 16.0,
+          "visible": true
+        },
+        {
+          "id": 145,
+          "name": "settings-back",
+          "kind": "button",
+          "x": 0.0,
+          "y": 458.0,
+          "width": 220.0,
+          "height": 50.0,
+          "anchor": "topCenter",
+          "text": "برگشت",
+          "textEn": "Back",
+          "action": {
+            "type": "closeScreen"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    }
+  ],
+  "shooterWaves": [
+    {
+      "name": "Warm Up",
+      "enemies": 6,
+      "intervalTicks": 45,
+      "enemyHp": 2.0,
+      "enemySpeed": 55.0,
+      "enemyFireTicks": 150,
+      "pickups": 1
+    },
+    {
+      "name": "Crossfire",
+      "enemies": 8,
+      "intervalTicks": 38,
+      "enemyHp": 3.0,
+      "enemySpeed": 68.0,
+      "enemyFireTicks": 125,
+      "pickups": 2
+    },
+    {
+      "name": "Pressure",
+      "enemies": 10,
+      "intervalTicks": 32,
+      "enemyHp": 4.0,
+      "enemySpeed": 80.0,
+      "enemyFireTicks": 100,
+      "pickups": 2
+    }
+  ],
+  "shooterBoss": {
+    "hp": 48.0,
+    "speed": 45.0,
+    "phase2At": 0.5,
+    "fireInterval": 70,
+    "bulletSpeed": 225.0
+  }
+}

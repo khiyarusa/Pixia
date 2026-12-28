@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 10,
+  "schemaVersion": 11,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Tiny Platformer",

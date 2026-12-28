@@ -13,6 +13,7 @@ use pixia_ir::Id;
 mod puzzle;
 mod rng;
 mod runner;
+mod shooter;
 mod sim;
 pub use puzzle::{
     puzzle_warnings, scene_puzzle_def, solve_puzzle, solve_puzzle_path, PuzzleDef, PuzzleGame,
@@ -20,6 +21,10 @@ pub use puzzle::{
 };
 pub use rng::Pcg32;
 pub use runner::{generate_runner_chunk, runner_chunk_reachable};
+pub use shooter::{
+    bullet_hits, can_damage, Bullet, BulletHit, BulletPool, ShooterTarget, Team,
+    DEFAULT_BULLET_CAPACITY, MAX_SHOOTER_BULLETS,
+};
 pub use sim::{
     layers_collide, tile_flags, BodyConfig, MotorConfig, RunnerConfig, SimBodyKind, SimEntity,
     SimEvent, SimEventKind, Simulation, TileMapCollision, TopDownConfig, ACTION_DOWN, ACTION_JUMP,

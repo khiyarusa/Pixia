@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 10;
+export const IR_SCHEMA_VERSION = 11;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';

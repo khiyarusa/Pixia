@@ -369,4 +369,23 @@ rect(tdBullet, 2, 4, 12, 8, '#ff7a3d');
 rect(tdBullet, 5, 5, 6, 6, '#ffe08a');
 writeFileSync(join(spritesDir, 'topdown-bullet.png'), PNG.sync.write(tdBullet));
 
+// Stage 23: arena shooter original sprites (boss + weapon pickup). CC0.
+const shBoss = makeImage(32, 32);
+rect(shBoss, 5, 4, 22, 24, '#4a1f5c');
+rect(shBoss, 8, 7, 16, 18, '#7c3396');
+rect(shBoss, 4, 8, 4, 8, '#d14a7a');
+rect(shBoss, 24, 8, 4, 8, '#d14a7a');
+rect(shBoss, 10, 11, 5, 5, '#ffd24a');
+rect(shBoss, 17, 11, 5, 5, '#ffd24a');
+rect(shBoss, 12, 19, 8, 4, '#2a1036');
+rect(shBoss, 14, 2, 4, 3, '#d14a7a');
+writeFileSync(join(spritesDir, 'shooter-boss.png'), PNG.sync.write(shBoss));
+
+const shWeapon = makeImage(24, 24);
+rect(shWeapon, 6, 2, 12, 20, '#4da3ff');
+rect(shWeapon, 2, 6, 20, 12, '#4da3ff');
+rect(shWeapon, 7, 7, 10, 10, '#d6f0ff');
+rect(shWeapon, 10, 10, 4, 4, '#4da3ff');
+writeFileSync(join(spritesDir, 'shooter-weapon.png'), PNG.sync.write(shWeapon));
+
 console.log('Sample assets generated: sprites + wav clips under assets-cc0/pixia-original/');

@@ -1,5 +1,7 @@
 //! Regenerates committed templates from the Command Bus (no hand-edited JSON).
-use pixia_commands::{platformer_template, puzzle_template, runner_template, topdown_template};
+use pixia_commands::{
+    platformer_template, puzzle_template, runner_template, shooter_template, topdown_template,
+};
 use pixia_ir::serialize_project;
 use std::path::PathBuf;
 
@@ -24,4 +26,6 @@ fn main() {
     write_template("runner", "runner", &runner);
     let puzzle = puzzle_template("Crate Puzzle").expect("puzzle template builds");
     write_template("puzzle", "puzzle", &puzzle);
+    let shooter = shooter_template("Arena Shooter").expect("shooter template builds");
+    write_template("shooter", "shooter", &shooter);
 }

@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 12;
+pub const ABI_VERSION: u32 = 13;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -103,6 +103,24 @@ pub extern "C" fn pixia_runtime_set_input(mask: u32) {
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn pixia_runtime_set_aim(dx: f32, dy: f32) -> u32 {
+    with_engine(|| 0, |engine| engine.set_aim(dx, dy))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_aim_at(world_x: f32, world_y: f32) -> u32 {
+    with_engine(|| 0, |engine| engine.aim_at(world_x, world_y))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_set_fire(active: u32) -> u32 {
+    with_engine(|| 0, |engine| engine.set_fire(active))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn pixia_runtime_step() -> u32 {
     with_engine(|| 0, |engine| engine.step())
 }
@@ -156,6 +174,24 @@ pub extern "C" fn pixia_runtime_variable_value(index: u32) -> f64 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_set_variable(index: u32, value: f64) -> u32 {
     with_engine(|| 0, |engine| engine.set_variable_number(index, value))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_shooter_bullets() -> u32 {
+    with_engine(|| 0, |engine| engine.shooter_bullet_count() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_shooter_wave() -> u32 {
+    with_engine(|| 0, |engine| engine.shooter_wave() as u32)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_shooter_boss_phase() -> u32 {
+    with_engine(|| 0, |engine| u32::from(engine.shooter_boss_phase()))
 }
 
 #[cfg(target_arch = "wasm32")]

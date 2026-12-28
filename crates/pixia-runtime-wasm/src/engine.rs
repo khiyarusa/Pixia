@@ -13,10 +13,11 @@ use pixia_ir::{
     VariableValue,
 };
 use pixia_physics::{
-    BodyConfig, MotorConfig, PuzzleDef, PuzzleGame, RunnerConfig, SimBodyKind, SimEntity, SimEvent,
-    SimEventKind, Simulation, TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT,
-    LAYER_TRIGGER, TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT,
-    TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
+    BodyConfig, BulletHit, BulletPool, MotorConfig, PuzzleDef, PuzzleGame, RunnerConfig,
+    ShooterTarget, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation, Team,
+    TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER,
+    TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT,
+    TILE_SOLID, TILE_TRIGGER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -615,6 +616,92 @@ struct PuzzleRuntime {
 }
 
 #[derive(Debug, Clone)]
+struct ShooterEnemy {
+    entity: Id,
+    active: bool,
+    hp: f32,
+    speed: f32,
+    fire_ticks: u32,
+    fire_cd: u32,
+    flash: u32,
+}
+
+#[derive(Debug, Clone)]
+struct ShooterBossRuntime {
+    entity: Id,
+    active: bool,
+    hp: f32,
+    max_hp: f32,
+    phase: u8,
+    fire_cd: u32,
+    pattern: u32,
+    flash: u32,
+}
+
+#[derive(Debug, Clone)]
+struct ShooterPickup {
+    entity: Id,
+    kind: u8,
+    active: bool,
+}
+
+#[derive(Debug, Clone)]
+struct ShooterRuntime {
+    player: Id,
+    arena_w: f32,
+    arena_h: f32,
+    enemies: Vec<ShooterEnemy>,
+    boss: Option<ShooterBossRuntime>,
+    pickups: Vec<ShooterPickup>,
+    bullet_visuals: Vec<Id>,
+    bullets: BulletPool,
+    targets: Vec<ShooterTarget>,
+    pending_hits: Vec<BulletHit>,
+    wave_index: usize,
+    spawned_in_wave: u32,
+    spawn_cd: u32,
+    intermission: u32,
+    /// 0 intermission, 1 wave, 2 boss intro, 3 boss, 4 victory.
+    phase: u8,
+    player_fire_cd: u32,
+    player_invuln: u32,
+    player_knock_x: f32,
+    player_knock_y: f32,
+    weapon_level: u32,
+    weapon_ticks: u32,
+    hit_stop: u32,
+    victory_delay: u32,
+    boss_age: u32,
+    score: f32,
+    score_idx: Option<usize>,
+    wave_idx: Option<usize>,
+    boss_phase_idx: Option<usize>,
+    weapon_idx: Option<usize>,
+}
+
+const SHOOTER_SPAWNS: [(f32, f32); 12] = [
+    (80.0, 84.0),
+    (480.0, 64.0),
+    (848.0, 84.0),
+    (880.0, 272.0),
+    (848.0, 448.0),
+    (480.0, 464.0),
+    (80.0, 448.0),
+    (56.0, 272.0),
+    (220.0, 130.0),
+    (740.0, 130.0),
+    (740.0, 400.0),
+    (220.0, 400.0),
+];
+
+const SHOOTER_PICKUP_SPOTS: [(f32, f32); 4] = [
+    (220.0, 272.0),
+    (740.0, 272.0),
+    (480.0, 140.0),
+    (480.0, 410.0),
+];
+
+#[derive(Debug, Clone)]
 struct RunnerDirector {
     start_x: f32,
     ground_y: f32,
@@ -694,6 +781,10 @@ pub struct RuntimeEngine {
     script_events: VecDeque<ScriptTriggerEvent>,
     runner: Option<RunnerDirector>,
     puzzle: Option<PuzzleRuntime>,
+    shooter: Option<ShooterRuntime>,
+    aim_x: f32,
+    aim_y: f32,
+    firing: bool,
 }
 
 impl RuntimeEngine {
@@ -773,9 +864,14 @@ impl RuntimeEngine {
             script_events: VecDeque::new(),
             runner: None,
             puzzle: None,
+            shooter: None,
+            aim_x: 1.0,
+            aim_y: 0.0,
+            firing: false,
         };
         engine.setup_runner();
         engine.setup_puzzle();
+        engine.setup_shooter();
         engine.reset_camera();
         engine.reset_emitters();
         engine.machines = engine.build_machines();
@@ -1323,6 +1419,795 @@ impl RuntimeEngine {
         self.puzzle = Some(pr);
     }
 
+    fn shooter_sound(&mut self, clip: &str, volume: f32) {
+        self.sound_serial = self.sound_serial.wrapping_add(1);
+        self.last_sound = clip.to_string();
+        self.last_sound_kind = 0;
+        self.last_sound_volume = volume.clamp(0.0, 1.0);
+        self.last_sound_pan = 0.0;
+        self.last_sound_crossfade = 0.0;
+    }
+
+    /// Sets the aim direction (unit vector) for the arena shooter (stage 23).
+    pub fn set_aim(&mut self, dx: f32, dy: f32) -> u32 {
+        if !dx.is_finite() || !dy.is_finite() {
+            return 0;
+        }
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-4 {
+            return 0;
+        }
+        self.aim_x = dx / len;
+        self.aim_y = dy / len;
+        1
+    }
+
+    /// Aims from the player toward a world-space point (mouse/touch).
+    pub fn aim_at(&mut self, world_x: f32, world_y: f32) -> u32 {
+        let Some(player) = self.player_id else {
+            return 0;
+        };
+        let Some((px, py, pw, ph)) = self.sim.entity_bounds(player) else {
+            return 0;
+        };
+        self.set_aim(world_x - (px + pw * 0.5), world_y - (py + ph * 0.5))
+    }
+
+    /// Holds/releases the fire trigger (mouse/touch/gamepad).
+    pub fn set_fire(&mut self, active: u32) -> u32 {
+        self.firing = active != 0;
+        1
+    }
+
+    pub fn shooter_wave(&self) -> usize {
+        self.shooter.as_ref().map_or(0, |sr| sr.wave_index)
+    }
+
+    pub fn shooter_boss_phase(&self) -> u8 {
+        self.shooter
+            .as_ref()
+            .and_then(|sr| sr.boss.as_ref())
+            .filter(|boss| boss.active)
+            .map_or(0, |boss| boss.phase)
+    }
+
+    pub fn shooter_bullet_count(&self) -> usize {
+        self.shooter
+            .as_ref()
+            .map_or(0, |sr| sr.bullets.active_count())
+    }
+
+    pub fn shooter_weapon_level(&self) -> u32 {
+        self.shooter.as_ref().map_or(0, |sr| sr.weapon_level)
+    }
+
+    pub fn shooter_hit_stop(&self) -> u32 {
+        self.shooter.as_ref().map_or(0, |sr| sr.hit_stop)
+    }
+
+    /// Snapshot of active pooled bullets (x, y, vx, vy, team) for tests/bots.
+    pub fn shooter_bullets_snapshot(&self) -> Vec<(f32, f32, f32, f32, u8)> {
+        self.shooter.as_ref().map_or_else(Vec::new, |sr| {
+            sr.bullets
+                .bullets()
+                .iter()
+                .filter(|bullet| bullet.active)
+                .map(|bullet| (bullet.x, bullet.y, bullet.vx, bullet.vy, bullet.team as u8))
+                .collect()
+        })
+    }
+
+    fn setup_shooter(&mut self) {
+        self.shooter = None;
+        if self.data.shooter_waves.is_empty() {
+            return;
+        }
+        let Some(scene) = self.data.scenes.get(self.active_scene).cloned() else {
+            return;
+        };
+        let tagged = |tag: &str| -> Vec<Id> {
+            scene
+                .entities
+                .iter()
+                .filter(|entity| {
+                    entity.components.iter().any(|component| {
+                        matches!(component, Component::Tag(t) if t.tags.iter().any(|name| name == tag))
+                    })
+                })
+                .map(|entity| entity.id)
+                .collect()
+        };
+        let Some(player) = tagged("shooterPlayer").into_iter().next() else {
+            return;
+        };
+        let enemies: Vec<ShooterEnemy> = tagged("shooterEnemy")
+            .into_iter()
+            .map(|entity| ShooterEnemy {
+                entity,
+                active: false,
+                hp: 0.0,
+                speed: 0.0,
+                fire_ticks: 1,
+                fire_cd: 0,
+                flash: 0,
+            })
+            .collect();
+        let mut pickups = Vec::new();
+        for entity in tagged("shooterPickupHealth") {
+            pickups.push(ShooterPickup {
+                entity,
+                kind: 0,
+                active: false,
+            });
+        }
+        for entity in tagged("shooterPickupWeapon") {
+            pickups.push(ShooterPickup {
+                entity,
+                kind: 1,
+                active: false,
+            });
+        }
+        let bullet_visuals = tagged("shooterBulletVisual");
+        let boss = tagged("shooterBoss").into_iter().next().map(|entity| {
+            let hp = self.data.shooter_boss.as_ref().map_or(1.0, |boss| boss.hp);
+            ShooterBossRuntime {
+                entity,
+                active: false,
+                hp,
+                max_hp: hp.max(1.0),
+                phase: 0,
+                fire_cd: 0,
+                pattern: 0,
+                flash: 0,
+            }
+        });
+        let hidden: Vec<Id> = enemies
+            .iter()
+            .map(|enemy| enemy.entity)
+            .chain(pickups.iter().map(|pickup| pickup.entity))
+            .chain(bullet_visuals.iter().copied())
+            .chain(boss.iter().map(|boss| boss.entity))
+            .collect();
+        for id in hidden {
+            self.sim.hide_entity(id);
+        }
+        let cap = bullet_visuals
+            .len()
+            .clamp(1, pixia_physics::MAX_SHOOTER_BULLETS);
+        let target_cap = enemies.len() + 2;
+        let wave_idx = self
+            .data
+            .variables
+            .iter()
+            .position(|variable| variable.name == "wave");
+        let score_idx = self
+            .data
+            .variables
+            .iter()
+            .position(|variable| variable.name == "score");
+        let boss_phase_idx = self
+            .data
+            .variables
+            .iter()
+            .position(|variable| variable.name == "boss_phase");
+        let weapon_idx = self
+            .data
+            .variables
+            .iter()
+            .position(|variable| variable.name == "weapon");
+        for index in [wave_idx, score_idx, boss_phase_idx, weapon_idx]
+            .into_iter()
+            .flatten()
+        {
+            self.set_number_variable(Some(index), 0.0);
+        }
+        let sr = ShooterRuntime {
+            player,
+            arena_w: scene.width,
+            arena_h: scene.height,
+            enemies,
+            boss,
+            pickups,
+            bullet_visuals,
+            bullets: BulletPool::new(cap),
+            targets: Vec::with_capacity(target_cap),
+            pending_hits: Vec::with_capacity(cap),
+            wave_index: 0,
+            spawned_in_wave: 0,
+            spawn_cd: 0,
+            intermission: 75,
+            phase: 0,
+            player_fire_cd: 0,
+            player_invuln: 0,
+            player_knock_x: 0.0,
+            player_knock_y: 0.0,
+            weapon_level: 0,
+            weapon_ticks: 0,
+            hit_stop: 0,
+            victory_delay: 0,
+            boss_age: 0,
+            score: 0.0,
+            score_idx,
+            wave_idx,
+            boss_phase_idx,
+            weapon_idx,
+        };
+        self.shooter = Some(sr);
+    }
+
+    fn shooter_damage_player(
+        &mut self,
+        sr: &mut ShooterRuntime,
+        amount: f32,
+        from_x: f32,
+        from_y: f32,
+    ) {
+        if sr.player_invuln > 0 || amount <= 0.0 {
+            return;
+        }
+        let died =
+            if let Some((_, hp, _)) = self.health.iter_mut().find(|(id, _, _)| *id == sr.player) {
+                if *hp <= 0.0 {
+                    return;
+                }
+                *hp = (*hp - amount).max(0.0);
+                *hp <= 0.0
+            } else {
+                return;
+            };
+        sr.player_invuln = 45;
+        if let Some((px, py, pw, ph)) = self.sim.entity_bounds(sr.player) {
+            let cx = px + pw * 0.5;
+            let cy = py + ph * 0.5;
+            let dx = cx - from_x;
+            let dy = cy - from_y;
+            let len = (dx * dx + dy * dy).sqrt();
+            if len > 1e-4 {
+                sr.player_knock_x = dx / len * 240.0;
+                sr.player_knock_y = dy / len * 240.0;
+            }
+        }
+        sr.hit_stop = sr.hit_stop.max(4);
+        self.camera.trauma = (self.camera.trauma + 0.45).min(1.0);
+        self.shooter_sound("hurt", 0.8);
+        if died && !self.pending_deaths.contains(&sr.player) {
+            self.pending_deaths.push(sr.player);
+        }
+    }
+
+    fn update_shooter(&mut self) {
+        let Some(mut sr) = self.shooter.take() else {
+            return;
+        };
+        let player = sr.player;
+        let alive = self
+            .health
+            .iter()
+            .find(|(id, _, _)| *id == player)
+            .map(|(_, hp, _)| *hp > 0.0)
+            .unwrap_or(true);
+        if !alive && sr.phase != 4 {
+            // Game over: freeze the arena and keep the death state visible.
+            for (index, visual) in sr.bullet_visuals.iter().enumerate() {
+                let active = sr
+                    .bullets
+                    .bullets()
+                    .get(index)
+                    .map(|bullet| bullet.active)
+                    .unwrap_or(false);
+                if !active {
+                    self.sim.hide_entity(*visual);
+                }
+            }
+            self.set_number_variable(sr.score_idx, sr.score);
+            self.shooter = Some(sr);
+            return;
+        }
+
+        let wave_count = self.data.shooter_waves.len();
+        // Phase transitions.
+        if sr.phase == 4 {
+            if sr.victory_delay > 0 {
+                sr.victory_delay -= 1;
+                if sr.victory_delay == 0 {
+                    self.goal_reached = true;
+                }
+            }
+        } else if sr.phase == 0 || sr.phase == 2 {
+            if sr.intermission > 0 {
+                sr.intermission -= 1;
+            } else if sr.phase == 0 {
+                if sr.wave_index < wave_count {
+                    let pickups = self.data.shooter_waves[sr.wave_index].pickups;
+                    sr.spawned_in_wave = 0;
+                    sr.spawn_cd = 0;
+                    sr.phase = 1;
+                    let wave_no = sr.wave_index as f32 + 1.0;
+                    self.set_number_variable(sr.wave_idx, wave_no);
+                    for pickup_index in 0..pickups as usize {
+                        let kind = ((sr.wave_index + pickup_index) % 2) as u8;
+                        if let Some(slot) = sr
+                            .pickups
+                            .iter()
+                            .position(|pickup| !pickup.active && pickup.kind == kind)
+                        {
+                            let spot = SHOOTER_PICKUP_SPOTS[(sr.wave_index + pickup_index) % 4];
+                            sr.pickups[slot].active = true;
+                            let entity = sr.pickups[slot].entity;
+                            self.sim
+                                .set_entity_position(entity, spot.0 - 14.0, spot.1 - 14.0);
+                        }
+                    }
+                } else if self.data.shooter_boss.is_some() {
+                    sr.phase = 2;
+                    sr.intermission = 70;
+                } else {
+                    sr.phase = 4;
+                    sr.victory_delay = 24;
+                }
+            } else {
+                // Activate the boss after the intro intermission.
+                if let Some(boss_cfg) = self.data.shooter_boss.clone() {
+                    if let Some(boss) = sr.boss.as_mut() {
+                        boss.active = true;
+                        boss.hp = boss_cfg.hp;
+                        boss.max_hp = boss_cfg.hp.max(1.0);
+                        boss.phase = 1;
+                        boss.fire_cd = boss_cfg.fire_interval;
+                        boss.pattern = 0;
+                        boss.flash = 0;
+                        let entity = boss.entity;
+                        self.sim
+                            .set_entity_position(entity, sr.arena_w * 0.5 - 35.0, 92.0);
+                        sr.boss_age = 0;
+                        sr.phase = 3;
+                        self.set_number_variable(sr.boss_phase_idx, 1.0);
+                        self.camera.trauma = (self.camera.trauma + 0.5).min(1.0);
+                        self.shooter_sound("jump", 0.8);
+                    } else {
+                        sr.phase = 4;
+                        sr.victory_delay = 24;
+                    }
+                } else {
+                    sr.phase = 4;
+                    sr.victory_delay = 24;
+                }
+            }
+        } else if sr.phase == 1 {
+            let wave_enemies = self.data.shooter_waves[sr.wave_index].enemies;
+            let interval = self.data.shooter_waves[sr.wave_index].interval_ticks;
+            if sr.spawned_in_wave < wave_enemies {
+                if sr.spawn_cd == 0 {
+                    if let Some(slot) = sr.enemies.iter().position(|enemy| !enemy.active) {
+                        let spawn =
+                            SHOOTER_SPAWNS[(sr.spawned_in_wave as usize + sr.wave_index * 3) % 12];
+                        let wave = &self.data.shooter_waves[sr.wave_index];
+                        let hp = wave.enemy_hp;
+                        let speed = wave.enemy_speed;
+                        let fire_ticks = wave.enemy_fire_ticks;
+                        let enemy = &mut sr.enemies[slot];
+                        enemy.active = true;
+                        enemy.hp = hp;
+                        enemy.speed = speed;
+                        enemy.fire_ticks = fire_ticks;
+                        enemy.fire_cd = 45 + (sr.spawned_in_wave % 5) * 12;
+                        enemy.flash = 0;
+                        let entity = enemy.entity;
+                        self.sim
+                            .set_entity_position(entity, spawn.0 - 16.0, spawn.1 - 16.0);
+                        self.sim.set_entity_scale(entity, 1.2, 1.2);
+                        sr.spawned_in_wave += 1;
+                        sr.spawn_cd = interval.max(1);
+                    } else {
+                        sr.spawn_cd = 5;
+                    }
+                } else {
+                    sr.spawn_cd -= 1;
+                }
+            }
+            let active_enemies = sr.enemies.iter().filter(|enemy| enemy.active).count();
+            if sr.spawned_in_wave >= wave_enemies && active_enemies == 0 {
+                sr.wave_index += 1;
+                if sr.wave_index < wave_count {
+                    sr.phase = 0;
+                    sr.intermission = 70;
+                } else if self.data.shooter_boss.is_some() {
+                    sr.phase = 2;
+                    sr.intermission = 70;
+                } else {
+                    sr.phase = 4;
+                    sr.victory_delay = 24;
+                }
+            }
+        }
+
+        // Cooldowns / timers.
+        if sr.player_fire_cd > 0 {
+            sr.player_fire_cd -= 1;
+        }
+        if sr.player_invuln > 0 {
+            sr.player_invuln -= 1;
+        }
+        if sr.weapon_ticks > 0 {
+            sr.weapon_ticks -= 1;
+            if sr.weapon_ticks == 0 {
+                sr.weapon_level = 0;
+            }
+        }
+        let weapon_var = if sr.weapon_level > 0 { 1.0 } else { 0.0 };
+        self.set_number_variable(sr.weapon_idx, weapon_var);
+
+        // Player knockback (tuned deceleration; decays rapidly).
+        if sr.player_knock_x.abs() + sr.player_knock_y.abs() > 1.0 {
+            if let Some((px, py, pw, ph)) = self.sim.entity_bounds(player) {
+                let nx = (px + sr.player_knock_x * FIXED_DT)
+                    .clamp(36.0, (sr.arena_w - 36.0 - pw).max(36.0));
+                let ny = (py + sr.player_knock_y * FIXED_DT)
+                    .clamp(36.0, (sr.arena_h - 36.0 - ph).max(36.0));
+                self.sim.set_entity_position(player, nx, ny);
+            }
+            sr.player_knock_x *= 0.82;
+            sr.player_knock_y *= 0.82;
+        }
+
+        // Player firing along the aim vector (mouse/touch/gamepad).
+        if self.firing && sr.player_fire_cd == 0 && sr.phase != 4 {
+            if let Some((px, py, pw, ph)) = self.sim.entity_bounds(player) {
+                let cx = px + pw * 0.5;
+                let cy = py + ph * 0.5;
+                let ax = self.aim_x;
+                let ay = self.aim_y;
+                let shots = if sr.weapon_level > 0 { 3 } else { 1 };
+                for shot in 0..shots {
+                    let offset = if shots == 3 {
+                        (shot as f32 - 1.0) * 0.17
+                    } else {
+                        0.0
+                    };
+                    let (s_off, c_off) = offset.sin_cos();
+                    let rx = ax * c_off - ay * s_off;
+                    let ry = ax * s_off + ay * c_off;
+                    let _ = sr.bullets.spawn(
+                        player,
+                        Team::Player,
+                        cx + rx * 18.0,
+                        cy + ry * 18.0,
+                        rx * 520.0,
+                        ry * 520.0,
+                        1.0,
+                        80,
+                        3.0,
+                    );
+                }
+                sr.player_fire_cd = 11;
+            }
+        }
+
+        let player_center = self
+            .sim
+            .entity_bounds(player)
+            .map(|(px, py, pw, ph)| (px + pw * 0.5, py + ph * 0.5))
+            .unwrap_or((sr.arena_w * 0.5, sr.arena_h * 0.5));
+
+        // Pickups (health / weapon orbs).
+        for index in 0..sr.pickups.len() {
+            if !sr.pickups[index].active {
+                continue;
+            }
+            let entity = sr.pickups[index].entity;
+            let kind = sr.pickups[index].kind;
+            let Some((px, py, _, _)) = self.sim.entity_bounds(entity) else {
+                continue;
+            };
+            let dx = px + 14.0 - player_center.0;
+            let dy = py + 14.0 - player_center.1;
+            if dx * dx + dy * dy <= 30.0 * 30.0 {
+                sr.pickups[index].active = false;
+                self.sim.hide_entity(entity);
+                if kind == 0 {
+                    if let Some((_, hp, max)) =
+                        self.health.iter_mut().find(|(id, _, _)| *id == player)
+                    {
+                        *hp = (*hp + 1.0).min(*max);
+                    }
+                } else {
+                    sr.weapon_level = 1;
+                    sr.weapon_ticks = 360;
+                }
+                self.shooter_sound("coin", 0.8);
+            }
+        }
+
+        // Active enemies: chase, contact damage, fire toward player.
+        for index in 0..sr.enemies.len() {
+            if !sr.enemies[index].active {
+                continue;
+            }
+            let entity = sr.enemies[index].entity;
+            let Some((ex, ey, _, _)) = self.sim.entity_bounds(entity) else {
+                continue;
+            };
+            let cx = ex + 16.0;
+            let cy = ey + 16.0;
+            let dx = player_center.0 - cx;
+            let dy = player_center.1 - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            let speed = sr.enemies[index].speed;
+            if dist > 44.0 {
+                let step = speed * FIXED_DT;
+                let nx = (ex + dx / dist * step).clamp(36.0, sr.arena_w - 68.0);
+                let ny = (ey + dy / dist * step).clamp(36.0, sr.arena_h - 68.0);
+                self.sim.set_entity_position(entity, nx, ny);
+            } else if sr.player_invuln == 0 {
+                self.shooter_damage_player(&mut sr, 1.0, cx, cy);
+            }
+            if sr.enemies[index].fire_cd > 0 {
+                sr.enemies[index].fire_cd -= 1;
+            } else if dist > 1.0 {
+                sr.enemies[index].fire_cd = sr.enemies[index].fire_ticks.max(1);
+                let vx = dx / dist * 175.0;
+                let vy = dy / dist * 175.0;
+                let _ = sr
+                    .bullets
+                    .spawn(entity, Team::Enemy, cx, cy, vx, vy, 1.0, 150, 3.0);
+            }
+            if sr.enemies[index].flash > 0 {
+                sr.enemies[index].flash -= 1;
+                let scale = if sr.enemies[index].flash % 2 == 0 {
+                    1.35
+                } else {
+                    1.2
+                };
+                self.sim.set_entity_scale(entity, scale, scale);
+            }
+        }
+
+        // Boss movement + phase pattern shooting.
+        if sr.phase == 3 {
+            if let Some(boss_cfg) = self.data.shooter_boss.clone() {
+                sr.boss_age = sr.boss_age.wrapping_add(1);
+                let age = sr.boss_age as f32;
+                let bx = sr.arena_w * 0.5 + (age * 0.015).sin() * sr.arena_w * 0.28;
+                let by = 116.0 + (age * 0.034).sin() * 22.0;
+                let mut boss_entity = Id(0);
+                if let Some(boss) = sr.boss.as_mut() {
+                    if boss.active {
+                        boss_entity = boss.entity;
+                    }
+                }
+                if boss_entity.raw() != 0 {
+                    self.sim
+                        .set_entity_position(boss_entity, bx - 35.0, by - 35.0);
+                    let (b_phase, b_fire_interval, _b_hp) = match sr.boss.as_ref() {
+                        Some(boss) if boss.active => (boss.phase, boss_cfg.fire_interval, boss.hp),
+                        _ => (0, 1, 0.0),
+                    };
+                    if b_phase > 0 {
+                        let mut fire = false;
+                        if let Some(boss) = sr.boss.as_mut() {
+                            if boss.fire_cd > 0 {
+                                boss.fire_cd -= 1;
+                            } else {
+                                boss.fire_cd = b_fire_interval.max(1);
+                                boss.pattern = boss.pattern.wrapping_add(1);
+                                fire = true;
+                            }
+                        }
+                        if fire {
+                            let pattern = sr.boss.as_ref().map_or(0, |boss| boss.pattern);
+                            let speed = boss_cfg.bullet_speed;
+                            let aimed = (player_center.0 - bx, player_center.1 - by);
+                            let aim_angle = aimed.1.atan2(aimed.0);
+                            if b_phase == 1 {
+                                let shots = 3;
+                                let spread = 0.16_f32;
+                                for shot in 0..shots {
+                                    let angle: f32 = aim_angle
+                                        + (shot as f32 - (shots - 1) as f32 * 0.5) * spread;
+                                    let _ = sr.bullets.spawn(
+                                        boss_entity,
+                                        Team::Enemy,
+                                        bx,
+                                        by,
+                                        angle.cos() * speed,
+                                        angle.sin() * speed,
+                                        1.0,
+                                        220,
+                                        4.0,
+                                    );
+                                }
+                                if pattern % 3 == 0 {
+                                    for ring in 0..8 {
+                                        let angle = pattern as f32 * 0.22
+                                            + ring as f32 * std::f32::consts::TAU / 8.0;
+                                        let _ = sr.bullets.spawn(
+                                            boss_entity,
+                                            Team::Enemy,
+                                            bx,
+                                            by,
+                                            angle.cos() * speed * 0.82,
+                                            angle.sin() * speed * 0.82,
+                                            1.0,
+                                            240,
+                                            4.0,
+                                        );
+                                    }
+                                }
+                            } else {
+                                let shots = 5;
+                                let spread = 0.2_f32;
+                                for shot in 0..shots {
+                                    let angle: f32 = aim_angle
+                                        + (shot as f32 - (shots - 1) as f32 * 0.5) * spread;
+                                    let _ = sr.bullets.spawn(
+                                        boss_entity,
+                                        Team::Enemy,
+                                        bx,
+                                        by,
+                                        angle.cos() * speed * 1.08,
+                                        angle.sin() * speed * 1.08,
+                                        1.0,
+                                        220,
+                                        4.0,
+                                    );
+                                }
+                                let arms = 10;
+                                for arm in 0..arms {
+                                    let angle = pattern as f32 * 0.37
+                                        + arm as f32 * std::f32::consts::TAU / arms as f32;
+                                    let _ = sr.bullets.spawn(
+                                        boss_entity,
+                                        Team::Enemy,
+                                        bx,
+                                        by,
+                                        angle.cos() * speed * 0.9,
+                                        angle.sin() * speed * 0.9,
+                                        1.0,
+                                        240,
+                                        4.0,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Build the target list from alive enemies, boss and the player.
+        sr.targets.clear();
+        for enemy in &sr.enemies {
+            if enemy.active {
+                let Some((ex, ey, _, _)) = self.sim.entity_bounds(enemy.entity) else {
+                    continue;
+                };
+                sr.targets.push(ShooterTarget {
+                    id: enemy.entity,
+                    team: Team::Enemy,
+                    x: ex + 2.0,
+                    y: ey + 2.0,
+                    w: 28.0,
+                    h: 28.0,
+                    active: true,
+                });
+            }
+        }
+        if let Some(boss) = &sr.boss {
+            if boss.active {
+                if let Some((bx, by, _, _)) = self.sim.entity_bounds(boss.entity) {
+                    sr.targets.push(ShooterTarget {
+                        id: boss.entity,
+                        team: Team::Enemy,
+                        x: bx + 4.0,
+                        y: by + 4.0,
+                        w: 62.0,
+                        h: 62.0,
+                        active: true,
+                    });
+                }
+            }
+        }
+        if let Some((px, py, pw, ph)) = self.sim.entity_bounds(player) {
+            sr.targets.push(ShooterTarget {
+                id: player,
+                team: Team::Player,
+                x: px,
+                y: py,
+                w: pw,
+                h: ph,
+                active: true,
+            });
+        }
+
+        sr.bullets.step(sr.arena_w, sr.arena_h, &sr.targets);
+        sr.pending_hits.clear();
+        sr.pending_hits.extend_from_slice(sr.bullets.hits());
+
+        for hit_index in 0..sr.pending_hits.len() {
+            let hit = sr.pending_hits[hit_index];
+            if hit.team == Team::Player {
+                let mut boss_killed = false;
+                let mut boss_phase_two = false;
+                if let Some(enemy) = sr
+                    .enemies
+                    .iter_mut()
+                    .find(|enemy| enemy.active && enemy.entity == hit.target)
+                {
+                    enemy.hp -= hit.damage;
+                    enemy.flash = 6;
+                    if enemy.hp <= 0.0 {
+                        enemy.active = false;
+                        let entity = enemy.entity;
+                        self.sim.hide_entity(entity);
+                        sr.score += 10.0;
+                        sr.hit_stop = sr.hit_stop.max(2);
+                        self.camera.trauma = (self.camera.trauma + 0.16).min(1.0);
+                        self.shooter_sound("coin", 0.7);
+                    } else {
+                        self.camera.trauma = (self.camera.trauma + 0.04).min(1.0);
+                    }
+                } else if let Some(boss) = sr.boss.as_mut() {
+                    if boss.active && boss.entity == hit.target {
+                        boss.hp -= hit.damage;
+                        boss.flash = 6;
+                        self.camera.trauma = (self.camera.trauma + 0.05).min(1.0);
+                        if let Some(boss_cfg) = &self.data.shooter_boss {
+                            if boss.hp <= 0.0 {
+                                boss_killed = true;
+                            } else if boss.phase == 1 && boss.hp <= boss.max_hp * boss_cfg.phase2_at
+                            {
+                                boss_phase_two = true;
+                            }
+                        }
+                    }
+                }
+                if boss_phase_two {
+                    if let Some(boss) = sr.boss.as_mut() {
+                        boss.phase = 2;
+                        boss.fire_cd = 20;
+                    }
+                    sr.hit_stop = sr.hit_stop.max(8);
+                    self.camera.trauma = 0.85;
+                    self.set_number_variable(sr.boss_phase_idx, 2.0);
+                    self.shooter_sound("hurt", 0.9);
+                }
+                if boss_killed {
+                    if let Some(boss) = sr.boss.as_mut() {
+                        boss.active = false;
+                        boss.phase = 0;
+                        let entity = boss.entity;
+                        self.sim.hide_entity(entity);
+                    }
+                    sr.score += 100.0;
+                    sr.phase = 4;
+                    sr.victory_delay = 24;
+                    sr.hit_stop = sr.hit_stop.max(10);
+                    self.camera.trauma = 1.0;
+                    self.shooter_sound("win", 0.9);
+                }
+            } else if hit.team == Team::Enemy && hit.target == player {
+                self.shooter_damage_player(&mut sr, hit.damage, hit.x, hit.y);
+            }
+        }
+
+        // Update pooled bullet visuals from the fixed bullet slots.
+        let capacity = sr.bullet_visuals.len().min(sr.bullets.capacity());
+        for index in 0..capacity {
+            let visual = sr.bullet_visuals[index];
+            let bullet = sr.bullets.bullets().get(index).copied();
+            match bullet {
+                Some(bullet) if bullet.active => {
+                    self.sim
+                        .set_entity_position(visual, bullet.x - 8.0, bullet.y - 8.0);
+                }
+                _ => self.sim.hide_entity(visual),
+            }
+        }
+
+        self.set_number_variable(sr.score_idx, sr.score);
+        self.shooter = Some(sr);
+    }
+
     fn handle_puzzle_input(&mut self, pressed: u32) {
         if self.puzzle.is_none() {
             return;
@@ -1442,6 +2327,13 @@ impl RuntimeEngine {
         if self.paused {
             return self.sim.tick_hash();
         }
+        if let Some(shooter) = self.shooter.as_mut() {
+            if shooter.hit_stop > 0 {
+                shooter.hit_stop -= 1;
+                self.update_camera();
+                return self.sim.tick_hash();
+            }
+        }
         if self.damage_cooldown > 0 {
             self.damage_cooldown -= 1;
         }
@@ -1480,6 +2372,7 @@ impl RuntimeEngine {
         self.update_tweens();
         self.update_runner();
         self.tick_puzzle();
+        self.update_shooter();
         self.flush_pending_deaths();
         if let Some(scene_index) = self.pending_scene.take() {
             self.switch_scene(scene_index);
@@ -1716,6 +2609,8 @@ impl RuntimeEngine {
         self.reset_emitters();
         self.setup_runner();
         self.setup_puzzle();
+        self.setup_shooter();
+        self.firing = false;
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
         self.pending_scene = None;

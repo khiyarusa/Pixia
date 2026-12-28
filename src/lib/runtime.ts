@@ -30,7 +30,7 @@ export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ALL_ACTIONS = 63;
-export const RUNTIME_ABI_VERSION = 12;
+export const RUNTIME_ABI_VERSION = 13;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -180,6 +180,12 @@ interface RuntimeWasmExports {
   pixia_runtime_variable_count: () => number;
   pixia_runtime_variable_value: (index: number) => number;
   pixia_runtime_set_variable?: (index: number, value: number) => number;
+  pixia_runtime_set_aim?: (dx: number, dy: number) => number;
+  pixia_runtime_aim_at?: (worldX: number, worldY: number) => number;
+  pixia_runtime_set_fire?: (active: number) => number;
+  pixia_runtime_shooter_bullets?: () => number;
+  pixia_runtime_shooter_wave?: () => number;
+  pixia_runtime_shooter_boss_phase?: () => number;
   pixia_runtime_goal_reached: () => number;
   pixia_runtime_sound_serial: () => number;
   pixia_runtime_player_health: () => number;
@@ -292,6 +298,12 @@ export interface RuntimeEngine {
   tickHz: number;
   stateFloats(): Float32Array;
   setInput(mask: number): void;
+  setAim(dx: number, dy: number): number;
+  aimAt(worldX: number, worldY: number): number;
+  setFire(active: number): number;
+  shooterBullets(): number;
+  shooterWave(): number;
+  shooterBossPhase(): number;
   step(): number;
   tickCount(): number;
   tickHash(): number;
@@ -385,6 +397,17 @@ export async function compileRuntime(
     stateFloats,
     memoryBuffer: () => wasm.memory.buffer,
     setInput: (mask: number) => wasm.pixia_runtime_set_input(mask & ALL_ACTIONS),
+    setAim: (dx: number, dy: number) =>
+      wasm.pixia_runtime_set_aim ? wasm.pixia_runtime_set_aim(dx, dy) : 0,
+    aimAt: (worldX: number, worldY: number) =>
+      wasm.pixia_runtime_aim_at ? wasm.pixia_runtime_aim_at(worldX, worldY) : 0,
+    setFire: (active: number) =>
+      wasm.pixia_runtime_set_fire ? wasm.pixia_runtime_set_fire(active) : 0,
+    shooterBullets: () =>
+      wasm.pixia_runtime_shooter_bullets ? wasm.pixia_runtime_shooter_bullets() : 0,
+    shooterWave: () => (wasm.pixia_runtime_shooter_wave ? wasm.pixia_runtime_shooter_wave() : 0),
+    shooterBossPhase: () =>
+      wasm.pixia_runtime_shooter_boss_phase ? wasm.pixia_runtime_shooter_boss_phase() : 0,
     step: () => wasm.pixia_runtime_step(),
     tickCount: () => wasm.pixia_runtime_tick_count(),
     tickHash: () => wasm.pixia_runtime_tick_hash(),
@@ -566,6 +589,9 @@ export interface RuntimeStats {
   cameraY: number;
   cameraZoom: number;
   cameraShake: number;
+  shooterBullets: number;
+  shooterWave: number;
+  shooterBossPhase: number;
 }
 
 interface EntityVisual {
@@ -1497,6 +1523,107 @@ export class RuntimeShell {
   private scriptHost: ScriptHost | null = null;
   private scriptFailed = false;
   private readonly scriptHooks?: RuntimeScriptHooks;
+  private pointerDown = false;
+  private keyFire = false;
+  private padFire = false;
+  private padAimX = 0;
+  private padAimY = 0;
+  private gamepadTimer: number | null = null;
+
+  private readonly pointerMove = (event: PointerEvent): void => {
+    const world = this.pointerWorld(event);
+    if (world) this.engine.aimAt(world[0], world[1]);
+    this.padAimX = 0;
+    this.padAimY = 0;
+  };
+
+  private readonly pointerDownHandler = (event: PointerEvent): void => {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const world = this.pointerWorld(event);
+    if (world) this.engine.aimAt(world[0], world[1]);
+    this.pointerDown = true;
+    this.padAimX = 0;
+    this.padAimY = 0;
+    this.syncFire();
+    try {
+      this.canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is optional (older browsers).
+    }
+  };
+
+  private readonly pointerUpHandler = (): void => {
+    this.pointerDown = false;
+    this.syncFire();
+  };
+
+  private syncFire(): void {
+    this.engine.setFire(this.pointerDown || this.keyFire || this.padFire ? 1 : 0);
+  }
+
+  private pollGamepad(): void {
+    if (this.disposed || typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+      return;
+    }
+    let pad: Gamepad | null = null;
+    try {
+      const pads = navigator.getGamepads() || [];
+      for (const candidate of pads) {
+        if (candidate) {
+          pad = candidate;
+          break;
+        }
+      }
+    } catch {
+      pad = null;
+    }
+    if (!pad) {
+      if (this.padFire) {
+        this.padFire = false;
+        this.syncFire();
+      }
+      return;
+    }
+    const ax = pad.axes[2] ?? 0;
+    const ay = pad.axes[3] ?? 0;
+    if (ax * ax + ay * ay > 0.09) {
+      this.padAimX = ax;
+      this.padAimY = ay;
+      this.engine.setAim(ax, ay);
+    }
+    const trigger = pad.buttons[7];
+    const fire =
+      (trigger?.value ?? 0) > 0.25 ||
+      Boolean(trigger?.pressed) ||
+      Boolean(pad.buttons[5]?.pressed);
+    if (fire !== this.padFire) {
+      this.padFire = fire;
+      this.syncFire();
+    }
+  }
+
+  private pointerWorld(event: PointerEvent): [number, number] | null {
+    const scene = this.engine.data.scenes[this.engine.activeScene()];
+    if (!scene) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    const camX = this.engine.cameraX();
+    const camY = this.engine.cameraY();
+    const zoom = this.engine.cameraZoom();
+    if (camX !== 0 || camY !== 0 || Math.abs(zoom - 1) > 0.001) {
+      const scale = (rect.height / Math.max(1, scene.height)) * zoom;
+      return [(px + camX * scale) / scale, (py + camY * scale) / scale];
+    }
+    const scale = Math.min(
+      rect.width / Math.max(1, scene.width),
+      rect.height / Math.max(1, scene.height),
+    );
+    const offsetX = (rect.width - scene.width * scale) / 2;
+    const offsetY = (rect.height - scene.height * scale) / 2;
+    return [(px - offsetX) / scale, (py - offsetY) / scale];
+  }
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -1643,29 +1770,57 @@ export class RuntimeShell {
     event.preventDefault();
     this.keys.add(event.code);
     this.engine.setInput(runtimeControlMask(this.keys));
+    if (event.code === 'Space') {
+      this.keyFire = true;
+      this.syncFire();
+    }
   };
 
   private readonly release = (event: KeyboardEvent): void => {
     if (!this.keys.has(event.code)) return;
     this.keys.delete(event.code);
     this.engine.setInput(runtimeControlMask(this.keys));
+    if (event.code === 'Space') {
+      this.keyFire = false;
+      this.syncFire();
+    }
   };
 
   private readonly clearKeys = (): void => {
     this.keys.clear();
     this.engine.setInput(0);
+    this.pointerDown = false;
+    this.keyFire = false;
+    this.padFire = false;
+    this.syncFire();
   };
 
   private attachInput(): void {
     window.addEventListener('keydown', this.press);
     window.addEventListener('keyup', this.release);
     window.addEventListener('blur', this.clearKeys);
+    this.canvas.style.touchAction = 'none';
+    this.canvas.addEventListener('pointermove', this.pointerMove);
+    this.canvas.addEventListener('pointerdown', this.pointerDownHandler);
+    this.canvas.addEventListener('pointerup', this.pointerUpHandler);
+    this.canvas.addEventListener('pointercancel', this.pointerUpHandler);
+    this.canvas.addEventListener('pointerleave', this.pointerUpHandler);
+    this.gamepadTimer = window.setInterval(() => this.pollGamepad(), 120);
   }
 
   private detachInput(): void {
     window.removeEventListener('keydown', this.press);
     window.removeEventListener('keyup', this.release);
     window.removeEventListener('blur', this.clearKeys);
+    this.canvas.removeEventListener('pointermove', this.pointerMove);
+    this.canvas.removeEventListener('pointerdown', this.pointerDownHandler);
+    this.canvas.removeEventListener('pointerup', this.pointerUpHandler);
+    this.canvas.removeEventListener('pointercancel', this.pointerUpHandler);
+    this.canvas.removeEventListener('pointerleave', this.pointerUpHandler);
+    if (this.gamepadTimer !== null) {
+      window.clearInterval(this.gamepadTimer);
+      this.gamepadTimer = null;
+    }
   }
 
   private syncAnimationFrames(): void {
@@ -1706,6 +1861,9 @@ export class RuntimeShell {
       cameraY: this.engine.cameraY(),
       cameraZoom: this.engine.cameraZoom(),
       cameraShake: Math.hypot(this.engine.cameraShakeX(), this.engine.cameraShakeY()),
+      shooterBullets: this.engine.shooterBullets(),
+      shooterWave: this.engine.shooterWave(),
+      shooterBossPhase: this.engine.shooterBossPhase(),
     };
   }
 
