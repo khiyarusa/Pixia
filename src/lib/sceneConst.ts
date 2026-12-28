@@ -3,7 +3,15 @@
 export interface TileSwatch {
   tile: number;
   path: string;
-  labelKey: 'tileGrass' | 'tileSpike' | 'tileGem' | 'tileFloor' | 'tileWall' | 'tileDoor';
+  labelKey:
+    | 'tileGrass'
+    | 'tileSpike'
+    | 'tileGem'
+    | 'tileFloor'
+    | 'tileWall'
+    | 'tileDoor'
+    | 'tileTarget'
+    | 'tileSwitch';
 }
 
 export const TILE_PALETTE: readonly TileSwatch[] = [
@@ -36,6 +44,16 @@ export const TILE_PALETTE: readonly TileSwatch[] = [
     tile: 7,
     path: 'assets-cc0/pixia-original/sprites/topdown-door.png',
     labelKey: 'tileDoor',
+  },
+  {
+    tile: 8,
+    path: 'assets-cc0/pixia-original/sprites/puzzle-target.png',
+    labelKey: 'tileTarget',
+  },
+  {
+    tile: 9,
+    path: 'assets-cc0/pixia-original/sprites/puzzle-switch.png',
+    labelKey: 'tileSwitch',
   },
 ];
 

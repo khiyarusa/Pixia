@@ -1810,7 +1810,7 @@ export class RuntimeShell {
 
   uiAction(widgetId: number): number {
     const code = this.engine.uiAction(widgetId);
-    if (code === 1 || code === 2) {
+    if (code === 1 || code === 2 || code === 7) {
       this.readState(this.current);
       this.prev.set(this.current);
       this.resetCameraInterpolation();

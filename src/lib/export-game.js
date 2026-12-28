@@ -1696,6 +1696,8 @@
   function uiEngineResult(code) {
     if (code === 7) { startGame(); return; }
     if (code === 1 || code === 2) {
+      var active = wasm && wasm.pixia_runtime_active_scene ? wasm.pixia_runtime_active_scene() : 0;
+      if (renderer.sceneIndex !== active) renderer.setScene(active);
       readState();
       prev.set(current);
       resetCamera();
@@ -1846,11 +1848,10 @@
     ui.settingsOpen = false;
     uiResetKey();
     audioUnlock();
-    if (renderer.sceneIndex !== 0) {
-      renderer.setScene(0);
-      readState();
-      prev.set(current);
-    }
+    var active = wasm && wasm.pixia_runtime_active_scene ? wasm.pixia_runtime_active_scene() : 0;
+    if (renderer.sceneIndex !== active) renderer.setScene(active);
+    readState();
+    prev.set(current);
     syncAnimations();
     resetCamera();
     syncCamera(0);

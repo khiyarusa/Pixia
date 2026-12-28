@@ -80,6 +80,9 @@
     'toggleLanguage',
     'volumeUp',
     'volumeDown',
+    'undo',
+    'nextLevel',
+    'startScene',
   ];
   const SCREEN_KINDS = ['hud', 'mainMenu', 'pause', 'win', 'lose', 'settings'] as const;
   const KIND_ICON: Record<UiWidgetKindDto, 'behaviour' | 'play' | 'reset' | 'assets' | 'ui'> = {
@@ -102,6 +105,9 @@
     toggleLanguage: u.actionToggleLanguage,
     volumeUp: u.actionVolumeUp,
     volumeDown: u.actionVolumeDown,
+    undo: u.actionUndo,
+    nextLevel: u.actionNextLevel,
+    startScene: u.actionStartScene,
   });
 
   function screenLabelFa(kind: string): string {
@@ -227,7 +233,10 @@
   function setActionType(value: string): void {
     if (!selectedWidget) return;
     let action: UiActionDto;
-    if (value === 'changeScene') {
+    if (value === 'startScene') {
+      const scene = project.scenes.find((item) => item.id === activeSceneId)?.id ?? project.scenes[0]?.id ?? 0;
+      action = { type: 'startScene', scene };
+    } else if (value === 'changeScene') {
       const scene = activeSceneId ?? project.scenes[0]?.id ?? 0;
       action = { type: 'changeScene', scene };
     } else if (value === 'openScreen') {
@@ -596,13 +605,13 @@
                 {/each}
               </select>
             </label>
-            {#if selectedWidget.action.type === 'changeScene'}
+            {#if selectedWidget.action.type === 'changeScene' || selectedWidget.action.type === 'startScene'}
               <label class="field">
                 <span>{u.targetScene}</span>
                 <select
                   value={selectedWidget.action.scene}
                   data-testid="ui-prop-target-scene"
-                  onchange={(event) => patchWidget({ action: { type: 'changeScene', scene: num(event) } })}
+                  onchange={(event) => patchWidget({ action: { type: selectedWidget.action.type === 'startScene' ? 'startScene' : 'changeScene', scene: num(event) } })}
                 >
                   {#each project.scenes as scene (scene.id)}
                     <option value={scene.id}>{scene.name}</option>

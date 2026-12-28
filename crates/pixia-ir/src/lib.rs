@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 9;
+pub const SCHEMA_VERSION: u32 = 10;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -276,6 +276,23 @@ impl Project {
                         reason: "zoom zone zoom must be between 0.25 and 4".to_string(),
                     });
                 }
+            }
+            let grid_movers = scene
+                .entities
+                .iter()
+                .filter(|entity| {
+                    entity
+                        .components
+                        .iter()
+                        .any(|component| matches!(component, Component::GridMotor(_)))
+                })
+                .count();
+            if grid_movers > 1 {
+                return Err(ValidationError::InvalidComponent {
+                    entity: scene.entities[0].id,
+                    path: "gridMotor".to_string(),
+                    reason: "a puzzle scene can only have one grid actor".to_string(),
+                });
             }
             if scene.rooms.len() > 64 {
                 return Err(ValidationError::InvalidRooms {
@@ -1157,6 +1174,7 @@ fn validate_behaviour_card(
         BehaviourTrigger::OnStart
         | BehaviourTrigger::OnUpdate
         | BehaviourTrigger::OnCollect
+        | BehaviourTrigger::OnBlockOnTarget
         | BehaviourTrigger::OnHealthZero => {}
         BehaviourTrigger::OnVariableChanged { variable } => {
             if !numeric_variables.contains(variable) {
@@ -1460,6 +1478,15 @@ fn validate_component(
             positive(entity, "runnerMotor.jumpPower", c.jump_power)?;
             positive(entity, "runnerMotor.gravity", c.gravity)?;
             positive(entity, "runnerMotor.slideSeconds", c.slide_seconds)?;
+        }
+        Component::GridMotor(c) => {
+            if c.par_moves > 1000 {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "gridMotor.parMoves".to_string(),
+                    reason: "must be at most 1000".to_string(),
+                });
+            }
         }
         Component::Health(c) => {
             positive(entity, "health.max", c.max)?;

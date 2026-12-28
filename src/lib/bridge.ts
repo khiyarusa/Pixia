@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 9;
+export const IR_SCHEMA_VERSION = 10;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -17,6 +17,8 @@ export type ComponentKindDto =
   | 'body'
   | 'platformerMotor'
   | 'topDownMotor'
+  | 'runnerMotor'
+  | 'gridMotor'
   | 'health'
   | 'damage'
   | 'collectible'
@@ -92,6 +94,11 @@ export interface RunnerMotorDto {
   slideSeconds: number;
 }
 
+export interface GridMotorDto {
+  type: 'gridMotor';
+  parMoves: number;
+}
+
 export interface RunnerChunkDto {
   id: IdDto;
   name: string;
@@ -153,6 +160,7 @@ export type ComponentDto =
   | PlatformerMotorDto
   | TopDownMotorDto
   | RunnerMotorDto
+  | GridMotorDto
   | HealthDto
   | DamageDto
   | CollectibleDto
@@ -302,6 +310,7 @@ export type BehaviourTriggerDto =
   | { type: 'onTriggerEnter'; tag: string }
   | { type: 'onTriggerExit'; tag: string }
   | { type: 'onCollect' }
+  | { type: 'onBlockOnTarget' }
   | { type: 'onHealthZero' }
   | { type: 'onVariableChanged'; variable: IdDto }
   | { type: 'onTimer'; seconds: number }
@@ -451,7 +460,10 @@ export type UiActionDto =
   | { type: 'closeScreen' }
   | { type: 'toggleLanguage' }
   | { type: 'volumeUp' }
-  | { type: 'volumeDown' };
+  | { type: 'volumeDown' }
+  | { type: 'undo' }
+  | { type: 'nextLevel' }
+  | { type: 'startScene'; scene: IdDto };
 
 export interface UiWidgetDto {
   id: IdDto;
@@ -753,6 +765,7 @@ const COMPONENT_KINDS: readonly string[] = [
   'platformerMotor',
   'topDownMotor',
   'runnerMotor',
+  'gridMotor',
   'health',
   'damage',
   'collectible',
@@ -826,6 +839,8 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isFiniteNumber(value.gravity) &&
         isFiniteNumber(value.slideSeconds)
       );
+    case 'gridMotor':
+      return isFiniteNumber(value.parMoves);
     case 'health':
       return (
         isFiniteNumber(value.max) &&
@@ -1021,6 +1036,7 @@ export function isBehaviourTriggerDto(value: unknown): value is BehaviourTrigger
     case 'onStart':
     case 'onUpdate':
     case 'onCollect':
+    case 'onBlockOnTarget':
     case 'onHealthZero':
       return true;
     case 'onKeyPressed':
@@ -1260,7 +1276,11 @@ export function isUiWidgetDto(value: unknown): value is UiWidgetDto {
     case 'toggleLanguage':
     case 'volumeUp':
     case 'volumeDown':
+    case 'undo':
+    case 'nextLevel':
       return true;
+    case 'startScene':
+      return isFiniteNumber(value.action.scene);
     case 'changeScene':
       return isFiniteNumber(value.action.scene);
     case 'openScreen':

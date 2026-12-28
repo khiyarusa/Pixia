@@ -12,6 +12,7 @@ export type BehaviourTriggerId =
   | 'onTriggerEnter'
   | 'onTriggerExit'
   | 'onCollect'
+  | 'onBlockOnTarget'
   | 'onHealthZero'
   | 'onVariableChanged'
   | 'onTimer'
@@ -172,6 +173,9 @@ export interface EditorCopy {
     actionToggleLanguage: string;
     actionVolumeUp: string;
     actionVolumeDown: string;
+    actionUndo: string;
+    actionNextLevel: string;
+    actionStartScene: string;
     targetScene: string;
     targetScreen: string;
     imageAsset: string;
@@ -520,6 +524,8 @@ export interface EditorCopy {
   tileFloor: string;
   tileWall: string;
   tileDoor: string;
+  tileTarget: string;
+  tileSwitch: string;
   emptySelection: string;
   selectionTitle: string;
   fieldX: string;
@@ -741,6 +747,9 @@ export const COPY: Record<Lang, Copy> = {
         actionToggleLanguage: 'تغییر زبان',
         actionVolumeUp: 'صدای بیشتر',
         actionVolumeDown: 'صدای کمتر',
+        actionUndo: 'واگرد حرکت',
+        actionNextLevel: 'سطح بعد',
+        actionStartScene: 'شروع این صحنه',
         targetScene: 'صحنهٔ مقصد',
         targetScreen: 'صفحهٔ مقصد',
         imageAsset: 'تصویر',
@@ -1110,6 +1119,8 @@ export const COPY: Record<Lang, Copy> = {
       tileFloor: 'زمین',
       tileWall: 'دیوار',
       tileDoor: 'در',
+      tileTarget: 'هدف',
+      tileSwitch: 'کلید',
       emptySelection: 'یه چیزی روی صحنه انتخاب کن تا تنظیماتش این‌جا بیاد.',
       selectionTitle: 'انتخاب‌شده',
       fieldX: 'افقی',
@@ -1272,6 +1283,7 @@ export const COPY: Record<Lang, Copy> = {
           onTriggerEnter: 'وارد محدوده بشه',
           onTriggerExit: 'از محدوده بیاد بیرون',
           onCollect: 'سکه رو بگیره',
+          onBlockOnTarget: 'جعبه روی هدف بشینه',
           onHealthZero: 'جونش تموم بشه',
           onVariableChanged: 'مقدار متغیر عوض بشه',
           onTimer: 'وقتش برسه',
@@ -1436,6 +1448,9 @@ export const COPY: Record<Lang, Copy> = {
         actionToggleLanguage: 'Switch language',
         actionVolumeUp: 'Volume up',
         actionVolumeDown: 'Volume down',
+        actionUndo: 'Undo move',
+        actionNextLevel: 'Next level',
+        actionStartScene: 'Start this scene',
         targetScene: 'Target scene',
         targetScreen: 'Target screen',
         imageAsset: 'Image',
@@ -1804,6 +1819,8 @@ export const COPY: Record<Lang, Copy> = {
       tileFloor: 'Floor',
       tileWall: 'Wall',
       tileDoor: 'Door',
+      tileTarget: 'Target',
+      tileSwitch: 'Switch',
       emptySelection: 'Select something on the scene to tune its settings here.',
       selectionTitle: 'Selected',
       fieldX: 'X',
@@ -1966,6 +1983,7 @@ export const COPY: Record<Lang, Copy> = {
           onTriggerEnter: 'it enters a zone',
           onTriggerExit: 'it leaves a zone',
           onCollect: 'a coin is collected',
+          onBlockOnTarget: 'a block lands on a target',
           onHealthZero: 'health reaches zero',
           onVariableChanged: 'a variable changes',
           onTimer: 'the timer rings',

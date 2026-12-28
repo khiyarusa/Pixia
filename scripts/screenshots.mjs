@@ -1792,7 +1792,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 9'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 10'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -4331,6 +4331,223 @@ game.on('start', (ctx: EventCtx): void => {
       return stored;
     });
     check(rnExportBest > 0, `exported runner persists best score (${rnExportBest})`);
+    await context.close();
+  }
+
+  // ---- Stage 22: grid puzzle template, undo/restart, level select, stars ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`puzzle: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`puzzle: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=puzzle', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    const pzInfo = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return {
+        title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+        entities: Number(root?.getAttribute('data-entity-count')),
+        share: canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0,
+      };
+    });
+    check(pzInfo.title === 'Crate Puzzle', `puzzle template loads (${pzInfo.title})`);
+    check(pzInfo.entities >= 2, `puzzle scene has hero + crate (${pzInfo.entities})`);
+    check(pzInfo.share >= 0.9, `puzzle editor canvas >= 90% (${pzInfo.share.toFixed(2)})`);
+    captureAndCompare('puzzle-editor-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('puzzle-editor-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await page.waitForSelector('[data-testid="runtime-start-screen"]');
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'معمای جعبه‌ها',
+      'puzzle fa level-select title from IR widgets',
+    );
+    const pzLevelButtons = await page.locator('[data-testid^="ui-level-"]').count();
+    check(pzLevelButtons === 10, `puzzle level select has 10 level buttons (${pzLevelButtons})`);
+    const pzStarWidgets = await page.locator('[data-testid^="ui-widget-stars-"]').count();
+    check(pzStarWidgets === 10, `puzzle level select shows 10 per-level star readouts (${pzStarWidgets})`);
+    await waitForPaint(page);
+    captureAndCompare('puzzle-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    check(
+      (await page.locator('[data-testid="runtime-start-screen"] h2').textContent())?.trim() ===
+        'Crate Puzzle',
+      'puzzle en level-select title from IR widgets',
+    );
+    captureAndCompare('puzzle-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = false;
+    });
+
+    await startRuntime(page);
+    const pzVars = async () =>
+      page.evaluate(() => {
+        const root = document.querySelector('[data-testid="runtime-shell"]');
+        return {
+          vars: (root?.getAttribute('data-variables') ?? '').split(',').map(Number),
+          scene: Number(root?.getAttribute('data-active-scene') ?? '-1'),
+          goal: root?.getAttribute('data-goal') === 'true',
+        };
+      });
+    const pzMove = async (key, expectedMoves) => {
+      await page.keyboard.press(key, { delay: 120 });
+      await page.waitForFunction(
+        ([target]) => {
+          const root = document.querySelector('[data-testid="runtime-shell"]');
+          const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+          return vars[0] >= target;
+        },
+        [expectedMoves],
+        { timeout: 5000 },
+      );
+    };
+    await pzMove('ArrowRight', 1);
+    await pzMove('ArrowRight', 2);
+    check(true, 'puzzle arrow keys move the hero and push the crate (2 moves)');
+    await page.locator('[data-testid="ui-undo"]').click();
+    await page.waitForFunction(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+      return vars[0] === 1;
+    });
+    check(true, 'puzzle Undo widget rewinds one move');
+    await page.locator('[data-testid="ui-restart"]').click();
+    await page.waitForFunction(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+      return vars[0] === 0 && root?.getAttribute('data-player-x') === '128.000';
+    });
+    check(true, 'puzzle Restart widget resets the level');
+
+    for (let step = 1; step <= 6; step += 1) {
+      await pzMove('ArrowRight', step);
+    }
+    await page.waitForSelector('[data-testid="runtime-win"]', { timeout: 8000 });
+    const pzWin = await pzVars();
+    check(pzWin.goal && pzWin.vars[0] === 6, `puzzle level 1 solved in 6 moves (${pzWin.vars[0]})`);
+    check(
+      pzWin.vars[1] >= 1 && pzWin.vars[2] >= pzWin.vars[1],
+      `puzzle win awards stars and stores level-1 stars (${pzWin.vars[1]}/${pzWin.vars[2]})`,
+    );
+    await waitForPaint(page);
+    captureAndCompare('puzzle-win-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="ui-next-level"]').click();
+    await page.waitForFunction(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+      return root?.getAttribute('data-active-scene') === '1' && vars[0] === 0;
+    });
+    check(true, 'puzzle Next level advances to level 2 and resets moves');
+
+    // Export the puzzle template and solve level 2 via level select from file://.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const pzZip = '/tmp/opencode/pixia-puzzle-export.zip';
+    const pzDir = '/tmp/opencode/pixia-puzzle-export';
+    const pzDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    await (await pzDownload).saveAs(pzZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    execFileSync('rm', ['-rf', pzDir]);
+    execFileSync('mkdir', ['-p', pzDir]);
+    execFileSync('unzip', ['-q', pzZip, '-d', pzDir]);
+    const pzExportPage = await context.newPage();
+    pzExportPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`puzzle-export: ${msg.text()}`);
+    });
+    pzExportPage.on('pageerror', (err) => errors.push(`puzzle-export: ${err.message}`));
+    await pzExportPage.goto(`file://${join(pzDir, 'index.html')}`);
+    await pzExportPage.bringToFront();
+    await pzExportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    await waitForPaint(pzExportPage);
+    check(
+      (await pzExportPage.locator('[data-testid="ui-level-2"]').count()) === 1,
+      'exported puzzle shows IR level-select buttons',
+    );
+    await pzExportPage.locator('[data-testid="ui-level-2"]').click();
+    await pzExportPage.waitForFunction(() => {
+      const root = document.getElementById('game-root');
+      return (
+        root?.getAttribute('data-started') === 'true' &&
+        root?.getAttribute('data-active-scene') === '1'
+      );
+    });
+    await pzExportPage.waitForTimeout(250);
+    for (let step = 1; step <= 4; step += 1) {
+      let moved = false;
+      for (let attempt = 0; attempt < 3 && !moved; attempt += 1) {
+        await pzExportPage.keyboard.press('ArrowUp', { delay: 120 });
+        try {
+          await pzExportPage.waitForFunction(
+            ([target]) => {
+              const root = document.getElementById('game-root');
+              const vars = (root?.getAttribute('data-variables') ?? '').split(',').map(Number);
+              return vars[0] >= target;
+            },
+            [step],
+            { timeout: 1500 },
+          );
+          moved = true;
+        } catch {
+          moved = false;
+        }
+      }
+      check(moved, `exported puzzle registers move ${step}`);
+    }
+    await pzExportPage.waitForSelector('[data-testid="runtime-win"]', { timeout: 8000 });
+    const pzExportWin = await pzExportPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        vars: (root?.getAttribute('data-variables') ?? '').split(',').map(Number),
+        scene: Number(root?.getAttribute('data-active-scene') ?? '-1'),
+      };
+    });
+    check(
+      pzExportWin.scene === 1 && pzExportWin.vars[0] === 4 && pzExportWin.vars[1] >= 1,
+      `exported puzzle starts level 2 from level select and wins in 4 moves (${pzExportWin.vars[0]})`,
+    );
     await context.close();
   }
 

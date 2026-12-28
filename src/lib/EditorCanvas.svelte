@@ -460,6 +460,8 @@
       5: '#c9a27a',
       6: '#6f7d95',
       7: '#b07a4a',
+      8: '#ffd24a',
+      9: '#38d6c4',
     };
     let huge = false;
     for (const layer of scene.layers) {

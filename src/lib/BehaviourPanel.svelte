@@ -45,6 +45,7 @@
     'onTriggerEnter',
     'onTriggerExit',
     'onCollect',
+    'onBlockOnTarget',
     'onHealthZero',
     'onVariableChanged',
     'onTimer',
@@ -142,6 +143,14 @@
       'cameraShake',
       'broadcastEvent',
       'wait',
+    ],
+    onBlockOnTarget: [
+      'playSound',
+      'changeVariable',
+      'addToVariable',
+      'broadcastEvent',
+      'cameraShake',
+      'reachGoal',
     ],
     onHealthZero: [
       'changeScene',

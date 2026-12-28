@@ -289,6 +289,31 @@ const level2Bass = tone(
 for (let i = 0; i < level2.length; i += 1) level2[i] += level2Bass[i] ?? 0;
 writeFileSync(join(audioDir, 'level2.wav'), encodeWav(level2));
 
+// Stage 22: puzzle template tiles + crate. Original Pixia work (CC0).
+const pzTarget = makeImage(32, 32);
+rect(pzTarget, 2, 2, 28, 28, '#203044');
+rect(pzTarget, 5, 5, 22, 22, '#ffd24a');
+rect(pzTarget, 9, 9, 14, 14, '#203044');
+rect(pzTarget, 12, 12, 8, 8, '#ffd24a');
+rect(pzTarget, 15, 15, 2, 2, '#203044');
+writeFileSync(join(spritesDir, 'puzzle-target.png'), PNG.sync.write(pzTarget));
+
+const pzSwitch = makeImage(32, 32);
+rect(pzSwitch, 3, 6, 26, 22, '#1f4f5c');
+rect(pzSwitch, 6, 9, 20, 16, '#38d6c4');
+rect(pzSwitch, 10, 4, 12, 5, '#7af5e6');
+rect(pzSwitch, 12, 20, 8, 4, '#1f4f5c');
+writeFileSync(join(spritesDir, 'puzzle-switch.png'), PNG.sync.write(pzSwitch));
+
+const pzCrate = makeImage(32, 32);
+rect(pzCrate, 2, 2, 28, 28, '#6b3f1d');
+rect(pzCrate, 4, 4, 24, 24, '#b2763a');
+rect(pzCrate, 4, 4, 24, 3, '#d39a58');
+rect(pzCrate, 4, 25, 24, 3, '#8a5326');
+rect(pzCrate, 13, 4, 6, 24, '#8a5326');
+rect(pzCrate, 4, 13, 24, 6, '#8a5326');
+writeFileSync(join(spritesDir, 'puzzle-crate.png'), PNG.sync.write(pzCrate));
+
 // Stage 20: top-down adventure template art. Original Pixia work (CC0).
 const tdFloor = makeImage(32, 32);
 rect(tdFloor, 0, 0, 32, 32, '#1d3b32');

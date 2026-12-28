@@ -1447,8 +1447,10 @@
       : (() => {
           const params = new URLSearchParams(window.location.search);
           const rawTemplate = params.get('template');
-          const templateKind: 'topdown' | 'runner' | undefined =
-            rawTemplate === 'topdown' || rawTemplate === 'runner' ? rawTemplate : undefined;
+          const templateKind: 'topdown' | 'runner' | 'puzzle' | undefined =
+            rawTemplate === 'topdown' || rawTemplate === 'runner' || rawTemplate === 'puzzle'
+              ? rawTemplate
+              : undefined;
           const chosenName =
             choice !== 'template'
               ? COPY[lang].editor.emptyName
@@ -1456,7 +1458,9 @@
                 ? 'Top-Down Adventure'
                 : templateKind === 'runner'
                   ? 'Endless Runner'
-                  : COPY[lang].editor.templateName;
+                  : templateKind === 'puzzle'
+                    ? 'Crate Puzzle'
+                    : COPY[lang].editor.templateName;
           const create = choice === 'template' ? coreNewTemplate : coreNewProject;
           return choice === 'template'
             ? coreNewTemplate(chosenName, templateKind)

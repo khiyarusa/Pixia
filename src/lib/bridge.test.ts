@@ -19,8 +19,11 @@ import {
   BRIDGE_SCHEMA_VERSION,
   IR_SCHEMA_VERSION,
   isApplyResponseDto,
+  isBehaviourTriggerDto,
   isCommandDto,
+  isComponentDto,
   isProjectDto,
+  isUiWidgetDto,
   type ApplyResponseDto,
   type ProjectDto,
   type SceneDto,
@@ -123,6 +126,31 @@ describe('Rust <-> TS typed bridge projection', () => {
       }),
       { numRuns: 200 },
     );
+  });
+
+  it('accepts stage 22 grid puzzle bridge shapes', () => {
+    expect(isComponentDto({ type: 'gridMotor', parMoves: 12 })).toBe(true);
+    expect(isComponentDto({ type: 'gridMotor', parMoves: '12' })).toBe(false);
+    expect(isBehaviourTriggerDto({ type: 'onBlockOnTarget' })).toBe(true);
+    const base = {
+      id: 42,
+      name: 'undo',
+      kind: 'button',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 40,
+      anchor: 'topLeft',
+      text: 'واگرد',
+      textEn: 'Undo',
+      style: 'secondary',
+      fontSize: 16,
+      visible: true,
+    };
+    expect(isUiWidgetDto({ ...base, action: { type: 'undo' } })).toBe(true);
+    expect(isUiWidgetDto({ ...base, action: { type: 'nextLevel' } })).toBe(true);
+    expect(isUiWidgetDto({ ...base, action: { type: 'startScene', scene: 7 } })).toBe(true);
+    expect(isUiWidgetDto({ ...base, action: { type: 'startScene', scene: '7' } })).toBe(false);
   });
 
   it('fast-check: arbitrary JSON never makes the guards throw', () => {

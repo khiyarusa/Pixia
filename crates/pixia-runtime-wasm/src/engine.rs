@@ -13,8 +13,8 @@ use pixia_ir::{
     VariableValue,
 };
 use pixia_physics::{
-    BodyConfig, MotorConfig, RunnerConfig, SimBodyKind, SimEntity, SimEvent, SimEventKind,
-    Simulation, TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT,
+    BodyConfig, MotorConfig, PuzzleDef, PuzzleGame, RunnerConfig, SimBodyKind, SimEntity, SimEvent,
+    SimEventKind, Simulation, TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT,
     LAYER_TRIGGER, TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT,
     TILE_SLOPE_RIGHT, TILE_SOLID, TILE_TRIGGER,
 };
@@ -511,6 +511,109 @@ struct RunnerPiece {
     scored: bool,
 }
 
+/// Grid puzzle tile ids (stage 22): 6 wall, 8 target, 9 switch, 5 floor.
+const PUZZLE_TILE_WALL: u16 = 6;
+const PUZZLE_TILE_TARGET: u16 = 8;
+const PUZZLE_TILE_SWITCH: u16 = 9;
+const PUZZLE_CELL: f32 = 32.0;
+
+/// Extracts a grid puzzle definition from a baked scene (tile layer + tagged
+/// actor/blocks/doors). Public so solver tests can validate template levels.
+pub fn extract_puzzle_def(scene: &pixia_compiler::BakedScene) -> Option<PuzzleDef> {
+    let width = (scene.width / PUZZLE_CELL).round() as i32;
+    let height = (scene.height / PUZZLE_CELL).round() as i32;
+    if width <= 0 || height <= 0 || width > 64 || height > 64 {
+        return None;
+    }
+    let (w, h) = (width as usize, height as usize);
+    let mut def = PuzzleDef {
+        width: w,
+        height: h,
+        walls: vec![false; w * h],
+        targets: vec![false; w * h],
+        switches: vec![false; w * h],
+        doors: vec![false; w * h],
+        player: (0, 0),
+        blocks: Vec::new(),
+    };
+    let mut has_actor = false;
+    for entity in &scene.entities {
+        let Some(transform) = entity.components.iter().find_map(|component| {
+            if let Component::Transform(transform) = component {
+                Some(transform)
+            } else {
+                None
+            }
+        }) else {
+            continue;
+        };
+        let cx = (transform.x / PUZZLE_CELL).floor() as i32;
+        let cy = (transform.y / PUZZLE_CELL).floor() as i32;
+        if entity
+            .components
+            .iter()
+            .any(|component| matches!(component, Component::GridMotor(_)))
+        {
+            def.player = (cx, cy);
+            has_actor = true;
+        }
+        let tags = entity
+            .components
+            .iter()
+            .find_map(|component| {
+                if let Component::Tag(tag) = component {
+                    Some(tag.tags.clone())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default();
+        if tags.iter().any(|tag| tag == "puzzleBlock") {
+            def.blocks.push((cx, cy));
+        }
+        if tags.iter().any(|tag| tag == "puzzleDoor") {
+            if let Some(index) = def.idx(cx, cy) {
+                def.doors[index] = true;
+            }
+        }
+    }
+    if !has_actor {
+        return None;
+    }
+    for layer in &scene.layers {
+        if layer.kind == TileLayerKind::Collision {
+            continue;
+        }
+        for cell in &layer.cells {
+            let Some(index) = def.idx(cell.x as i32, cell.y as i32) else {
+                continue;
+            };
+            match cell.tile {
+                PUZZLE_TILE_WALL => def.walls[index] = true,
+                PUZZLE_TILE_TARGET => def.targets[index] = true,
+                PUZZLE_TILE_SWITCH => def.switches[index] = true,
+                _ => {}
+            }
+        }
+    }
+    Some(def)
+}
+
+#[derive(Debug, Clone)]
+struct PuzzleRuntime {
+    game: PuzzleGame,
+    player_entity: Id,
+    block_entities: Vec<Id>,
+    door_entities: Vec<(usize, Id)>,
+    par_moves: u32,
+    win_delay: u32,
+    level_index: usize,
+    moves_idx: Option<usize>,
+    stars_idx: Option<usize>,
+    star_vars: Vec<Option<usize>>,
+    block_on_target: Vec<bool>,
+}
+
 #[derive(Debug, Clone)]
 struct RunnerDirector {
     start_x: f32,
@@ -590,6 +693,7 @@ pub struct RuntimeEngine {
     timers_fired: Vec<bool>,
     script_events: VecDeque<ScriptTriggerEvent>,
     runner: Option<RunnerDirector>,
+    puzzle: Option<PuzzleRuntime>,
 }
 
 impl RuntimeEngine {
@@ -668,8 +772,10 @@ impl RuntimeEngine {
             timers_fired: vec![false; timer_slots],
             script_events: VecDeque::new(),
             runner: None,
+            puzzle: None,
         };
         engine.setup_runner();
+        engine.setup_puzzle();
         engine.reset_camera();
         engine.reset_emitters();
         engine.machines = engine.build_machines();
@@ -1092,6 +1198,227 @@ impl RuntimeEngine {
         self.runner = Some(dir);
     }
 
+    fn sync_puzzle_visuals(&mut self, pr: &PuzzleRuntime) {
+        let def = pr.game.def();
+        let (px, py) = pr.game.state.player;
+        self.sim.set_entity_position(
+            pr.player_entity,
+            px as f32 * PUZZLE_CELL,
+            py as f32 * PUZZLE_CELL,
+        );
+        for (index, entity) in pr.block_entities.iter().enumerate() {
+            if let Some((bx, by)) = pr.game.state.blocks.get(index) {
+                self.sim.set_entity_position(
+                    *entity,
+                    *bx as f32 * PUZZLE_CELL,
+                    *by as f32 * PUZZLE_CELL,
+                );
+            }
+        }
+        let open = pr.game.doors_open();
+        for (cell, entity) in &pr.door_entities {
+            let x = (*cell % def.width) as f32 * PUZZLE_CELL;
+            let y = (*cell / def.width) as f32 * PUZZLE_CELL;
+            if open {
+                self.sim.hide_entity(*entity);
+            } else {
+                self.sim.set_entity_position(*entity, x, y);
+            }
+        }
+    }
+
+    fn setup_puzzle(&mut self) {
+        self.puzzle = None;
+        let Some(scene) = self.data.scenes.get(self.active_scene).cloned() else {
+            return;
+        };
+        let Some(def) = extract_puzzle_def(&scene) else {
+            return;
+        };
+        let mut player_entity = None;
+        let mut block_entities = Vec::new();
+        let mut door_entities = Vec::new();
+        let mut par_moves = 20_u32;
+        for entity in &scene.entities {
+            let tags = entity
+                .components
+                .iter()
+                .find_map(|component| {
+                    if let Component::Tag(tag) = component {
+                        Some(tag.tags.clone())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
+            if let Some(Component::GridMotor(motor)) = entity
+                .components
+                .iter()
+                .find(|component| matches!(component, Component::GridMotor(_)))
+            {
+                if player_entity.is_none() {
+                    player_entity = Some(entity.id);
+                    par_moves = if motor.par_moves == 0 {
+                        20
+                    } else {
+                        motor.par_moves
+                    };
+                }
+            }
+            let cell = entity.components.iter().find_map(|component| {
+                if let Component::Transform(transform) = component {
+                    let cx = (transform.x / PUZZLE_CELL).floor() as i32;
+                    let cy = (transform.y / PUZZLE_CELL).floor() as i32;
+                    def.idx(cx, cy)
+                } else {
+                    None
+                }
+            });
+            if tags.iter().any(|tag| tag == "puzzleBlock") {
+                block_entities.push(entity.id);
+            }
+            if tags.iter().any(|tag| tag == "puzzleDoor") {
+                if let Some(cell) = cell {
+                    door_entities.push((cell, entity.id));
+                }
+            }
+        }
+        let Some(player_entity) = player_entity else {
+            return;
+        };
+        let game = PuzzleGame::new(def);
+        let block_on_target = (0..game.state.blocks.len())
+            .map(|index| game.block_on_target(index))
+            .collect();
+        let var_idx = |name: &str| {
+            self.data
+                .variables
+                .iter()
+                .position(|variable| variable.name == name)
+        };
+        let moves_idx = var_idx("moves");
+        let stars_idx = var_idx("stars");
+        let star_vars = (1..=10)
+            .map(|level| var_idx(&format!("s{level}")))
+            .collect::<Vec<_>>();
+        for index in [moves_idx, stars_idx].into_iter().flatten() {
+            if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
+                *slot = 0.0;
+            }
+        }
+        let pr = PuzzleRuntime {
+            game,
+            player_entity,
+            block_entities,
+            door_entities,
+            par_moves,
+            win_delay: 0,
+            level_index: self.active_scene,
+            moves_idx,
+            stars_idx,
+            star_vars,
+            block_on_target,
+        };
+        self.sync_puzzle_visuals(&pr);
+        self.puzzle = Some(pr);
+    }
+
+    fn handle_puzzle_input(&mut self, pressed: u32) {
+        if self.puzzle.is_none() {
+            return;
+        }
+        for (bit, dx, dy) in [
+            (pixia_physics::ACTION_UP, 0, -1),
+            (pixia_physics::ACTION_DOWN, 0, 1),
+            (pixia_physics::ACTION_LEFT, -1, 0),
+            (pixia_physics::ACTION_RIGHT, 1, 0),
+        ] {
+            if pressed & bit != 0 {
+                self.puzzle_move(dx, dy);
+                break;
+            }
+        }
+    }
+
+    fn puzzle_move(&mut self, dx: i32, dy: i32) {
+        let Some(mut pr) = self.puzzle.take() else {
+            return;
+        };
+        let before = pr.block_on_target.clone();
+        let moved = pr.game.try_move(dx, dy);
+        if !moved {
+            self.puzzle = Some(pr);
+            return;
+        }
+        let mut newly_on_target = false;
+        for index in 0..pr.game.state.blocks.len() {
+            let now = pr.game.block_on_target(index);
+            if now && !before.get(index).copied().unwrap_or(false) {
+                newly_on_target = true;
+            }
+            if let Some(slot) = pr.block_on_target.get_mut(index) {
+                *slot = now;
+            }
+        }
+        pr.win_delay = if pr.game.solved { 10 } else { 0 };
+        let moves = pr.game.moves;
+        self.set_number_variable(pr.moves_idx, moves as f32);
+        self.sync_puzzle_visuals(&pr);
+        self.puzzle = Some(pr);
+        if newly_on_target {
+            self.run_rules(&BehaviourTrigger::OnBlockOnTarget, None, None, None);
+        }
+    }
+
+    fn tick_puzzle(&mut self) {
+        let Some(mut pr) = self.puzzle.take() else {
+            return;
+        };
+        if pr.game.solved && pr.win_delay > 0 {
+            pr.win_delay -= 1;
+            if pr.win_delay == 0 && !self.goal_reached {
+                let stars = pr.game.stars(pr.par_moves);
+                let moves = pr.game.moves;
+                self.set_number_variable(pr.moves_idx, moves as f32);
+                self.set_number_variable(pr.stars_idx, stars as f32);
+                if let Some(Some(index)) = pr.star_vars.get(pr.level_index).copied() {
+                    let existing = match self.variables.get(index) {
+                        Some(VariableValue::Number(value)) => *value,
+                        _ => 0.0,
+                    };
+                    self.set_number_variable(Some(index), existing.max(stars as f32));
+                }
+                self.goal_reached = true;
+            }
+        }
+        self.puzzle = Some(pr);
+    }
+
+    /// Undoes the last grid move (stage 22). Returns 1 when a move was undone.
+    pub fn puzzle_undo(&mut self) -> u32 {
+        let Some(mut pr) = self.puzzle.take() else {
+            return 0;
+        };
+        if !pr.game.undo() {
+            self.puzzle = Some(pr);
+            return 0;
+        }
+        pr.win_delay = 0;
+        self.goal_reached = false;
+        for index in 0..pr.game.state.blocks.len() {
+            let now = pr.game.block_on_target(index);
+            if let Some(slot) = pr.block_on_target.get_mut(index) {
+                *slot = now;
+            }
+        }
+        let moves = pr.game.moves;
+        self.set_number_variable(pr.moves_idx, moves as f32);
+        self.set_number_variable(pr.stars_idx, 0.0);
+        self.sync_puzzle_visuals(&pr);
+        self.puzzle = Some(pr);
+        1
+    }
+
     /// Sets a numeric variable by index (used by the shell to restore the
     /// persisted runner best score from local storage).
     pub fn set_variable_number(&mut self, index: u32, value: f64) -> u32 {
@@ -1127,6 +1454,7 @@ impl RuntimeEngine {
             self.process_event(*event);
         }
         let pressed = current & !previous;
+        self.handle_puzzle_input(pressed);
         for (bit, name) in [
             (pixia_physics::ACTION_JUMP, "jump"),
             (pixia_physics::ACTION_LEFT, "left"),
@@ -1151,6 +1479,7 @@ impl RuntimeEngine {
         self.fire_timers();
         self.update_tweens();
         self.update_runner();
+        self.tick_puzzle();
         self.flush_pending_deaths();
         if let Some(scene_index) = self.pending_scene.take() {
             self.switch_scene(scene_index);
@@ -1386,6 +1715,7 @@ impl RuntimeEngine {
         self.reset_camera();
         self.reset_emitters();
         self.setup_runner();
+        self.setup_puzzle();
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
         self.pending_scene = None;
@@ -2749,6 +3079,29 @@ impl RuntimeEngine {
                 if let Some(index) = self.data.scenes.iter().position(|item| item.id == scene) {
                     self.switch_scene(index);
                     1
+                } else {
+                    0
+                }
+            }
+            pixia_ir::UiAction::Undo => {
+                if self.puzzle_undo() > 0 {
+                    1
+                } else {
+                    0
+                }
+            }
+            pixia_ir::UiAction::NextLevel => {
+                if self.data.scenes.is_empty() {
+                    return 0;
+                }
+                let next = (self.active_scene + 1) % self.data.scenes.len();
+                self.switch_scene(next);
+                1
+            }
+            pixia_ir::UiAction::StartScene { scene } => {
+                if let Some(index) = self.data.scenes.iter().position(|item| item.id == scene) {
+                    self.switch_scene(index);
+                    7
                 } else {
                     0
                 }

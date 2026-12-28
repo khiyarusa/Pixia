@@ -341,6 +341,27 @@ impl Default for RunnerMotor {
     }
 }
 
+/// Grid-based puzzle actor marker (stage 22): deterministic cell movement
+/// separate from the physics tick. `par_moves` drives the 3-star rating.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridMotor {
+    #[serde(default = "default_grid_par")]
+    pub par_moves: u32,
+}
+
+fn default_grid_par() -> u32 {
+    20
+}
+
+impl Default for GridMotor {
+    fn default() -> Self {
+        Self {
+            par_moves: default_grid_par(),
+        }
+    }
+}
+
 /// Maximum gap width (tiles) the runner jump can clear at base speed.
 pub const RUNNER_MAX_GAP_TILES: u32 = 4;
 /// Maximum ground obstacle height (tiles) the runner jump can clear.
@@ -532,6 +553,7 @@ pub enum ComponentKind {
     PlatformerMotor,
     TopDownMotor,
     RunnerMotor,
+    GridMotor,
     Health,
     Damage,
     Collectible,
@@ -541,13 +563,14 @@ pub enum ComponentKind {
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
         Self::PlatformerMotor,
         Self::TopDownMotor,
         Self::RunnerMotor,
+        Self::GridMotor,
         Self::Health,
         Self::Damage,
         Self::Collectible,
@@ -564,6 +587,7 @@ impl ComponentKind {
             Self::PlatformerMotor => "platformerMotor",
             Self::TopDownMotor => "topDownMotor",
             Self::RunnerMotor => "runnerMotor",
+            Self::GridMotor => "gridMotor",
             Self::Health => "health",
             Self::Damage => "damage",
             Self::Collectible => "collectible",
@@ -589,6 +613,7 @@ pub enum Component {
     PlatformerMotor(PlatformerMotor),
     TopDownMotor(TopDownMotor),
     RunnerMotor(RunnerMotor),
+    GridMotor(GridMotor),
     Health(Health),
     Damage(Damage),
     Collectible(Collectible),
@@ -606,6 +631,7 @@ impl Component {
             Self::PlatformerMotor(_) => ComponentKind::PlatformerMotor,
             Self::TopDownMotor(_) => ComponentKind::TopDownMotor,
             Self::RunnerMotor(_) => ComponentKind::RunnerMotor,
+            Self::GridMotor(_) => ComponentKind::GridMotor,
             Self::Health(_) => ComponentKind::Health,
             Self::Damage(_) => ComponentKind::Damage,
             Self::Collectible(_) => ComponentKind::Collectible,
@@ -775,6 +801,10 @@ impl Component {
                 "slideSeconds" => Ok(Number(c.slide_seconds)),
                 _ => Err(unknown()),
             },
+            Self::GridMotor(c) => match field {
+                "parMoves" => Ok(Int(i64::from(c.par_moves))),
+                _ => Err(unknown()),
+            },
             Self::Health(c) => match field {
                 "max" => Ok(Number(c.max)),
                 "current" => Ok(Number(c.current)),
@@ -914,6 +944,24 @@ impl Component {
                 "jumpPower" => c.jump_power = expect_number(field, value)?,
                 "gravity" => c.gravity = expect_number(field, value)?,
                 "slideSeconds" => c.slide_seconds = expect_number(field, value)?,
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::GridMotor(c) => match field {
+                "parMoves" => {
+                    let parsed = expect_int(field, value)?;
+                    if !(0..=1000).contains(&parsed) {
+                        return Err(FieldError::InvalidValue {
+                            field: field.to_string(),
+                            reason: "must be between 0 and 1000",
+                        });
+                    }
+                    c.par_moves = parsed as u32;
+                }
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,
@@ -1959,6 +2007,14 @@ pub enum UiAction {
     ToggleLanguage,
     VolumeUp,
     VolumeDown,
+    /// Grid puzzle: undo the last move (stage 22).
+    Undo,
+    /// Grid puzzle: advance to the next level scene (stage 22).
+    NextLevel,
+    /// Level select: switch to a scene and start playing it (stage 22).
+    StartScene {
+        scene: Id,
+    },
 }
 
 fn default_ui_font_size() -> f32 {
@@ -2079,15 +2135,31 @@ pub struct BehaviourCard {
 pub enum BehaviourTrigger {
     OnStart,
     OnUpdate,
-    OnKeyPressed { action: String },
-    OnCollide { tag: String },
-    OnTriggerEnter { tag: String },
-    OnTriggerExit { tag: String },
+    OnKeyPressed {
+        action: String,
+    },
+    OnCollide {
+        tag: String,
+    },
+    OnTriggerEnter {
+        tag: String,
+    },
+    OnTriggerExit {
+        tag: String,
+    },
     OnCollect,
     OnHealthZero,
-    OnVariableChanged { variable: Id },
-    OnTimer { seconds: f32 },
-    OnEvent { name: String },
+    OnVariableChanged {
+        variable: Id,
+    },
+    OnTimer {
+        seconds: f32,
+    },
+    OnEvent {
+        name: String,
+    },
+    /// Grid puzzle: a block just landed on a target cell (stage 22).
+    OnBlockOnTarget,
 }
 
 impl BehaviourTrigger {
@@ -2104,6 +2176,7 @@ impl BehaviourTrigger {
             Self::OnVariableChanged { .. } => "onVariableChanged",
             Self::OnTimer { .. } => "onTimer",
             Self::OnEvent { .. } => "onEvent",
+            Self::OnBlockOnTarget => "onBlockOnTarget",
         }
     }
 }

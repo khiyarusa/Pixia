@@ -10,9 +10,14 @@
 
 use pixia_ir::Id;
 
+mod puzzle;
 mod rng;
 mod runner;
 mod sim;
+pub use puzzle::{
+    puzzle_warnings, scene_puzzle_def, solve_puzzle, solve_puzzle_path, PuzzleDef, PuzzleGame,
+    PuzzleState,
+};
 pub use rng::Pcg32;
 pub use runner::{generate_runner_chunk, runner_chunk_reachable};
 pub use sim::{

@@ -10,8 +10,8 @@ use std::cell::RefCell;
 
 mod engine;
 pub use engine::{
-    handle_compile_request, CompiledRuntime, RuntimeCompileRequest, RuntimeCompileResponse,
-    RuntimeEngine, RuntimeErrorInfo,
+    extract_puzzle_def, handle_compile_request, CompiledRuntime, RuntimeCompileRequest,
+    RuntimeCompileResponse, RuntimeEngine, RuntimeErrorInfo,
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.

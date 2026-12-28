@@ -74,7 +74,11 @@ impl CommandSession {
                 .next_redo()
                 .map(|transaction| transaction.label_en.clone()),
             events: Vec::new(),
-            warnings: pixia_ir::animation_warnings(self.bus.project()),
+            warnings: {
+                let mut warnings = pixia_ir::animation_warnings(self.bus.project());
+                warnings.extend(pixia_physics::puzzle_warnings(self.bus.project()));
+                warnings
+            },
             conditions: pixia_ir::condition_catalogue(),
             blob47_table: pixia_ir::blob47_table(),
         }
@@ -343,6 +347,7 @@ pub fn handle_core_request(
             let result = match template.as_deref() {
                 Some("topdown") => crate::template::topdown_template_session(name),
                 Some("runner") => crate::template::runner_template_session(name),
+                Some("puzzle") => crate::template::puzzle_template_session(name),
                 _ => crate::template::platformer_template_session(name),
             };
             match result {

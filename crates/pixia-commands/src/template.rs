@@ -3414,6 +3414,877 @@ pub fn runner_template(name: impl Into<String>) -> Result<Project, CommandError>
     Ok(project)
 }
 
+/// Handcrafted grid puzzle level spec (stage 22). Cell size is 32 px and
+/// these templates use a 16×11 board with outer walls plus optional walls.
+struct PuzzleLevelSpec {
+    name: &'static str,
+    player: (u32, u32),
+    blocks: &'static [(u32, u32)],
+    targets: &'static [(u32, u32)],
+    switches: &'static [(u32, u32)],
+    doors: &'static [(u32, u32)],
+    walls: &'static [(u32, u32)],
+}
+
+const PUZZLE_W: u32 = 16;
+const PUZZLE_H: u32 = 11;
+const PUZZLE_CELL_PX: f32 = 32.0;
+
+const PUZZLE_LEVELS: [PuzzleLevelSpec; 10] = [
+    PuzzleLevelSpec {
+        name: "First Push",
+        player: (4, 5),
+        blocks: &[(6, 5)],
+        targets: &[(11, 5)],
+        switches: &[],
+        doors: &[],
+        walls: &[],
+    },
+    PuzzleLevelSpec {
+        name: "Lift Off",
+        player: (8, 7),
+        blocks: &[(8, 5)],
+        targets: &[(8, 2)],
+        switches: &[],
+        doors: &[],
+        walls: &[],
+    },
+    PuzzleLevelSpec {
+        name: "Twin Targets",
+        player: (2, 7),
+        blocks: &[(4, 5), (10, 5)],
+        targets: &[(4, 3), (10, 3)],
+        switches: &[],
+        doors: &[],
+        walls: &[],
+    },
+    PuzzleLevelSpec {
+        name: "Around the Corner",
+        player: (3, 7),
+        blocks: &[(4, 6)],
+        targets: &[(9, 3)],
+        switches: &[],
+        doors: &[],
+        walls: &[],
+    },
+    PuzzleLevelSpec {
+        name: "Open Sesame",
+        player: (3, 5),
+        blocks: &[(10, 5)],
+        targets: &[(13, 5)],
+        switches: &[(5, 5)],
+        doors: &[(7, 5)],
+        walls: &[
+            (7, 1),
+            (7, 2),
+            (7, 3),
+            (7, 4),
+            (7, 6),
+            (7, 7),
+            (7, 8),
+            (7, 9),
+        ],
+    },
+    PuzzleLevelSpec {
+        name: "Twin Crates",
+        player: (3, 7),
+        blocks: &[(4, 5), (10, 5)],
+        targets: &[(4, 3), (10, 3)],
+        switches: &[],
+        doors: &[],
+        walls: &[(7, 4), (7, 5), (7, 6)],
+    },
+    PuzzleLevelSpec {
+        name: "Two Switches",
+        player: (2, 5),
+        blocks: &[(10, 5)],
+        targets: &[(13, 5)],
+        switches: &[(2, 2), (5, 8)],
+        doors: &[(7, 5)],
+        walls: &[
+            (7, 1),
+            (7, 2),
+            (7, 3),
+            (7, 4),
+            (7, 6),
+            (7, 7),
+            (7, 8),
+            (7, 9),
+        ],
+    },
+    PuzzleLevelSpec {
+        name: "Three Crates",
+        player: (2, 7),
+        blocks: &[(4, 5), (8, 5), (11, 5)],
+        targets: &[(4, 3), (8, 3), (11, 3)],
+        switches: &[],
+        doors: &[],
+        walls: &[(6, 5), (9, 5)],
+    },
+    PuzzleLevelSpec {
+        name: "Gated Pair",
+        player: (3, 5),
+        blocks: &[(9, 5), (12, 5)],
+        targets: &[(9, 3), (12, 3)],
+        switches: &[(5, 5)],
+        doors: &[(7, 5)],
+        walls: &[
+            (7, 1),
+            (7, 2),
+            (7, 3),
+            (7, 4),
+            (7, 6),
+            (7, 7),
+            (7, 8),
+            (7, 9),
+        ],
+    },
+    PuzzleLevelSpec {
+        name: "Final Crates",
+        player: (2, 5),
+        blocks: &[(9, 5), (11, 5), (13, 5)],
+        targets: &[(9, 3), (11, 3), (13, 3)],
+        switches: &[(2, 2), (5, 8)],
+        doors: &[(7, 5)],
+        walls: &[
+            (7, 1),
+            (7, 2),
+            (7, 3),
+            (7, 4),
+            (7, 6),
+            (7, 7),
+            (7, 8),
+            (7, 9),
+        ],
+    },
+];
+
+fn puzzle_spec_def(spec: &PuzzleLevelSpec) -> pixia_physics::PuzzleDef {
+    let mut def = pixia_physics::PuzzleDef {
+        width: PUZZLE_W as usize,
+        height: PUZZLE_H as usize,
+        walls: vec![false; (PUZZLE_W * PUZZLE_H) as usize],
+        targets: vec![false; (PUZZLE_W * PUZZLE_H) as usize],
+        switches: vec![false; (PUZZLE_W * PUZZLE_H) as usize],
+        doors: vec![false; (PUZZLE_W * PUZZLE_H) as usize],
+        player: (spec.player.0 as i32, spec.player.1 as i32),
+        blocks: spec
+            .blocks
+            .iter()
+            .map(|&(x, y)| (x as i32, y as i32))
+            .collect(),
+    };
+    let idx = |x: u32, y: u32| (y * PUZZLE_W + x) as usize;
+    for y in 0..PUZZLE_H {
+        for x in 0..PUZZLE_W {
+            if x == 0 || y == 0 || x == PUZZLE_W - 1 || y == PUZZLE_H - 1 {
+                def.walls[idx(x, y)] = true;
+            }
+        }
+    }
+    for &(x, y) in spec.walls {
+        def.walls[idx(x, y)] = true;
+    }
+    for &(x, y) in spec.targets {
+        def.targets[idx(x, y)] = true;
+    }
+    for &(x, y) in spec.switches {
+        def.switches[idx(x, y)] = true;
+    }
+    for &(x, y) in spec.doors {
+        def.doors[idx(x, y)] = true;
+    }
+    def
+}
+
+/// Complete playable grid-puzzle template (stage 22) built through the
+/// Command Bus: 10 handcrafted levels with a gentle difficulty curve,
+/// push-blocks, targets, latching switches and gated doors, undo/restart,
+/// level select and per-level star storage.
+pub fn puzzle_template(name: impl Into<String>) -> Result<Project, CommandError> {
+    let base = starter_project(name);
+    let mut bus = CommandBus::new(base).map_err(CommandError::Validation)?;
+
+    let hero_asset = add_asset(
+        &mut bus,
+        "Puzzle Hero",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/hero-sheet.png",
+        5,
+    )?;
+    let crate_asset = add_asset(
+        &mut bus,
+        "Puzzle Crate",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/puzzle-crate.png",
+        1,
+    )?;
+    let door_asset = add_asset(
+        &mut bus,
+        "Puzzle Door",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-door.png",
+        1,
+    )?;
+    let floor_asset = add_asset(
+        &mut bus,
+        "Puzzle Floor",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-floor.png",
+        1,
+    )?;
+    let wall_asset = add_asset(
+        &mut bus,
+        "Puzzle Wall",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/topdown-wall.png",
+        1,
+    )?;
+    let target_asset = add_asset(
+        &mut bus,
+        "Puzzle Target",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/puzzle-target.png",
+        1,
+    )?;
+    let switch_asset = add_asset(
+        &mut bus,
+        "Puzzle Switch",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/puzzle-switch.png",
+        1,
+    )?;
+    let _ = (floor_asset, wall_asset, target_asset, switch_asset);
+    for (asset_name, path, kind) in [
+        (
+            "Coin SFX",
+            "assets-cc0/pixia-original/audio/coin.wav",
+            AssetKind::Sound,
+        ),
+        (
+            "Win SFX",
+            "assets-cc0/pixia-original/audio/win.wav",
+            AssetKind::Sound,
+        ),
+    ] {
+        add_asset(&mut bus, asset_name, kind, path, 1)?;
+    }
+
+    let moves_id = bus
+        .project()
+        .variables
+        .iter()
+        .find(|variable| variable.name == "coins")
+        .map(|variable| variable.id)
+        .expect("starter project has coins variable");
+    apply(
+        &mut bus,
+        "Rename coins to moves",
+        vec![Command::SetVariable {
+            variable: Variable::global(moves_id, "moves", VariableValue::Number(0.0)),
+        }],
+    )?;
+    let variable = |bus: &mut CommandBus, name: &str, value: f32| -> Result<Id, CommandError> {
+        let id = next_id(bus);
+        apply(
+            bus,
+            &format!("Add variable {name}"),
+            vec![Command::SetVariable {
+                variable: Variable::global(id, name, VariableValue::Number(value)),
+            }],
+        )?;
+        Ok(id)
+    };
+    let stars_id = variable(&mut bus, "stars", 0.0)?;
+    let mut star_ids = Vec::new();
+    for level in 1..=10 {
+        star_ids.push(variable(&mut bus, &format!("s{level}"), 0.0)?);
+    }
+
+    let camera = CameraSettings {
+        follow: false,
+        stiffness: 8.0,
+        lookahead: 0.0,
+        deadzone_x: 0.0,
+        deadzone_y: 0.0,
+        bounds: true,
+        zoom: 1.0,
+        pixel_perfect: true,
+        shake_decay: 1.8,
+        zoom_zones: Vec::new(),
+        room_mode: false,
+    };
+
+    let mut level_scene_ids = Vec::new();
+    for (level_index, spec) in PUZZLE_LEVELS.iter().enumerate() {
+        let def = puzzle_spec_def(spec);
+        let min_moves = pixia_physics::solve_puzzle(&def, 200_000)
+            .expect("handcrafted puzzle level must be solvable");
+        let par_moves = min_moves + 2;
+        let scene_id = next_id(&bus);
+        let layer_id = Id(scene_id.raw() + 1);
+        let mut scene = Scene::new(scene_id, format!("Level {}", level_index + 1));
+        scene.size = Size {
+            width: PUZZLE_W * 32,
+            height: PUZZLE_H * 32,
+        };
+        scene.background = Some("#141c2b".to_string());
+        scene.camera = camera.clone();
+        scene
+            .layers
+            .push(TileLayer::new(layer_id, "Ground", TileLayerKind::Ground));
+        if level_index == 0 {
+            let old_scene = bus.project().scenes[0].clone();
+            apply(
+                &mut bus,
+                "Create first puzzle scene",
+                vec![
+                    Command::CreateScene { scene },
+                    Command::DeleteScene {
+                        scene: old_scene,
+                        restore_next_id: None,
+                    },
+                ],
+            )?;
+        } else {
+            apply(
+                &mut bus,
+                &format!("Create puzzle scene {} ({})", level_index + 1, spec.name),
+                vec![Command::CreateScene { scene }],
+            )?;
+        }
+        level_scene_ids.push(scene_id);
+
+        let mut cells = Vec::with_capacity((PUZZLE_W * PUZZLE_H) as usize);
+        for y in 0..PUZZLE_H {
+            for x in 0..PUZZLE_W {
+                let index = (y * PUZZLE_W + x) as usize;
+                let tile = if def.walls[index] {
+                    6
+                } else if def.targets[index] {
+                    8
+                } else if def.switches[index] {
+                    9
+                } else {
+                    5
+                };
+                cells.push(TileCell { x, y, tile });
+            }
+        }
+        paint(&mut bus, scene_id, layer_id, cells)?;
+
+        create_entity(
+            &mut bus,
+            scene_id,
+            "Puzzle Hero",
+            Transform {
+                x: spec.player.0 as f32 * PUZZLE_CELL_PX,
+                y: spec.player.1 as f32 * PUZZLE_CELL_PX,
+                ..Transform::default()
+            },
+            vec![
+                sprite(hero_asset),
+                Component::GridMotor(pixia_ir::GridMotor { par_moves }),
+                tag(&["player", "puzzlePlayer"]),
+            ],
+        )?;
+        for (index, &(bx, by)) in spec.blocks.iter().enumerate() {
+            create_entity(
+                &mut bus,
+                scene_id,
+                &format!("Crate {}", index + 1),
+                Transform {
+                    x: bx as f32 * PUZZLE_CELL_PX,
+                    y: by as f32 * PUZZLE_CELL_PX,
+                    ..Transform::default()
+                },
+                vec![sprite(crate_asset), tag(&["puzzleBlock"])],
+            )?;
+        }
+        for (index, &(dx, dy)) in spec.doors.iter().enumerate() {
+            create_entity(
+                &mut bus,
+                scene_id,
+                &format!("Door {}", index + 1),
+                Transform {
+                    x: dx as f32 * PUZZLE_CELL_PX,
+                    y: dy as f32 * PUZZLE_CELL_PX,
+                    ..Transform::default()
+                },
+                vec![sprite(door_asset), tag(&["puzzleDoor"])],
+            )?;
+        }
+    }
+
+    attach(
+        &mut bus,
+        None,
+        "Puzzle Rules",
+        vec![
+            card(
+                BehaviourTrigger::OnBlockOnTarget,
+                BehaviourAction::PlaySound {
+                    clip: "coin".into(),
+                    volume: 0.8,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnBlockOnTarget,
+                BehaviourAction::CameraShake {
+                    strength: 0.15,
+                    duration: 0.12,
+                },
+            ),
+        ],
+    )?;
+
+    let mut ui_id = bus.project().next_id;
+    let mut alloc_ui = || {
+        let id = Id(ui_id);
+        ui_id += 1;
+        id
+    };
+    let hud_id = alloc_ui();
+    let main_menu_id = alloc_ui();
+    let pause_id = alloc_ui();
+    let win_id = alloc_ui();
+    let settings_id = alloc_ui();
+
+    let mut hud_widgets = Vec::new();
+    let mut moves_hud = ui_widget(
+        alloc_ui(),
+        "moves",
+        UiWidgetKind::Text,
+        24.0,
+        18.0,
+        190.0,
+        32.0,
+        UiAnchor::TopLeft,
+        "حرکت‌ها",
+        "Moves",
+    );
+    moves_hud.binding = Some(UiBinding::Variable { variable: moves_id });
+    moves_hud.font_size = 22.0;
+    moves_hud.style = UiStyle::Primary;
+    hud_widgets.push(moves_hud);
+    let mut stars_hud = ui_widget(
+        alloc_ui(),
+        "stars",
+        UiWidgetKind::Text,
+        24.0,
+        18.0,
+        190.0,
+        32.0,
+        UiAnchor::TopRight,
+        "ستاره‌ها",
+        "Stars",
+    );
+    stars_hud.binding = Some(UiBinding::Variable { variable: stars_id });
+    stars_hud.font_size = 20.0;
+    stars_hud.style = UiStyle::Primary;
+    hud_widgets.push(stars_hud);
+    let mut undo_btn = ui_widget(
+        alloc_ui(),
+        "undo",
+        UiWidgetKind::Button,
+        24.0,
+        70.0,
+        150.0,
+        46.0,
+        UiAnchor::TopLeft,
+        "واگرد",
+        "Undo",
+    );
+    undo_btn.action = UiAction::Undo;
+    hud_widgets.push(undo_btn);
+    let mut restart_btn = ui_widget(
+        alloc_ui(),
+        "restart",
+        UiWidgetKind::Button,
+        24.0,
+        124.0,
+        150.0,
+        46.0,
+        UiAnchor::TopLeft,
+        "از اول",
+        "Restart",
+    );
+    restart_btn.action = UiAction::Restart;
+    hud_widgets.push(restart_btn);
+
+    let fa_digits = ["۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹", "۱۰"];
+    let column_offsets = [-520.0_f32, -260.0, 0.0, 260.0, 520.0];
+    let mut menu_widgets = Vec::new();
+    let mut menu_title = ui_widget(
+        alloc_ui(),
+        "menu-title",
+        UiWidgetKind::Text,
+        0.0,
+        70.0,
+        760.0,
+        64.0,
+        UiAnchor::TopCenter,
+        "معمای جعبه‌ها",
+        "Crate Puzzle",
+    );
+    menu_title.font_size = 44.0;
+    menu_title.style = UiStyle::Primary;
+    menu_widgets.push(menu_title);
+    let mut menu_subtitle = ui_widget(
+        alloc_ui(),
+        "menu-subtitle",
+        UiWidgetKind::Text,
+        0.0,
+        140.0,
+        820.0,
+        36.0,
+        UiAnchor::TopCenter,
+        "هر جعبه رو روی هدفش بذار؛ هرچی کمتر حرکت کنی ستارهٔ بیشتری می‌گیری.",
+        "Push every crate onto its target — fewer moves earn more stars.",
+    );
+    menu_subtitle.font_size = 18.0;
+    menu_widgets.push(menu_subtitle);
+    for index in 0..10 {
+        let col = index % 5;
+        let row = index / 5;
+        let x = column_offsets[col];
+        let y = 230.0 + row as f32 * 150.0;
+        let mut level_btn = ui_widget(
+            alloc_ui(),
+            &format!("level-{}", index + 1),
+            UiWidgetKind::Button,
+            x,
+            y,
+            220.0,
+            58.0,
+            UiAnchor::TopCenter,
+            &format!("سطح {}", fa_digits[index]),
+            &format!("Level {}", index + 1),
+        );
+        level_btn.action = UiAction::StartScene {
+            scene: level_scene_ids[index],
+        };
+        level_btn.style = if index == 0 {
+            UiStyle::Primary
+        } else {
+            UiStyle::Secondary
+        };
+        level_btn.font_size = 18.0;
+        menu_widgets.push(level_btn);
+        let mut star_text = ui_widget(
+            alloc_ui(),
+            &format!("stars-{}", index + 1),
+            UiWidgetKind::Text,
+            x,
+            y + 62.0,
+            220.0,
+            26.0,
+            UiAnchor::TopCenter,
+            "ستاره",
+            "Stars",
+        );
+        star_text.binding = Some(UiBinding::Variable {
+            variable: star_ids[index],
+        });
+        star_text.font_size = 13.0;
+        menu_widgets.push(star_text);
+    }
+    let mut menu_start = ui_widget(
+        alloc_ui(),
+        "start",
+        UiWidgetKind::Button,
+        0.0,
+        560.0,
+        260.0,
+        56.0,
+        UiAnchor::TopCenter,
+        "شروع از سطح ۱",
+        "Start level 1",
+    );
+    menu_start.action = UiAction::StartGame;
+    menu_start.style = UiStyle::Primary;
+    menu_start.font_size = 20.0;
+    menu_widgets.push(menu_start);
+    let mut menu_settings = ui_widget(
+        alloc_ui(),
+        "open-settings",
+        UiWidgetKind::Button,
+        0.0,
+        640.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    menu_settings.action = UiAction::OpenScreen {
+        screen: settings_id,
+    };
+    menu_widgets.push(menu_settings);
+
+    let mut pause_widgets = Vec::new();
+    let mut pause_title = ui_widget(
+        alloc_ui(),
+        "pause-title",
+        UiWidgetKind::Text,
+        0.0,
+        170.0,
+        480.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "مکث",
+        "Paused",
+    );
+    pause_title.font_size = 42.0;
+    pause_title.style = UiStyle::Primary;
+    pause_widgets.push(pause_title);
+    let mut resume = ui_widget(
+        alloc_ui(),
+        "resume",
+        UiWidgetKind::Button,
+        0.0,
+        296.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "ادامه",
+        "Resume",
+    );
+    resume.action = UiAction::Resume;
+    resume.style = UiStyle::Primary;
+    pause_widgets.push(resume);
+    let mut pause_restart = ui_widget(
+        alloc_ui(),
+        "pause-restart",
+        UiWidgetKind::Button,
+        0.0,
+        364.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "از اول",
+        "Restart",
+    );
+    pause_restart.action = UiAction::Restart;
+    pause_widgets.push(pause_restart);
+    let mut pause_undo = ui_widget(
+        alloc_ui(),
+        "pause-undo",
+        UiWidgetKind::Button,
+        0.0,
+        424.0,
+        220.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "واگرد حرکت",
+        "Undo move",
+    );
+    pause_undo.action = UiAction::Undo;
+    pause_widgets.push(pause_undo);
+
+    let mut win_widgets = Vec::new();
+    let mut win_title = ui_widget(
+        alloc_ui(),
+        "win-title",
+        UiWidgetKind::Text,
+        0.0,
+        160.0,
+        560.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "سطح حل شد!",
+        "Level solved!",
+    );
+    win_title.font_size = 40.0;
+    win_title.style = UiStyle::Primary;
+    win_widgets.push(win_title);
+    let mut win_stars = ui_widget(
+        alloc_ui(),
+        "win-stars",
+        UiWidgetKind::Text,
+        0.0,
+        244.0,
+        280.0,
+        36.0,
+        UiAnchor::TopCenter,
+        "ستاره",
+        "Stars",
+    );
+    win_stars.binding = Some(UiBinding::Variable { variable: stars_id });
+    win_stars.font_size = 22.0;
+    win_stars.style = UiStyle::Primary;
+    win_widgets.push(win_stars);
+    let mut win_moves = ui_widget(
+        alloc_ui(),
+        "win-moves",
+        UiWidgetKind::Text,
+        0.0,
+        288.0,
+        280.0,
+        32.0,
+        UiAnchor::TopCenter,
+        "حرکت‌ها",
+        "Moves",
+    );
+    win_moves.binding = Some(UiBinding::Variable { variable: moves_id });
+    win_moves.font_size = 18.0;
+    win_widgets.push(win_moves);
+    let mut win_next = ui_widget(
+        alloc_ui(),
+        "next-level",
+        UiWidgetKind::Button,
+        0.0,
+        366.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "سطح بعد",
+        "Next level",
+    );
+    win_next.action = UiAction::NextLevel;
+    win_next.style = UiStyle::Primary;
+    win_widgets.push(win_next);
+    let mut win_replay = ui_widget(
+        alloc_ui(),
+        "replay",
+        UiWidgetKind::Button,
+        0.0,
+        436.0,
+        210.0,
+        46.0,
+        UiAnchor::TopCenter,
+        "دوباره",
+        "Replay",
+    );
+    win_replay.action = UiAction::StartGame;
+    win_widgets.push(win_replay);
+
+    let mut settings_widgets = Vec::new();
+    let mut settings_title = ui_widget(
+        alloc_ui(),
+        "settings-title",
+        UiWidgetKind::Text,
+        0.0,
+        180.0,
+        480.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "تنظیمات",
+        "Settings",
+    );
+    settings_title.font_size = 38.0;
+    settings_title.style = UiStyle::Primary;
+    settings_widgets.push(settings_title);
+    let mut settings_lang = ui_widget(
+        alloc_ui(),
+        "toggle-language",
+        UiWidgetKind::Button,
+        0.0,
+        300.0,
+        260.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "تغییر زبان",
+        "Switch language",
+    );
+    settings_lang.action = UiAction::ToggleLanguage;
+    settings_widgets.push(settings_lang);
+    let mut settings_down = ui_widget(
+        alloc_ui(),
+        "volume-down",
+        UiWidgetKind::Button,
+        -90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای کمتر",
+        "Volume down",
+    );
+    settings_down.action = UiAction::VolumeDown;
+    settings_widgets.push(settings_down);
+    let mut settings_up = ui_widget(
+        alloc_ui(),
+        "volume-up",
+        UiWidgetKind::Button,
+        90.0,
+        372.0,
+        170.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "صدای بیشتر",
+        "Volume up",
+    );
+    settings_up.action = UiAction::VolumeUp;
+    settings_widgets.push(settings_up);
+    let mut settings_back = ui_widget(
+        alloc_ui(),
+        "settings-back",
+        UiWidgetKind::Button,
+        0.0,
+        458.0,
+        220.0,
+        50.0,
+        UiAnchor::TopCenter,
+        "برگشت",
+        "Back",
+    );
+    settings_back.action = UiAction::CloseScreen;
+    settings_back.style = UiStyle::Primary;
+    settings_widgets.push(settings_back);
+
+    let screens = vec![
+        UiScreen {
+            id: settings_id,
+            name: "Settings".into(),
+            kind: UiScreenKind::Settings,
+            widgets: settings_widgets,
+        },
+        UiScreen {
+            id: main_menu_id,
+            name: "Level Select".into(),
+            kind: UiScreenKind::MainMenu,
+            widgets: menu_widgets,
+        },
+        UiScreen {
+            id: pause_id,
+            name: "Pause".into(),
+            kind: UiScreenKind::Pause,
+            widgets: pause_widgets,
+        },
+        UiScreen {
+            id: win_id,
+            name: "Win".into(),
+            kind: UiScreenKind::Win,
+            widgets: win_widgets,
+        },
+        UiScreen {
+            id: hud_id,
+            name: "HUD".into(),
+            kind: UiScreenKind::Hud,
+            widgets: hud_widgets,
+        },
+    ];
+    apply(
+        &mut bus,
+        "Add puzzle UI screens",
+        screens
+            .into_iter()
+            .map(|screen| Command::AddUiScreen { screen })
+            .collect(),
+    )?;
+
+    let project = bus.project().clone();
+    project.validate().map_err(CommandError::Validation)?;
+    Ok(project)
+}
+
+/// Convenience wrapper around the live command session for the puzzle template.
+pub fn puzzle_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
+    let project = puzzle_template(name)?;
+    CommandSession::new(project).map_err(CommandError::Validation)
+}
+
 /// Convenience wrapper around the live command session for the runner template.
 pub fn runner_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
     let project = runner_template(name)?;
@@ -3501,6 +4372,69 @@ mod tests {
                 .iter()
                 .any(|c| matches!(c, Component::RunnerMotor(_)))
         }));
+    }
+
+    #[test]
+    fn committed_puzzle_template_matches_command_built_project() {
+        let committed: Project =
+            pixia_ir::deserialize_project(include_str!("../../../templates/puzzle/project.json"))
+                .expect("committed puzzle template parses");
+        let built = puzzle_template("Crate Puzzle").unwrap();
+        assert_eq!(committed, built);
+        committed.validate().unwrap();
+        assert_eq!(committed.scenes.len(), 10);
+        for scene in &committed.scenes {
+            let def = pixia_physics::scene_puzzle_def(scene).expect("puzzle scene");
+            assert!(
+                pixia_physics::solve_puzzle(&def, 200_000).is_ok(),
+                "{} is solvable",
+                scene.name
+            );
+            assert!(scene
+                .entities
+                .iter()
+                .any(|entity| entity.name == "Puzzle Hero"));
+            assert!(scene.entities.iter().any(|entity| {
+                entity
+                    .components
+                    .iter()
+                    .any(|component| matches!(component, Component::GridMotor(_)))
+            }));
+        }
+        assert!(pixia_physics::puzzle_warnings(&committed).is_empty());
+        for level in 1..=10 {
+            assert!(committed
+                .variables
+                .iter()
+                .any(|variable| variable.name == format!("s{level}")));
+        }
+        assert!(committed
+            .ui_screens
+            .iter()
+            .any(|screen| screen.kind == UiScreenKind::MainMenu));
+        assert!(committed.behaviours.iter().any(|behaviour| {
+            behaviour
+                .cards
+                .iter()
+                .any(|card| matches!(card.trigger, BehaviourTrigger::OnBlockOnTarget))
+        }));
+        assert!(committed
+            .assets
+            .iter()
+            .all(|asset| asset.licence == "CC0-1.0" && !asset.source.is_empty()));
+        let mut broken = committed.clone();
+        for layer in &mut broken.scenes[0].layers {
+            for y in 0..11 {
+                for x in 0..16 {
+                    if layer.get_tile(x, y) == 8 {
+                        layer.set_tile(x, y, 5);
+                    }
+                }
+            }
+        }
+        assert!(pixia_physics::puzzle_warnings(&broken)
+            .iter()
+            .any(|warning| warning.contains("no targets")));
     }
 
     #[test]
