@@ -3,6 +3,64 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 23 — 2D shooter template (2026-12-29)
+
+- Code commit `57f28cb`; CI run `52411483554` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v11: `ShooterWave` (enemies, spawn interval, HP, chase speed,
+  fire interval, pickup drops) and `ShooterBoss` (hp, speed, phase2At,
+  fireInterval, bulletSpeed) on the project, validated (max 8 waves, bounds,
+  requires a `shooterPlayer`-tagged scene entity) and editable through the
+  typed `SetShooterWaves` command with inverse/undo; migration 10→11 in
+  `pixia-store` and fixtures updated; compiled baked bundle carries the wave
+  and boss tables.
+- Physics/runtime: `pixia-physics/src/shooter.rs` fixed-capacity `BulletPool`
+  (64 default engine slots, 256 max) with slot reuse, bullet cap, swept
+  segment-vs-AABB collision (no tunnelling at 2400 px/s), TTL/bounds retire
+  and a `Team` friendly-fire matrix (player↔enemy only; self/neutral/ally
+  ignored); counting-global-allocator test proves 0 heap allocations across
+  600 pooled spawn/step ticks. Runtime ABI 13 adds `set_aim`, `aim_at`,
+  `set_fire` and `shooter_bullets/wave/boss_phase`; engine arena director
+  runs 3 scripted waves from pooled enemies + 8 pickup orbs (health +5 cap
+  and timed triple-shot weapon), a two-phase boss (phase 1 aimed spread +
+  radial bursts, phase 2 faster spread + spiral rings triggered at 50% HP
+  with hit-stop/shake), tuned damage/knockback/45-tick i-frames, hit-stop
+  and camera-shake juice, victory settle delay, game-over freeze and clean
+  Retry/Restart reset; preview + exported shells feed aim/fire from mouse,
+  touch, Space and gamepad right stick/trigger while movement stays on the
+  shared top-down motor.
+- Editor/runtime/export: `?template=shooter` loads Arena Shooter; template
+  name wired through editor, `data-shooter-*` runtime diagnostics expose
+  pooled bullet count/wave/boss phase for real-artifact checks; HUD
+  score/wave/boost/hearts/Pause, fa/en menu, pause, win, lose and settings
+  screens all come from IR UI widgets; music/scene tiles and CC0 records
+  wired.
+- Template: complete playable Arena Shooter built through the Command Bus
+  (`templates/shooter/project.json`): single 960×544 `Neon Arena` scene with
+  border tile walls, 86 entities (hero with TopDownMotor + 5 HP, 12 pooled
+  gunners, warden boss, 64 pooled bullet visuals, 4 health + 4 weapon orbs),
+  3 difficulty waves (6/8/10 enemies) + 48 HP two-phase boss, CC0-1.0 licence
+  records on every asset (2 new original sprites `shooter-boss.png` /
+  `shooter-weapon.png` recorded in `assets-cc0/SOURCE.md`), scene music and
+  complete fa/en UI.
+- Tests/evidence: physics unit tests for team/friendly-fire matrix, cap +
+  slot reuse, swept high-speed no-tunnel, zero-damage/ttl rejection and the
+  zero-allocation hot-path test; `shooter_playtest.rs` bot survives and
+  clears wave 1, reaches the boss, triggers phase 2 with hit-stop/shake and
+  wins with score ≥ 300 while bullets stay ≤ 64; second playtest confirms
+  repeated damage spaced ≥ 40 ticks (i-frames), knockback displacement,
+  hit-stop, camera shake, game over and Retry reset (HP 5, score/wave/boss 0,
+  no bullets); template JSON equals Command Bus build + wave/boss/asset/UI
+  assertions; Playwright shooter suite verifies editor fa/en, 86 entities,
+  canvas 100%, fa/en IR menu titles, mouse aim+fire spawning pooled bullets
+  within the 64 cap, frame work 0.45 ms ≤ 16.67 ms, keyboard twin-stick
+  movement, HUD pause/resume, exported file:// build boots and fires pooled
+  bullets (WebGL2), zero console/page errors; new goldens
+  `shooter-editor-{fa,en}-1280x800.png`, `shooter-{fa,en}-1280x800.png`;
+  refreshed `export-done-fa-1280x800.png` for the new bundle size; budgets
+  OK (largest JS chunk 101.0 KB gzip, dist 3.26 MB).
+
 ## Stage 22 — Puzzle genre template (2026-12-28)
 
 - Code commit `752c111`; CI run `52398177838` green (docs, Rust
@@ -978,7 +1036,7 @@ here (+ screenshots for visual stages). Newest first.
 | 20 Top-down genre: motor, rooms, template | done | commit b883281 + fix 9dc0560, CI 52166341597 green; IR v8 TopDownMotor 8-dir + separate aim, pushable blocks + trigger zones on shared physics core, rooms + door transitions + minimap, Y-sort by feet (stable Id tie-break) in runtime/export, top-down cards (chase/wander/shoot) + tile palette, complete playable Top-Down Adventure template (explore/key/door/enemy/treasure, CC0 records), 3 physics + 2 deterministic playtest + Playwright topdown suite, topdown fa/en editor+template goldens |
 | 21 Endless runner template + procedural chunks | done | commit 1e0b780, CI 52187796694 green; IR v9 RunnerMotor preset + validated runnerChunks + SetRunnerChunks command, reachability from real jump physics + 10k-seed property test, seeded Rust spawner with difficulty curve and pooled ground/hazards/beams/coins, score/best persistence (localStorage) + near-miss bonus + pooled dust/speed lines, complete Endless Runner template with menu/run/game-over/restart <1s, 60s bot playtest + determinism, runner fa/en editor+template goldens, exported file:// runner playtest |
 | 22 Puzzle genre template | done | commit 752c111, CI 52398177838 green; IR v10 GridMotor + puzzle UI actions + OnBlockOnTarget, deterministic grid push/switch/door/undo/stars + bounded BFS solver and warnings, complete Crate Puzzle template (10 handcrafted levels, level select + per-level stars, CC0 sprites), Rust playtest levels 1–3 + Playwright/export file:// puzzle suite, puzzle fa/en editor+template+win goldens |
-| 23 2D shooter template | not started | — |
+| 23 2D shooter template | done | commit 57f28cb, CI 52411483554 green; IR v11 ShooterWave/ShooterBoss + SetShooterWaves, fixed-capacity BulletPool + swept no-tunnel + team friendly-fire matrix + zero-alloc test, arena director waves/pickups/two-phase boss/hit-stop/shake/knockback/i-frames, ABI 13 aim+fire mouse/touch/gamepad, complete Arena Shooter template + fa/en UI, Rust playtests + Playwright/export file:// suite, shooter fa/en editor+template goldens |
 | 24 Platformer depth: moving platforms, slopes, dash | not started | — |
 | 25 Enemy AI behaviours | not started | — |
 | 26 Particles and juice | not started | — |
