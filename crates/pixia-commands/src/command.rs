@@ -1,8 +1,9 @@
 use pixia_ir::{
     AiWaypoint, Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
-    BossPhase, CameraSettings, Component, ComponentKind, EnemyAi, Entity, FieldError, FieldValue,
-    Id, ParticleEmitter, Project, Scene, StateMachine, TileCell, TileLayer, TileProperties,
-    TilePropertiesEntry, Transform, UiScreen, ValidationError, Variable, WeatherSettings,
+    BossPhase, CameraSettings, Component, ComponentKind, Dialogue, EnemyAi, Entity, FieldError,
+    FieldValue, Id, ItemDef, Npc, ParticleEmitter, Project, Quest, Scene, StateMachine, TileCell,
+    TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen, ValidationError, Variable,
+    WeatherSettings,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -81,6 +82,18 @@ pub enum CommandError {
     UiScreenNotFound(Id),
     #[error("UI screen {0} already exists")]
     UiScreenAlreadyExists(Id),
+    #[error("dialogue {0} was not found")]
+    DialogueNotFound(Id),
+    #[error("dialogue {0} already exists")]
+    DialogueAlreadyExists(Id),
+    #[error("quest {0} was not found")]
+    QuestNotFound(Id),
+    #[error("quest {0} already exists")]
+    QuestAlreadyExists(Id),
+    #[error("item {0} was not found")]
+    ItemNotFound(Id),
+    #[error("item {0} already exists")]
+    ItemAlreadyExists(Id),
 }
 
 impl From<FieldError> for CommandError {
@@ -119,6 +132,12 @@ pub struct ChangeEvent {
     pub ui_screen_id: Option<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variable_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dialogue_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quest_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_id: Option<Id>,
 }
 
 impl ChangeEvent {
@@ -136,6 +155,9 @@ impl ChangeEvent {
             state_machine_id: None,
             ui_screen_id: None,
             variable_id: None,
+            dialogue_id: None,
+            quest_id: None,
+            item_id: None,
         }
     }
 
@@ -193,6 +215,21 @@ impl ChangeEvent {
         self.variable_id = Some(variable);
         self
     }
+
+    fn on_dialogue(mut self, dialogue: Id) -> Self {
+        self.dialogue_id = Some(dialogue);
+        self
+    }
+
+    fn on_quest(mut self, quest: Id) -> Self {
+        self.quest_id = Some(quest);
+        self
+    }
+
+    fn on_item(mut self, item: Id) -> Self {
+        self.item_id = Some(item);
+        self
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +273,15 @@ pub enum ChangeKind {
     VariableAdded,
     VariableUpdated,
     VariableRemoved,
+    DialogueAdded,
+    DialogueRemoved,
+    DialogueUpdated,
+    QuestAdded,
+    QuestRemoved,
+    QuestUpdated,
+    ItemAdded,
+    ItemRemoved,
+    ItemUpdated,
 }
 
 /// Every mutation of the IR is one of these typed commands.
@@ -438,6 +484,44 @@ pub enum Command {
     SetSceneWeather {
         scene: Id,
         weather: Option<WeatherSettings>,
+    },
+    /// Replaces an entity's NPC interaction settings (stage 27).
+    SetNpc {
+        entity: Id,
+        npc: Npc,
+    },
+    AddDialogue {
+        dialogue: Dialogue,
+    },
+    RemoveDialogue {
+        dialogue: Dialogue,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    SetDialogue {
+        dialogue: Dialogue,
+    },
+    AddQuest {
+        quest: Quest,
+    },
+    RemoveQuest {
+        quest: Quest,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    SetQuest {
+        quest: Quest,
+    },
+    AddItem {
+        item: ItemDef,
+    },
+    RemoveItem {
+        item: ItemDef,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        restore_next_id: Option<u64>,
+    },
+    SetItem {
+        item: ItemDef,
     },
     AddUiScreen {
         screen: UiScreen,
@@ -1185,6 +1269,162 @@ impl Command {
                 }
                 project.scenes[si].weather = weather.clone();
             }
+            Self::SetNpc { entity, npc } => {
+                let target = entity_mut(project, *entity)?;
+                let Some(Component::Npc(current)) = target
+                    .components
+                    .iter_mut()
+                    .find(|c| matches!(c, Component::Npc(_)))
+                else {
+                    return Err(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::Npc,
+                    });
+                };
+                if *current == *npc {
+                    return Err(CommandError::NoChange);
+                }
+                *current = npc.clone();
+            }
+            Self::AddDialogue { dialogue } => {
+                if dialogue.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        dialogue.id,
+                    )));
+                }
+                if project.dialogues.iter().any(|item| item.id == dialogue.id) {
+                    return Err(CommandError::DialogueAlreadyExists(dialogue.id));
+                }
+                project.dialogues.push(dialogue.clone());
+                project.dialogues.sort_by_key(|item| item.id.raw());
+                let max_id = dialogue
+                    .nodes
+                    .iter()
+                    .flat_map(|node| {
+                        std::iter::once(node.id.raw())
+                            .chain(node.choices.iter().map(|choice| choice.id.raw()))
+                    })
+                    .chain(std::iter::once(dialogue.id.raw()))
+                    .max()
+                    .unwrap_or(0);
+                if max_id >= project.next_id {
+                    project.next_id = max_id + 1;
+                }
+            }
+            Self::RemoveDialogue {
+                dialogue,
+                restore_next_id,
+            } => {
+                let before = project.dialogues.len();
+                project.dialogues.retain(|item| item.id != dialogue.id);
+                if project.dialogues.len() == before {
+                    return Err(CommandError::DialogueNotFound(dialogue.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::SetDialogue { dialogue } => {
+                let target = project
+                    .dialogues
+                    .iter_mut()
+                    .find(|item| item.id == dialogue.id)
+                    .ok_or(CommandError::DialogueNotFound(dialogue.id))?;
+                if *target == *dialogue {
+                    return Err(CommandError::NoChange);
+                }
+                *target = dialogue.clone();
+                let max_id = dialogue
+                    .nodes
+                    .iter()
+                    .flat_map(|node| {
+                        std::iter::once(node.id.raw())
+                            .chain(node.choices.iter().map(|choice| choice.id.raw()))
+                    })
+                    .max()
+                    .unwrap_or(0);
+                if max_id >= project.next_id {
+                    project.next_id = max_id + 1;
+                }
+            }
+            Self::AddQuest { quest } => {
+                if quest.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        quest.id,
+                    )));
+                }
+                if project.quests.iter().any(|item| item.id == quest.id) {
+                    return Err(CommandError::QuestAlreadyExists(quest.id));
+                }
+                project.quests.push(quest.clone());
+                project.quests.sort_by_key(|item| item.id.raw());
+                if quest.id.raw() >= project.next_id {
+                    project.next_id = quest.id.raw() + 1;
+                }
+            }
+            Self::RemoveQuest {
+                quest,
+                restore_next_id,
+            } => {
+                let before = project.quests.len();
+                project.quests.retain(|item| item.id != quest.id);
+                if project.quests.len() == before {
+                    return Err(CommandError::QuestNotFound(quest.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::SetQuest { quest } => {
+                let target = project
+                    .quests
+                    .iter_mut()
+                    .find(|item| item.id == quest.id)
+                    .ok_or(CommandError::QuestNotFound(quest.id))?;
+                if *target == *quest {
+                    return Err(CommandError::NoChange);
+                }
+                *target = quest.clone();
+            }
+            Self::AddItem { item } => {
+                if item.id.is_zero() {
+                    return Err(CommandError::Validation(ValidationError::InvalidId(
+                        item.id,
+                    )));
+                }
+                if project.items.iter().any(|existing| existing.id == item.id) {
+                    return Err(CommandError::ItemAlreadyExists(item.id));
+                }
+                project.items.push(item.clone());
+                project.items.sort_by_key(|existing| existing.id.raw());
+                if item.id.raw() >= project.next_id {
+                    project.next_id = item.id.raw() + 1;
+                }
+            }
+            Self::RemoveItem {
+                item,
+                restore_next_id,
+            } => {
+                let before = project.items.len();
+                project.items.retain(|existing| existing.id != item.id);
+                if project.items.len() == before {
+                    return Err(CommandError::ItemNotFound(item.id));
+                }
+                if let Some(next_id) = restore_next_id {
+                    project.next_id = *next_id;
+                }
+            }
+            Self::SetItem { item } => {
+                let target = project
+                    .items
+                    .iter_mut()
+                    .find(|existing| existing.id == item.id)
+                    .ok_or(CommandError::ItemNotFound(item.id))?;
+                if *target == *item {
+                    return Err(CommandError::NoChange);
+                }
+                *target = item.clone();
+            }
             Self::SetBossPattern { entity, phases } => {
                 let target = entity_mut(project, *entity)?;
                 let Some(Component::BossPattern(boss)) = target
@@ -1354,6 +1594,20 @@ impl IrCommand for Command {
             Self::SetBossPattern { .. } => "ویرایش مراحل رئیس".to_string(),
             Self::SetParticleEmitter { .. } => "تنظیم ذره‌ساز".to_string(),
             Self::SetSceneWeather { .. } => "تنظیم آب‌وهوای صحنه".to_string(),
+            Self::SetNpc { .. } => "تنظیم گفت‌وگوی NPC".to_string(),
+            Self::AddDialogue { dialogue } => format!("ساختن گفت‌وگو «{}»", dialogue.name),
+            Self::RemoveDialogue { dialogue, .. } => {
+                format!("برداشتن گفت‌وگوی «{}»", dialogue.name)
+            }
+            Self::SetDialogue { dialogue } => format!("ویرایش گفت‌وگوی «{}»", dialogue.name),
+            Self::AddQuest { quest } => format!("ساختن مأموریت «{}»", quest.name_fa),
+            Self::RemoveQuest { quest, .. } => {
+                format!("برداشتن مأموریت «{}»", quest.name_fa)
+            }
+            Self::SetQuest { quest } => format!("ویرایش مأموریت «{}»", quest.name_fa),
+            Self::AddItem { item } => format!("ساختن آیتم «{}»", item.name_fa),
+            Self::RemoveItem { item, .. } => format!("برداشتن آیتم «{}»", item.name_fa),
+            Self::SetItem { item } => format!("ویرایش آیتم «{}»", item.name_fa),
             Self::AddUiScreen { screen } => format!("ساختن صفحهٔ «{}»", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("برداشتن صفحهٔ «{}»", screen.name),
             Self::SetUiScreen { screen } => format!("ویرایش صفحهٔ «{}»", screen.name),
@@ -1425,6 +1679,18 @@ impl IrCommand for Command {
             Self::SetBossPattern { .. } => "Edit boss phases".to_string(),
             Self::SetParticleEmitter { .. } => "Tune particle emitter".to_string(),
             Self::SetSceneWeather { .. } => "Adjust scene weather".to_string(),
+            Self::SetNpc { .. } => "Tune NPC dialogue".to_string(),
+            Self::AddDialogue { dialogue } => format!("Create dialogue \"{}\"", dialogue.name),
+            Self::RemoveDialogue { dialogue, .. } => {
+                format!("Remove dialogue \"{}\"", dialogue.name)
+            }
+            Self::SetDialogue { dialogue } => format!("Edit dialogue \"{}\"", dialogue.name),
+            Self::AddQuest { quest } => format!("Create quest \"{}\"", quest.name_en),
+            Self::RemoveQuest { quest, .. } => format!("Remove quest \"{}\"", quest.name_en),
+            Self::SetQuest { quest } => format!("Edit quest \"{}\"", quest.name_en),
+            Self::AddItem { item } => format!("Create item \"{}\"", item.name_en),
+            Self::RemoveItem { item, .. } => format!("Remove item \"{}\"", item.name_en),
+            Self::SetItem { item } => format!("Edit item \"{}\"", item.name_en),
             Self::AddUiScreen { screen } => format!("Create screen \"{}\"", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("Remove screen \"{}\"", screen.name),
             Self::SetUiScreen { screen } => format!("Edit screen \"{}\"", screen.name),
@@ -1806,6 +2072,72 @@ impl IrCommand for Command {
                     weather: before.scenes[si].weather.clone(),
                 })
             }
+            Self::SetNpc { entity, .. } => {
+                let old = entity_ref(before, *entity)?
+                    .components
+                    .iter()
+                    .find_map(|component| {
+                        if let Component::Npc(npc) = component {
+                            Some(npc.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .ok_or(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::Npc,
+                    })?;
+                Ok(Self::SetNpc {
+                    entity: *entity,
+                    npc: old,
+                })
+            }
+            Self::AddDialogue { dialogue } => Ok(Self::RemoveDialogue {
+                dialogue: dialogue.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveDialogue { dialogue, .. } => Ok(Self::AddDialogue {
+                dialogue: dialogue.clone(),
+            }),
+            Self::SetDialogue { dialogue } => {
+                let old = before
+                    .dialogues
+                    .iter()
+                    .find(|item| item.id == dialogue.id)
+                    .ok_or(CommandError::DialogueNotFound(dialogue.id))?
+                    .clone();
+                Ok(Self::SetDialogue { dialogue: old })
+            }
+            Self::AddQuest { quest } => Ok(Self::RemoveQuest {
+                quest: quest.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveQuest { quest, .. } => Ok(Self::AddQuest {
+                quest: quest.clone(),
+            }),
+            Self::SetQuest { quest } => {
+                let old = before
+                    .quests
+                    .iter()
+                    .find(|item| item.id == quest.id)
+                    .ok_or(CommandError::QuestNotFound(quest.id))?
+                    .clone();
+                Ok(Self::SetQuest { quest: old })
+            }
+            Self::AddItem { item } => Ok(Self::RemoveItem {
+                item: item.clone(),
+                restore_next_id: Some(before.next_id),
+            }),
+            Self::RemoveItem { item, .. } => Ok(Self::AddItem { item: item.clone() }),
+            Self::SetItem { item } => {
+                let old = before
+                    .items
+                    .iter()
+                    .find(|existing| existing.id == item.id)
+                    .ok_or(CommandError::ItemNotFound(item.id))?
+                    .clone();
+                Ok(Self::SetItem { item: old })
+            }
             Self::SetBossPattern { entity, .. } => {
                 let old = entity_ref(before, *entity)?
                     .components
@@ -2064,6 +2396,42 @@ impl IrCommand for Command {
                 vec![ChangeEvent::new(ChangeKind::FieldSet)
                     .in_scene(*scene)
                     .at_field("weather")]
+            }
+            Self::SetNpc { entity, .. } => {
+                let mut event = ChangeEvent::new(ChangeKind::FieldSet)
+                    .on_entity(*entity)
+                    .at_field("npc");
+                if let Ok((si, _)) = locate_entity(after, *entity) {
+                    event = event.in_scene(after.scenes[si].id);
+                }
+                vec![event]
+            }
+            Self::AddDialogue { dialogue } => {
+                vec![ChangeEvent::new(ChangeKind::DialogueAdded).on_dialogue(dialogue.id)]
+            }
+            Self::RemoveDialogue { dialogue, .. } => {
+                vec![ChangeEvent::new(ChangeKind::DialogueRemoved).on_dialogue(dialogue.id)]
+            }
+            Self::SetDialogue { dialogue } => {
+                vec![ChangeEvent::new(ChangeKind::DialogueUpdated).on_dialogue(dialogue.id)]
+            }
+            Self::AddQuest { quest } => {
+                vec![ChangeEvent::new(ChangeKind::QuestAdded).on_quest(quest.id)]
+            }
+            Self::RemoveQuest { quest, .. } => {
+                vec![ChangeEvent::new(ChangeKind::QuestRemoved).on_quest(quest.id)]
+            }
+            Self::SetQuest { quest } => {
+                vec![ChangeEvent::new(ChangeKind::QuestUpdated).on_quest(quest.id)]
+            }
+            Self::AddItem { item } => {
+                vec![ChangeEvent::new(ChangeKind::ItemAdded).on_item(item.id)]
+            }
+            Self::RemoveItem { item, .. } => {
+                vec![ChangeEvent::new(ChangeKind::ItemRemoved).on_item(item.id)]
+            }
+            Self::SetItem { item } => {
+                vec![ChangeEvent::new(ChangeKind::ItemUpdated).on_item(item.id)]
             }
             Self::SetBossPattern { entity, .. } => {
                 let mut event = ChangeEvent::new(ChangeKind::FieldSet)

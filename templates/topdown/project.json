@@ -1,12 +1,12 @@
 {
-  "schemaVersion": 14,
+  "schemaVersion": 15,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Top-Down Adventure",
-  "nextId": 75,
+  "nextId": 91,
   "scenes": [
     {
-      "id": 25,
+      "id": 27,
       "name": "Village",
       "size": {
         "width": 1920,
@@ -15,7 +15,7 @@
       "background": null,
       "entities": [
         {
-          "id": 29,
+          "id": 31,
           "name": "Hero",
           "components": [
             {
@@ -71,7 +71,7 @@
           ]
         },
         {
-          "id": 30,
+          "id": 32,
           "name": "Slime Scout",
           "components": [
             {
@@ -138,7 +138,7 @@
           ]
         },
         {
-          "id": 31,
+          "id": 33,
           "name": "Crate",
           "components": [
             {
@@ -182,7 +182,7 @@
           ]
         },
         {
-          "id": 32,
+          "id": 34,
           "name": "Key",
           "components": [
             {
@@ -231,7 +231,7 @@
           ]
         },
         {
-          "id": 33,
+          "id": 35,
           "name": "Locked Door",
           "components": [
             {
@@ -272,11 +272,55 @@
               ]
             }
           ]
+        },
+        {
+          "id": 54,
+          "name": "Village Elder",
+          "components": [
+            {
+              "type": "transform",
+              "x": 208.0,
+              "y": 240.0,
+              "rotation": 0.0,
+              "scaleX": 1.0,
+              "scaleY": 1.0,
+              "flipX": false,
+              "flipY": false
+            },
+            {
+              "type": "sprite",
+              "asset": 11,
+              "frame": 0,
+              "tint": "#ffd9a8",
+              "opacity": 1.0,
+              "sortingLayer": 0,
+              "orderInLayer": 0
+            },
+            {
+              "type": "body",
+              "kind": "static",
+              "shape": "aabb",
+              "width": 32.0,
+              "height": 32.0,
+              "offsetX": 0.0,
+              "offsetY": 0.0,
+              "layer": 8,
+              "mask": 4294967295,
+              "trigger": true
+            },
+            {
+              "type": "npc",
+              "dialogue": 45,
+              "promptFa": "با ریش‌سفید صحبت کن",
+              "promptEn": "Talk to the elder",
+              "range": 140.0
+            }
+          ]
         }
       ],
       "layers": [
         {
-          "id": 26,
+          "id": 28,
           "name": "Ground",
           "kind": "ground",
           "tileSize": 32,
@@ -5434,7 +5478,7 @@
       }
     },
     {
-      "id": 27,
+      "id": 29,
       "name": "Sunken Vault",
       "size": {
         "width": 960,
@@ -5443,7 +5487,7 @@
       "background": null,
       "entities": [
         {
-          "id": 34,
+          "id": 36,
           "name": "Hero",
           "components": [
             {
@@ -5499,7 +5543,7 @@
           ]
         },
         {
-          "id": 35,
+          "id": 37,
           "name": "Vault Warden",
           "components": [
             {
@@ -5577,7 +5621,7 @@
                       },
                       "action": {
                         "type": "shootAtPlayer",
-                        "entity": 38,
+                        "entity": 40,
                         "speed": 220.0
                       }
                     }
@@ -5594,7 +5638,7 @@
                       },
                       "action": {
                         "type": "shootAtPlayer",
-                        "entity": 38,
+                        "entity": 40,
                         "speed": 260.0
                       }
                     },
@@ -5615,7 +5659,7 @@
           ]
         },
         {
-          "id": 36,
+          "id": 38,
           "name": "Push Crate",
           "components": [
             {
@@ -5659,7 +5703,7 @@
           ]
         },
         {
-          "id": 37,
+          "id": 39,
           "name": "Treasure",
           "components": [
             {
@@ -5714,7 +5758,7 @@
           ]
         },
         {
-          "id": 38,
+          "id": 40,
           "name": "Bullet",
           "components": [
             {
@@ -5759,7 +5803,7 @@
       ],
       "layers": [
         {
-          "id": 28,
+          "id": 30,
           "name": "Ground",
           "kind": "ground",
           "tileSize": 32,
@@ -8521,11 +8565,33 @@
         "type": "number",
         "value": 0.0
       }
+    },
+    {
+      "id": 25,
+      "name": "rewards",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
+    },
+    {
+      "id": 26,
+      "name": "charge",
+      "scope": {
+        "kind": "global"
+      },
+      "value": {
+        "type": "number",
+        "value": 0.0
+      }
     }
   ],
   "behaviours": [
     {
-      "id": 39,
+      "id": 55,
       "name": "Top-down Game Rules",
       "owner": null,
       "cards": [
@@ -8618,25 +8684,9 @@
       ]
     },
     {
-      "id": 40,
+      "id": 56,
       "name": "Hero 1 Respawn",
-      "owner": 29,
-      "cards": [
-        {
-          "trigger": {
-            "type": "onHealthZero"
-          },
-          "action": {
-            "type": "changeScene",
-            "scene": 25
-          }
-        }
-      ]
-    },
-    {
-      "id": 41,
-      "name": "Hero 2 Respawn",
-      "owner": 34,
+      "owner": 31,
       "cards": [
         {
           "trigger": {
@@ -8650,9 +8700,25 @@
       ]
     },
     {
-      "id": 42,
+      "id": 57,
+      "name": "Hero 2 Respawn",
+      "owner": 36,
+      "cards": [
+        {
+          "trigger": {
+            "type": "onHealthZero"
+          },
+          "action": {
+            "type": "changeScene",
+            "scene": 29
+          }
+        }
+      ]
+    },
+    {
+      "id": 58,
       "name": "Warden Opening Shot",
-      "owner": 35,
+      "owner": 37,
       "cards": [
         {
           "trigger": {
@@ -8660,16 +8726,16 @@
           },
           "action": {
             "type": "shootAtPlayer",
-            "entity": 38,
+            "entity": 40,
             "speed": 200.0
           }
         }
       ]
     },
     {
-      "id": 43,
+      "id": 59,
       "name": "Bullet Impact",
-      "owner": 38,
+      "owner": 40,
       "cards": [
         {
           "trigger": {
@@ -8683,9 +8749,9 @@
       ]
     },
     {
-      "id": 44,
+      "id": 60,
       "name": "Village Door",
-      "owner": 33,
+      "owner": 35,
       "cards": [
         {
           "trigger": {
@@ -8694,7 +8760,7 @@
           },
           "action": {
             "type": "changeSceneIf",
-            "scene": 27,
+            "scene": 29,
             "variable": 10,
             "atLeast": 1.0,
             "consume": false
@@ -8703,9 +8769,9 @@
       ]
     },
     {
-      "id": 45,
+      "id": 61,
       "name": "Vault Treasure",
-      "owner": 37,
+      "owner": 39,
       "cards": [
         {
           "trigger": {
@@ -8766,12 +8832,12 @@
   ],
   "uiScreens": [
     {
-      "id": 46,
+      "id": 62,
       "name": "HUD",
       "kind": "hud",
       "widgets": [
         {
-          "id": 52,
+          "id": 68,
           "name": "hearts",
           "kind": "bar",
           "x": 24.0,
@@ -8792,7 +8858,7 @@
           "maxValue": 5.0
         },
         {
-          "id": 53,
+          "id": 69,
           "name": "keys",
           "kind": "text",
           "x": 24.0,
@@ -8814,7 +8880,7 @@
           "visible": true
         },
         {
-          "id": 54,
+          "id": 70,
           "name": "quest",
           "kind": "text",
           "x": 0.0,
@@ -8834,12 +8900,12 @@
       ]
     },
     {
-      "id": 47,
+      "id": 63,
       "name": "Main Menu",
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 55,
+          "id": 71,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -8857,7 +8923,7 @@
           "visible": true
         },
         {
-          "id": 56,
+          "id": 72,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -8875,7 +8941,7 @@
           "visible": true
         },
         {
-          "id": 57,
+          "id": 73,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -8893,7 +8959,7 @@
           "visible": true
         },
         {
-          "id": 58,
+          "id": 74,
           "name": "open-settings",
           "kind": "button",
           "x": 0.0,
@@ -8905,7 +8971,7 @@
           "textEn": "Settings",
           "action": {
             "type": "openScreen",
-            "screen": 51
+            "screen": 67
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -8914,12 +8980,12 @@
       ]
     },
     {
-      "id": 48,
+      "id": 64,
       "name": "Pause",
       "kind": "pause",
       "widgets": [
         {
-          "id": 59,
+          "id": 75,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -8937,7 +9003,7 @@
           "visible": true
         },
         {
-          "id": 60,
+          "id": 76,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -8955,7 +9021,7 @@
           "visible": true
         },
         {
-          "id": 61,
+          "id": 77,
           "name": "restart",
           "kind": "button",
           "x": 0.0,
@@ -8973,7 +9039,7 @@
           "visible": true
         },
         {
-          "id": 62,
+          "id": 78,
           "name": "pause-menu",
           "kind": "button",
           "x": 0.0,
@@ -8985,7 +9051,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 47
+            "screen": 63
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -8994,12 +9060,12 @@
       ]
     },
     {
-      "id": 49,
+      "id": 65,
       "name": "Win",
       "kind": "win",
       "widgets": [
         {
-          "id": 63,
+          "id": 79,
           "name": "win-title",
           "kind": "text",
           "x": 0.0,
@@ -9017,7 +9083,7 @@
           "visible": true
         },
         {
-          "id": 64,
+          "id": 80,
           "name": "win-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -9035,7 +9101,7 @@
           "visible": true
         },
         {
-          "id": 65,
+          "id": 81,
           "name": "replay",
           "kind": "button",
           "x": 0.0,
@@ -9053,7 +9119,7 @@
           "visible": true
         },
         {
-          "id": 66,
+          "id": 82,
           "name": "win-menu",
           "kind": "button",
           "x": 0.0,
@@ -9065,7 +9131,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 47
+            "screen": 63
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -9074,12 +9140,12 @@
       ]
     },
     {
-      "id": 50,
+      "id": 66,
       "name": "Lose",
       "kind": "lose",
       "widgets": [
         {
-          "id": 67,
+          "id": 83,
           "name": "lose-title",
           "kind": "text",
           "x": 0.0,
@@ -9097,7 +9163,7 @@
           "visible": true
         },
         {
-          "id": 68,
+          "id": 84,
           "name": "retry",
           "kind": "button",
           "x": 0.0,
@@ -9115,7 +9181,7 @@
           "visible": true
         },
         {
-          "id": 69,
+          "id": 85,
           "name": "lose-menu",
           "kind": "button",
           "x": 0.0,
@@ -9127,7 +9193,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 47
+            "screen": 63
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -9136,12 +9202,12 @@
       ]
     },
     {
-      "id": 51,
+      "id": 67,
       "name": "Settings",
       "kind": "settings",
       "widgets": [
         {
-          "id": 70,
+          "id": 86,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -9159,7 +9225,7 @@
           "visible": true
         },
         {
-          "id": 71,
+          "id": 87,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -9177,7 +9243,7 @@
           "visible": true
         },
         {
-          "id": 72,
+          "id": 88,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -9195,7 +9261,7 @@
           "visible": true
         },
         {
-          "id": 73,
+          "id": 89,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -9213,7 +9279,7 @@
           "visible": true
         },
         {
-          "id": 74,
+          "id": 90,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,
@@ -9231,6 +9297,150 @@
           "visible": true
         }
       ]
+    }
+  ],
+  "dialogues": [
+    {
+      "id": 45,
+      "name": "Village Elder",
+      "start": 46,
+      "nodes": [
+        {
+          "id": 46,
+          "speaker": "Elder",
+          "textFa": "سلام مسافر! برای باز کردن دره به کلید چمن‌زار نیاز داری. این معجون و شمشیر رو بردار.",
+          "textEn": "Hello, traveler! You need the Grove key to open the vault. Take this potion and blade.",
+          "choices": [
+            {
+              "id": 47,
+              "textFa": "مأموریت رو قبول می‌کنم",
+              "textEn": "I'll take the quest",
+              "next": 50,
+              "effects": [
+                {
+                  "type": "startQuest",
+                  "quest": 44
+                },
+                {
+                  "type": "giveItem",
+                  "item": 41,
+                  "count": 2
+                },
+                {
+                  "type": "giveItem",
+                  "item": 42,
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "id": 49,
+              "textFa": "کلید رو پیدا کردم",
+              "textEn": "I found the key",
+              "next": 52,
+              "condition": {
+                "type": "variableAtLeast",
+                "variable": 10,
+                "atLeast": 1.0
+              },
+              "effects": [
+                {
+                  "type": "completeQuest",
+                  "quest": 44
+                },
+                {
+                  "type": "giveItem",
+                  "item": 43,
+                  "count": 1
+                }
+              ]
+            },
+            {
+              "id": 48,
+              "textFa": "فقط از این‌جا رد می‌شم",
+              "textEn": "Just passing through"
+            }
+          ]
+        },
+        {
+          "id": 50,
+          "speaker": "Elder",
+          "textFa": "کلید توی چمن‌زار، سمت راست دهکده‌ست. مراقب اسلایم‌ها باش!",
+          "textEn": "The key is in the meadow to the right of the village. Watch out for slimes!",
+          "choices": [
+            {
+              "id": 51,
+              "textFa": "باشه، می‌رم",
+              "textEn": "On my way"
+            }
+          ]
+        },
+        {
+          "id": 52,
+          "speaker": "Elder",
+          "textFa": "آفرین! دره باز شده؛ این مهر رو هم بردار و برو سراغ گنج.",
+          "textEn": "Well done! The vault is open — take this seal and claim the treasure.",
+          "choices": [
+            {
+              "id": 53,
+              "textFa": "ممنون",
+              "textEn": "Thanks"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "quests": [
+    {
+      "id": 44,
+      "nameFa": "کلید دره",
+      "nameEn": "The Grove Key",
+      "steps": [
+        {
+          "textFa": "کلید چمن‌زار رو بردار",
+          "textEn": "Pick up the Grove key",
+          "variable": 10,
+          "target": 1.0
+        }
+      ],
+      "rewardVariable": 25,
+      "rewardAmount": 50.0,
+      "rewardItem": 41,
+      "rewardItemCount": 1
+    }
+  ],
+  "items": [
+    {
+      "id": 41,
+      "nameFa": "معجون نیرو",
+      "nameEn": "Energy Potion",
+      "descriptionFa": "کمی انرژی برمی‌گردونه و نیروی بازی رو زیاد می‌کنه.",
+      "descriptionEn": "Restores a little energy and tops up your charge.",
+      "kind": "consumable",
+      "stackMax": 5,
+      "useVariable": 26,
+      "useAmount": 5.0
+    },
+    {
+      "id": 42,
+      "nameFa": "شمشیر دهکده",
+      "nameEn": "Village Blade",
+      "descriptionFa": "شمشیر سادهٔ دهکده؛ برای شروع ماجراجویی خوبه.",
+      "descriptionEn": "A plain village blade to start the adventure.",
+      "kind": "equip",
+      "stackMax": 1,
+      "useAmount": 0.0
+    },
+    {
+      "id": 43,
+      "nameFa": "مهر گنج",
+      "nameEn": "Vault Seal",
+      "descriptionFa": "نشانهٔ گنج دره؛ جایی مصرف نمی‌شه.",
+      "descriptionEn": "A token of the vault treasure; kept as a key item.",
+      "kind": "key",
+      "stackMax": 1,
+      "useAmount": 0.0
     }
   ]
 }

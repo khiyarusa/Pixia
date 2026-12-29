@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 15;
+pub const ABI_VERSION: u32 = 16;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -264,6 +264,100 @@ pub extern "C" fn pixia_runtime_set_quality(low: u32) {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_hit_stop_ticks() -> u32 {
     with_engine(|| 0, |engine| engine.hit_stop_ticks())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_story_json() -> *mut u8 {
+    let text = ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.story_state_json(),
+        None => "{\"dialogue\":null,\"prompt\":null,\"quests\":[],\"inventory\":[]}".to_string(),
+    });
+    let mut out = Vec::with_capacity(4 + text.len());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(text.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+/// # Safety
+/// `ptr` must come from `pixia_runtime_story_json` or `pixia_runtime_story_save_json`
+/// and `len` must be 4 + payload len.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_story_free(ptr: *mut u8, len: usize) {
+    if ptr.is_null() {
+        return;
+    }
+    let slice = std::ptr::slice_from_raw_parts_mut(ptr, len);
+    unsafe {
+        drop(Box::from_raw(slice));
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_story_save_json() -> *mut u8 {
+    let text = ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.export_story_state(),
+        None => "{}".to_string(),
+    });
+    let mut out = Vec::with_capacity(4 + text.len());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(text.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Restores a story save snapshot from `pixia_alloc` JSON. Consumes input.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_story_load_json(ptr: *mut u8, len: usize) -> u32 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let Ok(text) = std::str::from_utf8(&input_box) else {
+        return 0;
+    };
+    ENGINE.with(|cell| match cell.borrow_mut().as_mut() {
+        Some(engine) => u32::from(engine.import_story_state(text)),
+        None => 0,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_interact() -> u32 {
+    with_engine(|| 0, |engine| engine.interact())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_dialogue_advance() -> u32 {
+    with_engine(|| 0, |engine| engine.dialogue_advance())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_dialogue_choose(choice_index: u32) -> u32 {
+    with_engine(|| 0, |engine| engine.dialogue_choose(choice_index))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_dialogue_close() -> u32 {
+    with_engine(|| 0, |engine| engine.dialogue_close())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_item_use(index: u32) -> u32 {
+    with_engine(|| 0, |engine| engine.item_use(index))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_item_equip(index: u32) -> u32 {
+    with_engine(|| 0, |engine| engine.item_equip(index))
 }
 
 #[cfg(target_arch = "wasm32")]

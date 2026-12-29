@@ -9,15 +9,17 @@ use pixia_compiler::{
 };
 use pixia_ir::{
     default_tile_properties, AiPreset, Animation, AnimationCondition, BehaviourAction,
-    BehaviourTrigger, BodyKind, BossPhase, Component, Id, LoopMode, ParticlePreset, Project,
-    TileLayerKind, TileProperties, VariableOp, VariableValue, WeatherKind, WeatherSettings,
+    BehaviourTrigger, BodyKind, BossPhase, Component, DialogueCondition, DialogueEffect, Id,
+    LoopMode, ParticlePreset, Project, TileLayerKind, TileProperties, VariableOp, VariableValue,
+    WeatherKind, WeatherSettings,
 };
 use pixia_physics::{
     BodyConfig, BulletHit, BulletPool, CrumbleConfig, MotorConfig, PlatformConfig, PuzzleDef,
     PuzzleGame, RunnerConfig, ShooterTarget, SimBodyKind, SimEntity, SimEvent, SimEventKind,
-    Simulation, Team, TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT,
-    LAYER_TRIGGER, TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT,
-    TILE_SLOPE_RIGHT, TILE_SOLID, TILE_SPRING, TILE_TRIGGER, TILE_WATER,
+    Simulation, Team, TileMapCollision, TopDownConfig, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT,
+    ACTION_UP, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER, TILE_HAZARD, TILE_ICE,
+    TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID, TILE_SPRING,
+    TILE_TRIGGER, TILE_WATER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -1098,6 +1100,29 @@ pub struct RuntimeEngine {
     opacity_tweens: Vec<OpacityTweenRuntime>,
     scale_tweens: Vec<ScaleTweenRuntime>,
     squash_runtime: Vec<SquashRuntime>,
+    story_dialogue: Option<(usize, usize)>,
+    story_quest_active: Vec<bool>,
+    story_quest_done: Vec<bool>,
+    story_inventory: Vec<u32>,
+    story_equipped: Vec<bool>,
+    story_prompt_npc: Option<Id>,
+    story_facing: (f32, f32),
+}
+
+/// Serializable quest/inventory contract for the stage 28 save system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorySaveState {
+    #[serde(default)]
+    pub variables: Vec<VariableValue>,
+    #[serde(default)]
+    pub quest_active: Vec<bool>,
+    #[serde(default)]
+    pub quest_done: Vec<bool>,
+    #[serde(default)]
+    pub inventory: Vec<u32>,
+    #[serde(default)]
+    pub equipped: Vec<bool>,
 }
 
 impl RuntimeEngine {
@@ -1129,6 +1154,8 @@ impl RuntimeEngine {
         let variables: Vec<VariableValue> =
             data.variables.iter().map(|var| var.value.clone()).collect();
         let variable_ids: Vec<Id> = data.variables.iter().map(|var| var.id).collect();
+        let quest_slots = data.quests.len();
+        let item_slots = data.items.len();
         let behaviours = data.behaviours.clone();
         let timer_slots: usize = behaviours.iter().map(|item| item.rules.len()).sum();
         let mut engine = Self {
@@ -1203,6 +1230,13 @@ impl RuntimeEngine {
             opacity_tweens: Vec::new(),
             scale_tweens: Vec::new(),
             squash_runtime: Vec::new(),
+            story_dialogue: None,
+            story_quest_active: vec![false; quest_slots],
+            story_quest_done: vec![false; quest_slots],
+            story_inventory: vec![0; item_slots],
+            story_equipped: vec![false; item_slots],
+            story_prompt_npc: None,
+            story_facing: (1.0, 0.0),
         };
         engine.setup_runner();
         engine.setup_puzzle();
@@ -1217,6 +1251,8 @@ impl RuntimeEngine {
         // OnStart scene changes are recorded but do not replace the initial
         // world until a gameplay trigger changes scenes.
         engine.pending_scene = None;
+        engine.update_quests();
+        engine.update_interaction_prompt();
         engine
     }
 
@@ -2664,6 +2700,11 @@ impl RuntimeEngine {
         if self.paused {
             return self.sim.tick_hash();
         }
+        if self.story_dialogue.is_some() {
+            self.update_effects();
+            self.update_camera();
+            return self.sim.tick_hash();
+        }
         if self.hit_stop_ticks > 0 {
             self.hit_stop_ticks -= 1;
             self.update_camera();
@@ -2683,6 +2724,7 @@ impl RuntimeEngine {
         let current = self.input_mask;
         self.prev_input_mask = current;
         self.sim.step();
+        self.update_story_facing();
         let events: Vec<SimEvent> = self.sim.events().to_vec();
         for event in &events {
             self.process_event(*event);
@@ -2724,6 +2766,8 @@ impl RuntimeEngine {
         self.update_effects();
         self.update_camera();
         self.update_animations();
+        self.update_quests();
+        self.update_interaction_prompt();
         self.sim.tick_hash()
     }
 
@@ -3942,6 +3986,8 @@ impl RuntimeEngine {
         self.sim.set_input(0);
         self.damage_cooldown = 0;
         self.paused = false;
+        self.story_dialogue = None;
+        self.story_prompt_npc = None;
         self.rng_state = self.seed ^ 0x9e37_79b9_7f4a_7c15 ^ scene_index as u64;
         self.rule_depth = 0;
         self.pending_triggers.clear();
@@ -3968,6 +4014,8 @@ impl RuntimeEngine {
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
         self.pending_scene = None;
+        self.update_quests();
+        self.update_interaction_prompt();
     }
 
     fn reset_camera(&mut self) {
@@ -5424,6 +5472,583 @@ impl RuntimeEngine {
                     .map(|(_, _, max)| *max)
             })
             .unwrap_or(0.0)
+    }
+
+    fn story_numeric(&self, variable: Id) -> f32 {
+        let Some(index) = self.variable_ids.iter().position(|id| *id == variable) else {
+            return 0.0;
+        };
+        match self.variables.get(index) {
+            Some(VariableValue::Number(value)) => *value,
+            _ => 0.0,
+        }
+    }
+
+    fn add_story_numeric(&mut self, variable: Id, delta: f32) {
+        let current = self.story_numeric(variable);
+        let next = current + delta;
+        if next.is_finite() {
+            self.set_numeric_variable(variable, next);
+        }
+    }
+
+    fn give_story_item(&mut self, item_id: Id, count: u32) {
+        let Some(index) = self.data.items.iter().position(|item| item.id == item_id) else {
+            return;
+        };
+        let max = self
+            .data
+            .items
+            .get(index)
+            .map(|item| item.stack_max)
+            .unwrap_or(1)
+            .max(1);
+        if let Some(slot) = self.story_inventory.get_mut(index) {
+            *slot = slot.saturating_add(count).min(max);
+        }
+    }
+
+    fn complete_quest(&mut self, index: usize) {
+        if self.story_quest_done.get(index).copied().unwrap_or(true) {
+            return;
+        }
+        if let Some(slot) = self.story_quest_done.get_mut(index) {
+            *slot = true;
+        }
+        if let Some(slot) = self.story_quest_active.get_mut(index) {
+            *slot = false;
+        }
+        let Some(quest) = self.data.quests.get(index).cloned() else {
+            return;
+        };
+        self.add_story_numeric(quest.reward_variable, quest.reward_amount);
+        if let Some(item) = quest.reward_item {
+            self.give_story_item(item, quest.reward_item_count);
+        }
+    }
+
+    fn apply_story_effect(&mut self, effect: &DialogueEffect) {
+        match effect {
+            DialogueEffect::AddVariable { variable, amount } => {
+                self.add_story_numeric(*variable, *amount);
+            }
+            DialogueEffect::SetVariable { variable, value } => {
+                self.set_numeric_variable(*variable, *value);
+            }
+            DialogueEffect::GiveItem { item, count } => {
+                self.give_story_item(*item, *count);
+            }
+            DialogueEffect::StartQuest { quest } => {
+                if let Some(index) = self.data.quests.iter().position(|item| item.id == *quest) {
+                    if !self.story_quest_done.get(index).copied().unwrap_or(false) {
+                        if let Some(slot) = self.story_quest_active.get_mut(index) {
+                            *slot = true;
+                        }
+                    }
+                }
+            }
+            DialogueEffect::CompleteQuest { quest } => {
+                if let Some(index) = self.data.quests.iter().position(|item| item.id == *quest) {
+                    self.complete_quest(index);
+                }
+            }
+        }
+    }
+
+    fn dialogue_condition_met(&self, condition: &DialogueCondition) -> bool {
+        match condition {
+            DialogueCondition::VariableAtLeast { variable, at_least } => {
+                self.story_numeric(*variable) + 1e-4 >= *at_least
+            }
+            DialogueCondition::HasItem { item, count } => {
+                self.data
+                    .items
+                    .iter()
+                    .position(|entry| entry.id == *item)
+                    .and_then(|index| self.story_inventory.get(index).copied())
+                    .unwrap_or(0)
+                    >= *count
+            }
+        }
+    }
+
+    fn update_quests(&mut self) {
+        let mut completed = Vec::new();
+        for (index, quest) in self.data.quests.iter().enumerate() {
+            if self.story_quest_done.get(index).copied().unwrap_or(false)
+                || !self.story_quest_active.get(index).copied().unwrap_or(false)
+            {
+                continue;
+            }
+            if quest
+                .steps
+                .iter()
+                .all(|step| self.story_numeric(step.variable) + 1e-4 >= step.target)
+            {
+                completed.push(index);
+            }
+        }
+        for index in completed {
+            self.complete_quest(index);
+        }
+    }
+
+    fn update_story_facing(&mut self) {
+        let mask = self.input_mask;
+        let mut fx = 0.0_f32;
+        let mut fy = 0.0_f32;
+        if mask & ACTION_LEFT != 0 {
+            fx -= 1.0;
+        }
+        if mask & ACTION_RIGHT != 0 {
+            fx += 1.0;
+        }
+        if mask & ACTION_UP != 0 {
+            fy -= 1.0;
+        }
+        if mask & ACTION_DOWN != 0 {
+            fy += 1.0;
+        }
+        if fx == 0.0 && fy == 0.0 {
+            if let Some(player) = self
+                .player_id
+                .and_then(|id| self.sim.entities().iter().find(|entity| entity.id == id))
+            {
+                if player.vx.abs() + player.vy.abs() > 8.0 {
+                    fx = player.vx;
+                    fy = player.vy;
+                }
+            }
+        }
+        let length = (fx * fx + fy * fy).sqrt();
+        if length > 0.001 {
+            self.story_facing = (fx / length, fy / length);
+        }
+    }
+
+    fn update_interaction_prompt(&mut self) {
+        self.story_prompt_npc = None;
+        if self.story_dialogue.is_some() {
+            return;
+        }
+        let Some(player_id) = self.player_id else {
+            return;
+        };
+        let Some((px, py, pw, ph)) = self.sim.entity_bounds(player_id) else {
+            return;
+        };
+        let pcx = px + pw * 0.5;
+        let pcy = py + ph * 0.5;
+        let Some(scene) = self.data.scenes.get(self.active_scene) else {
+            return;
+        };
+        let facing = self.story_facing;
+        let mut best: Option<(f32, Id)> = None;
+        for entity in &scene.entities {
+            let Some(Component::Npc(npc)) = entity
+                .components
+                .iter()
+                .find(|component| matches!(component, Component::Npc(_)))
+            else {
+                continue;
+            };
+            let center = self
+                .sim
+                .entity_bounds(entity.id)
+                .map(|(x, y, w, h)| (x + w * 0.5, y + h * 0.5))
+                .or_else(|| {
+                    entity.components.iter().find_map(|component| {
+                        if let Component::Transform(transform) = component {
+                            Some((transform.x + 16.0, transform.y + 16.0))
+                        } else {
+                            None
+                        }
+                    })
+                });
+            let Some((ncx, ncy)) = center else {
+                continue;
+            };
+            let dx = ncx - pcx;
+            let dy = ncy - pcy;
+            let distance = (dx * dx + dy * dy).sqrt();
+            if distance > npc.range.max(8.0) {
+                continue;
+            }
+            let dot = if distance > 0.001 {
+                (dx * facing.0 + dy * facing.1) / distance
+            } else {
+                1.0
+            };
+            if dot < 0.35 {
+                continue;
+            }
+            if best.is_none_or(|(best_distance, _)| distance < best_distance) {
+                best = Some((distance, entity.id));
+            }
+        }
+        self.story_prompt_npc = best.map(|(_, id)| id);
+    }
+
+    /// Opens the facing NPC's dialogue (stage 27). Returns 1 when dialogue opens.
+    pub fn interact(&mut self) -> u32 {
+        if self.story_dialogue.is_some() {
+            return 0;
+        }
+        let Some(npc_id) = self.story_prompt_npc else {
+            return 0;
+        };
+        let Some(scene) = self.data.scenes.get(self.active_scene) else {
+            return 0;
+        };
+        let Some(entity) = scene.entities.iter().find(|entity| entity.id == npc_id) else {
+            return 0;
+        };
+        let Some(Component::Npc(npc)) = entity
+            .components
+            .iter()
+            .find(|component| matches!(component, Component::Npc(_)))
+        else {
+            return 0;
+        };
+        let Some(dialogue_index) = self
+            .data
+            .dialogues
+            .iter()
+            .position(|dialogue| dialogue.id == npc.dialogue)
+        else {
+            return 0;
+        };
+        let Some(start) = self.data.dialogues[dialogue_index].start else {
+            return 0;
+        };
+        let Some(node_index) = self.data.dialogues[dialogue_index]
+            .nodes
+            .iter()
+            .position(|node| node.id == start)
+        else {
+            return 0;
+        };
+        self.story_dialogue = Some((dialogue_index, node_index));
+        self.story_prompt_npc = None;
+        1
+    }
+
+    /// Advances a non-choice dialogue node. Returns 1 moved, 2 closed, 0 blocked.
+    pub fn dialogue_advance(&mut self) -> u32 {
+        let Some((dialogue_index, node_index)) = self.story_dialogue else {
+            return 0;
+        };
+        let Some(dialogue) = self.data.dialogues.get(dialogue_index) else {
+            self.story_dialogue = None;
+            return 2;
+        };
+        let Some(node) = dialogue.nodes.get(node_index) else {
+            self.story_dialogue = None;
+            return 2;
+        };
+        if !node.choices.is_empty() {
+            return 0;
+        }
+        if let Some(next) = node.next {
+            if let Some(next_index) = dialogue.nodes.iter().position(|item| item.id == next) {
+                self.story_dialogue = Some((dialogue_index, next_index));
+                return 1;
+            }
+        }
+        self.story_dialogue = None;
+        self.update_interaction_prompt();
+        2
+    }
+
+    /// Chooses a visible dialogue choice by original index. Returns 1 on success.
+    pub fn dialogue_choose(&mut self, choice_index: u32) -> u32 {
+        let Some((dialogue_index, node_index)) = self.story_dialogue else {
+            return 0;
+        };
+        let Some(choice) = self
+            .data
+            .dialogues
+            .get(dialogue_index)
+            .and_then(|dialogue| dialogue.nodes.get(node_index))
+            .and_then(|node| node.choices.get(choice_index as usize))
+            .cloned()
+        else {
+            return 0;
+        };
+        if let Some(condition) = &choice.condition {
+            if !self.dialogue_condition_met(condition) {
+                return 0;
+            }
+        }
+        for effect in &choice.effects {
+            self.apply_story_effect(effect);
+        }
+        if let Some(next) = choice.next {
+            let next_index = self.data.dialogues[dialogue_index]
+                .nodes
+                .iter()
+                .position(|node| node.id == next);
+            if let Some(next_index) = next_index {
+                self.story_dialogue = Some((dialogue_index, next_index));
+            } else {
+                self.story_dialogue = None;
+            }
+        } else {
+            self.story_dialogue = None;
+        }
+        self.update_quests();
+        self.update_interaction_prompt();
+        1
+    }
+
+    /// Closes the active dialogue. Returns 1 when a dialogue was active.
+    pub fn dialogue_close(&mut self) -> u32 {
+        if self.story_dialogue.take().is_none() {
+            return 0;
+        }
+        self.update_interaction_prompt();
+        1
+    }
+
+    /// Uses a consumable item stack: consumes one and applies its use variable.
+    pub fn item_use(&mut self, index: u32) -> u32 {
+        let Some(item) = self.data.items.get(index as usize).cloned() else {
+            return 0;
+        };
+        if item.kind != pixia_ir::ItemKind::Consumable {
+            return 0;
+        }
+        if self
+            .story_inventory
+            .get(index as usize)
+            .copied()
+            .unwrap_or(0)
+            == 0
+        {
+            return 0;
+        }
+        if let Some(slot) = self.story_inventory.get_mut(index as usize) {
+            *slot -= 1;
+        }
+        if let Some(variable) = item.use_variable {
+            self.add_story_numeric(variable, item.use_amount);
+        }
+        self.update_quests();
+        1
+    }
+
+    /// Toggles an equip item (only one equipped item at a time).
+    pub fn item_equip(&mut self, index: u32) -> u32 {
+        let Some(item) = self.data.items.get(index as usize).cloned() else {
+            return 0;
+        };
+        if item.kind != pixia_ir::ItemKind::Equip {
+            return 0;
+        }
+        if self
+            .story_inventory
+            .get(index as usize)
+            .copied()
+            .unwrap_or(0)
+            == 0
+        {
+            return 0;
+        }
+        let currently = self
+            .story_equipped
+            .get(index as usize)
+            .copied()
+            .unwrap_or(false);
+        self.story_equipped.fill(false);
+        if let Some(slot) = self.story_equipped.get_mut(index as usize) {
+            *slot = !currently;
+        }
+        1
+    }
+
+    /// Live story presentation payload for the preview/export overlays.
+    pub fn story_state_json(&self) -> String {
+        let dialogue = self
+            .story_dialogue
+            .and_then(|(dialogue_index, node_index)| {
+                let dialogue = self.data.dialogues.get(dialogue_index)?;
+                let node = dialogue.nodes.get(node_index)?;
+                let choices: Vec<serde_json::Value> = node
+                    .choices
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, choice)| {
+                        choice
+                            .condition
+                            .as_ref()
+                            .is_none_or(|condition| self.dialogue_condition_met(condition))
+                    })
+                    .map(|(index, choice)| {
+                        serde_json::json!({
+                            "index": index,
+                            "textFa": choice.text_fa,
+                            "textEn": choice.text_en,
+                        })
+                    })
+                    .collect();
+                Some(serde_json::json!({
+                    "dialogueId": dialogue.id.raw(),
+                    "dialogueName": dialogue.name,
+                    "nodeId": node.id.raw(),
+                    "speaker": node.speaker,
+                    "textFa": node.text_fa,
+                    "textEn": node.text_en,
+                    "choices": choices,
+                    "hasNext": node.next.is_some(),
+                }))
+            })
+            .unwrap_or(serde_json::Value::Null);
+        let prompt = self
+            .story_prompt_npc
+            .and_then(|npc_id| {
+                let scene = self.data.scenes.get(self.active_scene)?;
+                let entity = scene.entities.iter().find(|entity| entity.id == npc_id)?;
+                let npc = entity.components.iter().find_map(|component| {
+                    if let Component::Npc(npc) = component {
+                        Some(npc)
+                    } else {
+                        None
+                    }
+                })?;
+                Some(serde_json::json!({
+                    "npcId": npc_id.raw(),
+                    "promptFa": npc.prompt_fa,
+                    "promptEn": npc.prompt_en,
+                }))
+            })
+            .unwrap_or(serde_json::Value::Null);
+        let quests: Vec<serde_json::Value> = self
+            .data
+            .quests
+            .iter()
+            .enumerate()
+            .map(|(index, quest)| {
+                let done = self.story_quest_done.get(index).copied().unwrap_or(false);
+                let active = self.story_quest_active.get(index).copied().unwrap_or(false);
+                let state = if done {
+                    "done"
+                } else if active {
+                    "active"
+                } else {
+                    "inactive"
+                };
+                let steps: Vec<serde_json::Value> = quest
+                    .steps
+                    .iter()
+                    .map(|step| {
+                        let current = self.story_numeric(step.variable);
+                        serde_json::json!({
+                            "textFa": step.text_fa,
+                            "textEn": step.text_en,
+                            "current": current,
+                            "target": step.target,
+                            "done": current + 1e-4 >= step.target,
+                        })
+                    })
+                    .collect();
+                serde_json::json!({
+                    "index": index,
+                    "id": quest.id.raw(),
+                    "nameFa": quest.name_fa,
+                    "nameEn": quest.name_en,
+                    "state": state,
+                    "steps": steps,
+                })
+            })
+            .collect();
+        let inventory: Vec<serde_json::Value> = self
+            .data
+            .items
+            .iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let count = self.story_inventory.get(index).copied().unwrap_or(0);
+                let equipped = self.story_equipped.get(index).copied().unwrap_or(false);
+                serde_json::json!({
+                    "index": index,
+                    "itemId": item.id.raw(),
+                    "nameFa": item.name_fa,
+                    "nameEn": item.name_en,
+                    "descriptionFa": item.description_fa,
+                    "descriptionEn": item.description_en,
+                    "kind": item.kind.as_str(),
+                    "count": count,
+                    "stackMax": item.stack_max,
+                    "equipped": equipped,
+                    "usable": item.kind == pixia_ir::ItemKind::Consumable && count > 0,
+                    "equippable": item.kind == pixia_ir::ItemKind::Equip && count > 0,
+                })
+            })
+            .collect();
+        let active_quests = self
+            .story_quest_active
+            .iter()
+            .filter(|active| **active)
+            .count();
+        serde_json::json!({
+            "dialogue": dialogue,
+            "prompt": prompt,
+            "quests": quests,
+            "inventory": inventory,
+            "activeQuests": active_quests,
+            "ownedItems": self.story_inventory.iter().filter(|count| **count > 0).count(),
+        })
+        .to_string()
+    }
+
+    /// Exports quest/inventory/variable state for the stage 28 save system.
+    pub fn export_story_state(&self) -> String {
+        let state = StorySaveState {
+            variables: self.variables.clone(),
+            quest_active: self.story_quest_active.clone(),
+            quest_done: self.story_quest_done.clone(),
+            inventory: self.story_inventory.clone(),
+            equipped: self.story_equipped.clone(),
+        };
+        serde_json::to_string(&state).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    /// Restores a previously exported story state (stage 28 contract).
+    pub fn import_story_state(&mut self, json: &str) -> bool {
+        let Ok(state) = serde_json::from_str::<StorySaveState>(json) else {
+            return false;
+        };
+        for (index, value) in state.variables.into_iter().enumerate() {
+            if let Some(slot) = self.variables.get_mut(index) {
+                *slot = value;
+            }
+        }
+        let quest_slots = self.data.quests.len();
+        self.story_quest_active = (0..quest_slots)
+            .map(|index| state.quest_active.get(index).copied().unwrap_or(false))
+            .collect();
+        self.story_quest_done = (0..quest_slots)
+            .map(|index| state.quest_done.get(index).copied().unwrap_or(false))
+            .collect();
+        let item_slots = self.data.items.len();
+        self.story_inventory = (0..item_slots)
+            .map(|index| {
+                let max = self
+                    .data
+                    .items
+                    .get(index)
+                    .map(|item| item.stack_max)
+                    .unwrap_or(1)
+                    .max(1);
+                state.inventory.get(index).copied().unwrap_or(0).min(max)
+            })
+            .collect();
+        self.story_equipped = (0..item_slots)
+            .map(|index| state.equipped.get(index).copied().unwrap_or(false))
+            .collect();
+        self.update_quests();
+        self.update_interaction_prompt();
+        true
     }
 
     pub fn is_paused(&self) -> bool {

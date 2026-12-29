@@ -1,7 +1,7 @@
 export type Lang = 'fa' | 'en';
 export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
-export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'ai';
+export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'ai';
 export type AiPresetId = 'patrol' | 'chase' | 'flee' | 'guard' | 'shoot' | 'leap';
 export type ParticlePresetId = 'explosion' | 'sparkle' | 'dust' | 'rain' | 'snow' | 'fireflies';
 export type WeatherKindId = 'none' | 'rain' | 'snow' | 'fireflies';
@@ -153,6 +153,116 @@ export interface EffectsUiCopy {
   weatherIntensity: string;
   weatherWind: string;
   weatherKinds: Record<WeatherKindId, string>;
+}
+
+export type StoryTabId = 'dialogue' | 'quests' | 'inventory';
+export type ItemKindId = 'consumable' | 'equip' | 'key';
+
+export interface StoryUiCopy {
+  title: string;
+  subtitle: string;
+  tabs: Record<StoryTabId, string>;
+  newDialogue: string;
+  deleteDialogue: string;
+  dialogueName: string;
+  startNode: string;
+  addNode: string;
+  deleteNode: string;
+  speaker: string;
+  textFa: string;
+  textEn: string;
+  nextNode: string;
+  noNext: string;
+  choices: string;
+  addChoice: string;
+  deleteChoice: string;
+  choiceFa: string;
+  choiceEn: string;
+  condition: string;
+  conditionNone: string;
+  conditionVariable: string;
+  conditionItem: string;
+  conditionThreshold: string;
+  conditionCount: string;
+  effects: string;
+  addEffect: string;
+  removeEffect: string;
+  effectVariable: string;
+  effectItem: string;
+  effectQuest: string;
+  effectAmount: string;
+  effectCount: string;
+  effectValue: string;
+  effectAddVariable: string;
+  effectSetVariable: string;
+  effectGiveItem: string;
+  effectStartQuest: string;
+  effectCompleteQuest: string;
+  previewTitle: string;
+  previewHint: string;
+  previewRestart: string;
+  previewDoneLabel: string;
+  warningsTitle: string;
+  noWarnings: string;
+  npcTitle: string;
+  npcHint: string;
+  npcNoEntity: string;
+  npcAdd: string;
+  npcRemove: string;
+  npcDialogue: string;
+  npcPromptFa: string;
+  npcPromptEn: string;
+  npcRange: string;
+  npcAttached: string;
+  questsTitle: string;
+  questsHint: string;
+  newQuest: string;
+  deleteQuest: string;
+  questNameFa: string;
+  questNameEn: string;
+  stepsTitle: string;
+  addStep: string;
+  deleteStep: string;
+  stepFa: string;
+  stepEn: string;
+  stepVariable: string;
+  stepTarget: string;
+  rewardTitle: string;
+  rewardVariable: string;
+  rewardAmount: string;
+  rewardItem: string;
+  rewardItemNone: string;
+  rewardItemCount: string;
+  questEmpty: string;
+  inventoryTitle: string;
+  inventoryHint: string;
+  newItem: string;
+  deleteItem: string;
+  itemNameFa: string;
+  itemNameEn: string;
+  itemDescFa: string;
+  itemDescEn: string;
+  itemKind: string;
+  itemStack: string;
+  itemUseVariable: string;
+  itemUseNone: string;
+  itemUseAmount: string;
+  itemEmpty: string;
+  gridTitle: string;
+  gridEmpty: string;
+  use: string;
+  equip: string;
+  equipped: string;
+  stackLabel: string;
+  kinds: Record<ItemKindId, string>;
+  runtimeQuestTitle: string;
+  runtimeInventoryTitle: string;
+  runtimePromptKey: string;
+  runtimeDialogueNext: string;
+  runtimeDialogueClose: string;
+  runtimeUse: string;
+  runtimeEquip: string;
+  runtimeEquipped: string;
 }
 
 export interface EnemyUiCopy {
@@ -686,6 +796,7 @@ export interface EditorCopy {
   behaviourUi: BehaviourUiCopy;
   enemyUi: EnemyUiCopy;
   effectsUi: EffectsUiCopy;
+  storyUi: StoryUiCopy;
 }
 
 export interface Copy {
@@ -805,6 +916,7 @@ export const COPY: Record<Lang, Copy> = {
         sound: 'صدا',
         effects: 'افکت',
         enemies: 'دشمن',
+        story: 'داستان',
         ai: 'دستیار',
       },
       panels: {
@@ -816,6 +928,7 @@ export const COPY: Record<Lang, Copy> = {
         ui: 'منوها و نوار بازی رو بدون کد بچین: متن، دکمه، نوار و متغیر.',
         effects: 'ذرات، آب‌وهوا و کارت‌های جان‌بخشی مثل لرزش، توقف ضربه، فلش و کشیدگی رو این‌جا تنظیم کن.',
         enemies: 'به هر دشمن یک مغز بده: گشت، تعقیب، فرار، نگهبانی، تیراندازی یا جهش؛ مسیر گشت و مراحل رئیس رو هم همین‌جا بچین.',
+        story: 'گفت‌وگو، مأموریت و کیف وسایل بازی رو این‌جا بساز: انتخاب‌ها، شرط‌ها، جایزه و NPC.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
       },
       uiUi: {
@@ -1325,6 +1438,120 @@ export const COPY: Record<Lang, Copy> = {
           fireflies: 'کرم شب‌تاب',
         },
       },
+      storyUi: {
+        title: 'داستان و وسایل',
+        subtitle: 'گفت‌وگو با انتخاب و شرط بنویس، مأموریت بساز و کیف وسایل رو مرتب کن؛ هر تغییر با یک واگرد برمی‌گرده.',
+        tabs: {
+          dialogue: 'گفت‌وگو',
+          quests: 'مأموریت',
+          inventory: 'وسایل',
+        },
+        newDialogue: 'گفت‌وگوی تازه',
+        deleteDialogue: 'برداشتن گفت‌وگو',
+        dialogueName: 'نام گفت‌وگو',
+        startNode: 'نقطهٔ شروع',
+        addNode: 'گرهٔ تازه',
+        deleteNode: 'برداشتن گره',
+        speaker: 'گوینده',
+        textFa: 'متن فارسی',
+        textEn: 'متن انگلیسی',
+        nextNode: 'گرهٔ بعدی',
+        noNext: 'پایان گفت‌وگو',
+        choices: 'انتخاب‌ها',
+        addChoice: 'انتخاب تازه',
+        deleteChoice: 'برداشتن انتخاب',
+        choiceFa: 'متن انتخاب فارسی',
+        choiceEn: 'متن انتخاب انگلیسی',
+        condition: 'شرط نمایش',
+        conditionNone: 'بدون شرط',
+        conditionVariable: 'وقتی متغیر به حد برسه',
+        conditionItem: 'وقتی آیتم کافی باشه',
+        conditionThreshold: 'حداقل مقدار',
+        conditionCount: 'تعداد لازم',
+        effects: 'اثرها',
+        addEffect: 'اثر تازه',
+        removeEffect: 'برداشتن اثر',
+        effectVariable: 'متغیر',
+        effectItem: 'آیتم',
+        effectQuest: 'مأموریت',
+        effectAmount: 'مقدار افزودن',
+        effectCount: 'تعداد',
+        effectValue: 'مقدار دقیق',
+        effectAddVariable: 'افزودن به متغیر',
+        effectSetVariable: 'تنظیم متغیر',
+        effectGiveItem: 'دادن آیتم',
+        effectStartQuest: 'شروع مأموریت',
+        effectCompleteQuest: 'تمام کردن مأموریت',
+        previewTitle: 'پیش‌نمایش زنده',
+        previewHint: 'متن با افکت تایپ‌رایتر نمایش داده می‌شه؛ روی انتخاب‌ها بزن تا مسیر رو ببینی.',
+        previewRestart: 'از اول',
+        previewDoneLabel: 'پایان',
+        warningsTitle: 'هشدارهای گفت‌وگو',
+        noWarnings: 'مسیر گفت‌وگو سالمه؛ بن‌بست یا گرهٔ جداافتاده‌ای نیست.',
+        npcTitle: 'NPC و تعامل',
+        npcHint: 'یک NPC بساز تا بازیکن با رو کردن بهش و زدن دکمهٔ تعامل صحبت کنه.',
+        npcNoEntity: 'اول یک موجودیت روی صحنه انتخاب کن.',
+        npcAdd: 'افزودن NPC به انتخاب',
+        npcRemove: 'برداشتن NPC',
+        npcDialogue: 'گفت‌وگوی NPC',
+        npcPromptFa: 'متن دعوت فارسی',
+        npcPromptEn: 'متن دعوت انگلیسی',
+        npcRange: 'فاصلهٔ تعامل',
+        npcAttached: 'این موجودیت حالا NPC است.',
+        questsTitle: 'مأموریت‌ها',
+        questsHint: 'هر مأموریت چند قدم داره؛ وقتی متغیر هر قدم به هدف برسه، جایزهٔ متغیر و آیتم داده می‌شه.',
+        newQuest: 'مأموریت تازه',
+        deleteQuest: 'برداشتن مأموریت',
+        questNameFa: 'نام فارسی',
+        questNameEn: 'نام انگلیسی',
+        stepsTitle: 'قدم‌ها',
+        addStep: 'قدم تازه',
+        deleteStep: 'برداشتن قدم',
+        stepFa: 'متن قدم فارسی',
+        stepEn: 'متن قدم انگلیسی',
+        stepVariable: 'متغیر قدم',
+        stepTarget: 'هدف عددی',
+        rewardTitle: 'جایزهٔ پایان',
+        rewardVariable: 'متغیر جایزه',
+        rewardAmount: 'مقدار جایزه',
+        rewardItem: 'آیتم جایزه',
+        rewardItemNone: 'بدون آیتم',
+        rewardItemCount: 'تعداد آیتم جایزه',
+        questEmpty: 'هنوز مأموریتی نساختی.',
+        inventoryTitle: 'کیف وسایل',
+        inventoryHint: 'آیتم‌ها رو تعریف کن: مصرفی، قابل تجهیز یا کلید؛ بعد توی بازی از شبکهٔ وسایل استفاده کن.',
+        newItem: 'آیتم تازه',
+        deleteItem: 'برداشتن آیتم',
+        itemNameFa: 'نام فارسی',
+        itemNameEn: 'نام انگلیسی',
+        itemDescFa: 'توضیح فارسی',
+        itemDescEn: 'توضیح انگلیسی',
+        itemKind: 'نوع آیتم',
+        itemStack: 'حداکثر تعداد در هر خانه',
+        itemUseVariable: 'متغیر مصرف',
+        itemUseNone: 'بدون متغیر',
+        itemUseAmount: 'مقدار اثر مصرف',
+        itemEmpty: 'هنوز آیتمی نساختی.',
+        gridTitle: 'شبکهٔ وسایل',
+        gridEmpty: 'کیف خالیه؛ آیتم تازه بساز تا این‌جا ظاهر بشه.',
+        use: 'مصرف',
+        equip: 'تجهیز',
+        equipped: 'تجهیز شده',
+        stackLabel: 'تعداد',
+        kinds: {
+          consumable: 'مصرفی',
+          equip: 'قابل تجهیز',
+          key: 'کلید',
+        },
+        runtimeQuestTitle: 'مأموریت‌ها',
+        runtimeInventoryTitle: 'کیف وسایل',
+        runtimePromptKey: 'برای صحبت بزن',
+        runtimeDialogueNext: 'ادامه',
+        runtimeDialogueClose: 'بستن',
+        runtimeUse: 'مصرف',
+        runtimeEquip: 'تجهیز',
+        runtimeEquipped: 'تجهیز شده',
+      },
       enemyUi: {
         title: 'مغز دشمن‌ها',
         subtitle: 'به هر دشمن یک الگوی رفتاری بده، عددها رو تنظیم کن و مسیر گشتش رو روی صحنه بکش.',
@@ -1643,6 +1870,7 @@ export const COPY: Record<Lang, Copy> = {
         sound: 'Sound',
         effects: 'Effects',
         enemies: 'Enemies',
+        story: 'Story',
         ai: 'Assistant',
       },
       panels: {
@@ -1654,6 +1882,7 @@ export const COPY: Record<Lang, Copy> = {
         ui: 'Lay out menus and HUD without code: text, buttons, bars and variables.',
         effects: 'Tune particles, weather and juice cards: shake, hit-stop, flash, squash and tweens.',
         enemies: 'Give each enemy a brain — patrol, chase, flee, guard, shoot or leap — plus patrol path hints and boss phases.',
+        story: 'Build dialogue, quests and inventory here: choices, conditions, rewards and NPCs.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
       },
       comingSoon: 'Coming soon',
@@ -2162,6 +2391,120 @@ export const COPY: Record<Lang, Copy> = {
           snow: 'Snow',
           fireflies: 'Fireflies',
         },
+      },
+      storyUi: {
+        title: 'Story and inventory',
+        subtitle: 'Write branching dialogue with conditions, build quests and organise the inventory; every change is one Undo step.',
+        tabs: {
+          dialogue: 'Dialogue',
+          quests: 'Quests',
+          inventory: 'Inventory',
+        },
+        newDialogue: 'New dialogue',
+        deleteDialogue: 'Remove dialogue',
+        dialogueName: 'Dialogue name',
+        startNode: 'Start node',
+        addNode: 'New node',
+        deleteNode: 'Remove node',
+        speaker: 'Speaker',
+        textFa: 'Persian text',
+        textEn: 'English text',
+        nextNode: 'Next node',
+        noNext: 'End dialogue',
+        choices: 'Choices',
+        addChoice: 'New choice',
+        deleteChoice: 'Remove choice',
+        choiceFa: 'Persian choice text',
+        choiceEn: 'English choice text',
+        condition: 'Show when',
+        conditionNone: 'Always',
+        conditionVariable: 'Variable reaches value',
+        conditionItem: 'Has enough items',
+        conditionThreshold: 'Minimum value',
+        conditionCount: 'Required count',
+        effects: 'Effects',
+        addEffect: 'New effect',
+        removeEffect: 'Remove effect',
+        effectVariable: 'Variable',
+        effectItem: 'Item',
+        effectQuest: 'Quest',
+        effectAmount: 'Add amount',
+        effectCount: 'Count',
+        effectValue: 'Exact value',
+        effectAddVariable: 'Add to variable',
+        effectSetVariable: 'Set variable',
+        effectGiveItem: 'Give item',
+        effectStartQuest: 'Start quest',
+        effectCompleteQuest: 'Complete quest',
+        previewTitle: 'Live preview',
+        previewHint: 'Text types out on screen; click choices to follow the branch.',
+        previewRestart: 'Restart',
+        previewDoneLabel: 'The end',
+        warningsTitle: 'Dialogue warnings',
+        noWarnings: 'Dialogue path is healthy: no dead ends or unreachable nodes.',
+        npcTitle: 'NPC interaction',
+        npcHint: 'Attach an NPC so the player can face it and press interact to talk.',
+        npcNoEntity: 'Select an entity on the canvas first.',
+        npcAdd: 'Add NPC to selection',
+        npcRemove: 'Remove NPC',
+        npcDialogue: 'NPC dialogue',
+        npcPromptFa: 'Persian prompt',
+        npcPromptEn: 'English prompt',
+        npcRange: 'Interact range',
+        npcAttached: 'This entity is now an NPC.',
+        questsTitle: 'Quests',
+        questsHint: 'Each quest has steps; when a step variable reaches its target the quest pays its variable and item reward.',
+        newQuest: 'New quest',
+        deleteQuest: 'Remove quest',
+        questNameFa: 'Persian name',
+        questNameEn: 'English name',
+        stepsTitle: 'Steps',
+        addStep: 'New step',
+        deleteStep: 'Remove step',
+        stepFa: 'Persian step text',
+        stepEn: 'English step text',
+        stepVariable: 'Step variable',
+        stepTarget: 'Numeric target',
+        rewardTitle: 'Completion reward',
+        rewardVariable: 'Reward variable',
+        rewardAmount: 'Reward amount',
+        rewardItem: 'Reward item',
+        rewardItemNone: 'No item',
+        rewardItemCount: 'Reward item count',
+        questEmpty: 'No quests yet.',
+        inventoryTitle: 'Inventory',
+        inventoryHint: 'Define consumables, equipment and keys; the in-game grid uses them right away.',
+        newItem: 'New item',
+        deleteItem: 'Remove item',
+        itemNameFa: 'Persian name',
+        itemNameEn: 'English name',
+        itemDescFa: 'Persian description',
+        itemDescEn: 'English description',
+        itemKind: 'Item kind',
+        itemStack: 'Stack size',
+        itemUseVariable: 'Use variable',
+        itemUseNone: 'No variable',
+        itemUseAmount: 'Use effect amount',
+        itemEmpty: 'No items yet.',
+        gridTitle: 'Inventory grid',
+        gridEmpty: 'The bag is empty; create an item to see it here.',
+        use: 'Use',
+        equip: 'Equip',
+        equipped: 'Equipped',
+        stackLabel: 'Count',
+        kinds: {
+          consumable: 'Consumable',
+          equip: 'Equip',
+          key: 'Key',
+        },
+        runtimeQuestTitle: 'Quests',
+        runtimeInventoryTitle: 'Inventory',
+        runtimePromptKey: 'Talk',
+        runtimeDialogueNext: 'Continue',
+        runtimeDialogueClose: 'Close',
+        runtimeUse: 'Use',
+        runtimeEquip: 'Equip',
+        runtimeEquipped: 'Equipped',
       },
       enemyUi: {
         title: 'Enemy brains',

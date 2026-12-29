@@ -5,11 +5,12 @@ use pixia_ir::{
     default_tile_properties, AiPreset, AiWaypoint, AnimState, AnimTransition, Animation,
     AnimationBlend, AnimationCondition, Asset, AssetKind, AutotileMode, Behaviour, BehaviourAction,
     BehaviourCard, BehaviourTrigger, Body, BodyKind, BossPattern, BossPhase, CameraSettings,
-    Collectible, Component, EnemyAi, Entity, FrameEvent, Health, Id, LoopMode, ParticleEmitter,
-    ParticlePreset, PlatformerMotor, Project, Room, Scene, Size, SoundEmitter, Sprite,
-    StateMachine, Tag, TileCell, TileLayer, TileLayerKind, TileProperties, TopDownMotor, Transform,
-    UiAction, UiAnchor, UiBinding, UiScreen, UiScreenKind, UiStyle, UiWidget, UiWidgetKind,
-    Variable, VariableValue, WeatherKind, WeatherSettings, ZoomZone,
+    Collectible, Component, Dialogue, DialogueChoice, DialogueCondition, DialogueEffect,
+    DialogueNode, EnemyAi, Entity, FrameEvent, Health, Id, ItemDef, ItemKind, LoopMode, Npc,
+    ParticleEmitter, ParticlePreset, PlatformerMotor, Project, Quest, QuestStep, Room, Scene, Size,
+    SoundEmitter, Sprite, StateMachine, Tag, TileCell, TileLayer, TileLayerKind, TileProperties,
+    TopDownMotor, Transform, UiAction, UiAnchor, UiBinding, UiScreen, UiScreenKind, UiStyle,
+    UiWidget, UiWidgetKind, Variable, VariableValue, WeatherKind, WeatherSettings, ZoomZone,
 };
 
 use crate::bus::CommandBus;
@@ -2175,6 +2176,22 @@ pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError
             variable: Variable::global(keys_id, "keys", VariableValue::Number(0.0)),
         }],
     )?;
+    let rewards_id = next_id(&bus);
+    apply(
+        &mut bus,
+        "Stage 27 quest reward variable",
+        vec![Command::SetVariable {
+            variable: Variable::global(rewards_id, "rewards", VariableValue::Number(0.0)),
+        }],
+    )?;
+    let charge_id = next_id(&bus);
+    apply(
+        &mut bus,
+        "Stage 27 item charge variable",
+        vec![Command::SetVariable {
+            variable: Variable::global(charge_id, "charge", VariableValue::Number(0.0)),
+        }],
+    )?;
 
     let scene_a = next_id(&bus);
     let ground_a = Id(scene_a.raw() + 1);
@@ -2566,6 +2583,204 @@ pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError
                 ..Body::default()
             }),
             tag(&["bullet"]),
+        ],
+    )?;
+
+    // Stage 27: story items, quest, branching dialogue and a facing NPC.
+    let potion_id = next_id(&bus);
+    apply(
+        &mut bus,
+        "Stage 27 energy potion item",
+        vec![Command::AddItem {
+            item: ItemDef {
+                id: potion_id,
+                name_fa: "معجون نیرو".into(),
+                name_en: "Energy Potion".into(),
+                description_fa: "کمی انرژی برمی‌گردونه و نیروی بازی رو زیاد می‌کنه.".into(),
+                description_en: "Restores a little energy and tops up your charge.".into(),
+                kind: ItemKind::Consumable,
+                stack_max: 5,
+                use_variable: Some(charge_id),
+                use_amount: 5.0,
+            },
+        }],
+    )?;
+    let blade_id = next_id(&bus);
+    apply(
+        &mut bus,
+        "Stage 27 village blade item",
+        vec![Command::AddItem {
+            item: ItemDef {
+                id: blade_id,
+                name_fa: "شمشیر دهکده".into(),
+                name_en: "Village Blade".into(),
+                description_fa: "شمشیر سادهٔ دهکده؛ برای شروع ماجراجویی خوبه.".into(),
+                description_en: "A plain village blade to start the adventure.".into(),
+                kind: ItemKind::Equip,
+                stack_max: 1,
+                use_variable: None,
+                use_amount: 0.0,
+            },
+        }],
+    )?;
+    let seal_id = next_id(&bus);
+    apply(
+        &mut bus,
+        "Stage 27 vault seal item",
+        vec![Command::AddItem {
+            item: ItemDef {
+                id: seal_id,
+                name_fa: "مهر گنج".into(),
+                name_en: "Vault Seal".into(),
+                description_fa: "نشانهٔ گنج دره؛ جایی مصرف نمی‌شه.".into(),
+                description_en: "A token of the vault treasure; kept as a key item.".into(),
+                kind: ItemKind::Key,
+                stack_max: 1,
+                use_variable: None,
+                use_amount: 0.0,
+            },
+        }],
+    )?;
+    let quest_id = next_id(&bus);
+    apply(
+        &mut bus,
+        "Stage 27 grove key quest",
+        vec![Command::AddQuest {
+            quest: Quest {
+                id: quest_id,
+                name_fa: "کلید دره".into(),
+                name_en: "The Grove Key".into(),
+                steps: vec![QuestStep {
+                    text_fa: "کلید چمن‌زار رو بردار".into(),
+                    text_en: "Pick up the Grove key".into(),
+                    variable: keys_id,
+                    target: 1.0,
+                }],
+                reward_variable: rewards_id,
+                reward_amount: 50.0,
+                reward_item: Some(potion_id),
+                reward_item_count: 1,
+            },
+        }],
+    )?;
+    let base = bus.project().next_id;
+    let dialogue_id = Id(base);
+    let node_hello_id = Id(base + 1);
+    let choice_take_id = Id(base + 2);
+    let choice_pass_id = Id(base + 3);
+    let choice_key_id = Id(base + 4);
+    let node_quest_id = Id(base + 5);
+    let choice_quest_id = Id(base + 6);
+    let node_thanks_id = Id(base + 7);
+    let choice_thanks_id = Id(base + 8);
+    apply(
+        &mut bus,
+        "Stage 27 village elder dialogue",
+        vec![Command::AddDialogue {
+            dialogue: Dialogue {
+                id: dialogue_id,
+                name: "Village Elder".into(),
+                start: Some(node_hello_id),
+                nodes: vec![
+                    DialogueNode {
+                        id: node_hello_id,
+                        speaker: "Elder".into(),
+                        text_fa: "سلام مسافر! برای باز کردن دره به کلید چمن‌زار نیاز داری. این معجون و شمشیر رو بردار.".into(),
+                        text_en: "Hello, traveler! You need the Grove key to open the vault. Take this potion and blade.".into(),
+                        choices: vec![
+                            DialogueChoice {
+                                id: choice_take_id,
+                                text_fa: "مأموریت رو قبول می‌کنم".into(),
+                                text_en: "I'll take the quest".into(),
+                                next: Some(node_quest_id),
+                                condition: None,
+                                effects: vec![
+                                    DialogueEffect::StartQuest { quest: quest_id },
+                                    DialogueEffect::GiveItem { item: potion_id, count: 2 },
+                                    DialogueEffect::GiveItem { item: blade_id, count: 1 },
+                                ],
+                            },
+                            DialogueChoice {
+                                id: choice_key_id,
+                                text_fa: "کلید رو پیدا کردم".into(),
+                                text_en: "I found the key".into(),
+                                next: Some(node_thanks_id),
+                                condition: Some(DialogueCondition::VariableAtLeast {
+                                    variable: keys_id,
+                                    at_least: 1.0,
+                                }),
+                                effects: vec![
+                                    DialogueEffect::CompleteQuest { quest: quest_id },
+                                    DialogueEffect::GiveItem { item: seal_id, count: 1 },
+                                ],
+                            },
+                            DialogueChoice {
+                                id: choice_pass_id,
+                                text_fa: "فقط از این‌جا رد می‌شم".into(),
+                                text_en: "Just passing through".into(),
+                                next: None,
+                                condition: None,
+                                effects: Vec::new(),
+                            },
+                        ],
+                        next: None,
+                    },
+                    DialogueNode {
+                        id: node_quest_id,
+                        speaker: "Elder".into(),
+                        text_fa: "کلید توی چمن‌زار، سمت راست دهکده‌ست. مراقب اسلایم‌ها باش!".into(),
+                        text_en: "The key is in the meadow to the right of the village. Watch out for slimes!".into(),
+                        choices: vec![DialogueChoice {
+                            id: choice_quest_id,
+                            text_fa: "باشه، می‌رم".into(),
+                            text_en: "On my way".into(),
+                            next: None,
+                            condition: None,
+                            effects: Vec::new(),
+                        }],
+                        next: None,
+                    },
+                    DialogueNode {
+                        id: node_thanks_id,
+                        speaker: "Elder".into(),
+                        text_fa: "آفرین! دره باز شده؛ این مهر رو هم بردار و برو سراغ گنج.".into(),
+                        text_en: "Well done! The vault is open — take this seal and claim the treasure.".into(),
+                        choices: vec![DialogueChoice {
+                            id: choice_thanks_id,
+                            text_fa: "ممنون".into(),
+                            text_en: "Thanks".into(),
+                            next: None,
+                            condition: None,
+                            effects: Vec::new(),
+                        }],
+                        next: None,
+                    },
+                ],
+            },
+        }],
+    )?;
+    create_entity(
+        &mut bus,
+        scene_a,
+        "Village Elder",
+        Transform {
+            x: 208.0,
+            y: 240.0,
+            ..Transform::default()
+        },
+        vec![
+            Component::Sprite(Sprite {
+                asset: Some(hero_asset),
+                tint: "#ffd9a8".into(),
+                ..Sprite::default()
+            }),
+            trigger_body(32.0, 32.0, 8),
+            Component::Npc(Npc {
+                dialogue: dialogue_id,
+                prompt_fa: "با ریش‌سفید صحبت کن".into(),
+                prompt_en: "Talk to the elder".into(),
+                range: 140.0,
+            }),
         ],
     )?;
 

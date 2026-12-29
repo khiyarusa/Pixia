@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { COPY, type Lang } from './i18n';
-  import type { ProjectDto } from './bridge';
+  import type { ProjectDto, StoryStateDto } from './bridge';
+  import Icon from './Icon.svelte';
   import { assetUrl, loadAssetImages } from './assets';
   import { projectClipResolver } from './audio';
   import { defaultAudioBusSettings, GameAudio } from './gameAudio';
@@ -23,6 +24,7 @@
 
   let { lang, project, onToggleLang = undefined }: Props = $props();
   const t = $derived(COPY[lang].editor);
+  const storyCopy = $derived(COPY[lang].editor.storyUi);
 
   let shellEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
@@ -45,6 +47,96 @@
   let watchRows = $state<Array<{ index: number; name: string; type: string; text: string }>>([]);
   let scriptError = $state<ScriptError | null>(null);
   let scriptLogs = $state<ScriptLog[]>([]);
+  let story = $state<StoryStateDto>({
+    dialogue: null,
+    prompt: null,
+    quests: [],
+    inventory: [],
+    activeQuests: 0,
+    ownedItems: 0,
+  });
+  let inventoryOpen = $state(false);
+  let dialogueTyped = $state(0);
+  const dialogueFullText = $derived(
+    !story.dialogue ? '' : lang === 'fa' ? story.dialogue.textFa : story.dialogue.textEn,
+  );
+  const dialogueShown = $derived(dialogueFullText.slice(0, dialogueTyped));
+  const dialogueTypedDone = $derived(dialogueTyped >= dialogueFullText.length);
+  const activeQuests = $derived(story.quests.filter((quest) => quest.state === 'active'));
+  const ownedInventory = $derived(story.inventory.filter((item) => item.count > 0));
+
+  $effect(() => {
+    const full = dialogueFullText;
+    const key = `${story.dialogue?.dialogueId ?? 0}:${story.dialogue?.nodeId ?? 0}:${lang}`;
+    void key;
+    dialogueTyped = 0;
+    if (!full) return;
+    if (typeof window === 'undefined') {
+      dialogueTyped = full.length;
+      return;
+    }
+    const timer = window.setInterval(() => {
+      dialogueTyped = Math.min(full.length, dialogueTyped + 1);
+      if (dialogueTyped >= full.length) window.clearInterval(timer);
+    }, 14);
+    return () => window.clearInterval(timer);
+  });
+
+  function refreshStory(): void {
+    if (!runtimeRef) return;
+    try {
+      story = JSON.parse(runtimeRef.storyJson()) as StoryStateDto;
+    } catch {
+      // Keep the last known story payload when parsing fails.
+    }
+  }
+
+  function interact(): void {
+    if (!runtimeRef) return;
+    runtimeRef.interact();
+    refreshStory();
+  }
+
+  function dialogueAdvance(): void {
+    if (!runtimeRef) return;
+    if (!dialogueTypedDone) {
+      dialogueTyped = dialogueFullText.length;
+      return;
+    }
+    runtimeRef.dialogueAdvance();
+    refreshStory();
+  }
+
+  function dialogueChoose(index: number): void {
+    if (!runtimeRef) return;
+    if (!dialogueTypedDone) {
+      dialogueTyped = dialogueFullText.length;
+      return;
+    }
+    runtimeRef.dialogueChoose(index);
+    refreshStory();
+  }
+
+  function dialogueClose(): void {
+    runtimeRef?.dialogueClose();
+    refreshStory();
+  }
+
+  function useItem(index: number): void {
+    runtimeRef?.itemUse(index);
+    refreshStory();
+  }
+
+  function equipItem(index: number): void {
+    runtimeRef?.itemEquip(index);
+    refreshStory();
+  }
+
+  function itemIcon(kind: string): 'potion' | 'sword' | 'key' {
+    if (kind === 'equip') return 'sword';
+    if (kind === 'key') return 'key';
+    return 'potion';
+  }
 
   function buildUiCopy(): UiCopy {
     const e = COPY[lang].editor;
@@ -254,6 +346,7 @@
             }
           }
           uiController?.refresh();
+          refreshStory();
           if (watchOpen) refreshWatch();
           if (next.goalReached) runtime.stop();
         },
@@ -404,6 +497,7 @@
       };
       loading = false;
       ready = true;
+      refreshStory();
       runtime.renderStill();
     } catch {
       if (!cancelled()) {
@@ -427,6 +521,20 @@
         event.preventDefault();
         runtimeRef.togglePause();
         uiController?.refresh();
+      } else if ((event.key === 'i' || event.key === 'I') && started && ready) {
+        event.preventDefault();
+        inventoryOpen = !inventoryOpen;
+      } else if ((event.key === 'e' || event.key === 'E') && started && ready && runtimeRef) {
+        event.preventDefault();
+        if (story.dialogue) {
+          if (!story.dialogue.choices.length) dialogueAdvance();
+          else if (!dialogueTypedDone) dialogueTyped = dialogueFullText.length;
+        } else {
+          interact();
+        }
+      } else if (event.key === 'Escape' && story.dialogue) {
+        event.preventDefault();
+        dialogueClose();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -483,6 +591,11 @@
   data-boss-phase={stats ? String(stats.bossPhase) : '0'}
   data-particle-count={stats ? String(stats.particleCount) : '0'}
   data-hit-stop={stats ? String(stats.hitStop) : '0'}
+  data-dialogue-active={story.dialogue ? 'true' : 'false'}
+  data-dialogue-node={story.dialogue ? String(story.dialogue.nodeId) : '0'}
+  data-quest-active={String(story.activeQuests)}
+  data-owned-items={String(story.ownedItems)}
+  data-prompt={story.prompt ? 'true' : 'false'}
   data-sound-serial={stats ? String(stats.soundSerial) : '0'}
   data-overlay={overlayVisible ? 'true' : 'false'}
   data-script-error={scriptError ? 'true' : 'false'}
@@ -498,6 +611,187 @@
       aria-hidden="true"
       bind:this={minimapEl}
     ></canvas>
+  {/if}
+
+  {#if started && ready && activeQuests.length > 0}
+    <div
+      class="runtime-quests"
+      data-testid="runtime-quests"
+      dir={lang === 'fa' ? 'rtl' : 'ltr'}
+    >
+      <strong>{storyCopy.runtimeQuestTitle}</strong>
+      {#each activeQuests as quest (quest.id)}
+        <div class="quest-row" data-testid="runtime-quest-{quest.id}">
+          <span class="quest-name">{lang === 'fa' ? quest.nameFa : quest.nameEn}</span>
+          {#each quest.steps as step (step.textEn)}
+            <div class="quest-step {step.done ? 'done' : ''}">
+              <span>{lang === 'fa' ? step.textFa : step.textEn}</span>
+              <span class="quest-num">{Math.floor(step.current)}/{step.target}</span>
+            </div>
+          {/each}
+        </div>
+      {/each}
+    </div>
+  {/if}
+
+  {#if started && ready}
+    <button
+      type="button"
+      class="runtime-inventory-btn"
+      data-testid="runtime-inventory-toggle"
+      aria-pressed={inventoryOpen}
+      dir={lang === 'fa' ? 'rtl' : 'ltr'}
+      onclick={() => {
+        inventoryOpen = !inventoryOpen;
+      }}
+    >
+      <Icon name="assets" size={16} />
+      <span>{storyCopy.runtimeInventoryTitle}</span>
+      <b>{ownedInventory.length}</b>
+    </button>
+  {/if}
+
+  {#if started && ready && story.prompt && !story.dialogue}
+    <button
+      type="button"
+      class="runtime-prompt"
+      data-testid="runtime-interact"
+      dir={lang === 'fa' ? 'rtl' : 'ltr'}
+      onclick={interact}
+    >
+      <kbd>E</kbd>
+      <span>{lang === 'fa' ? story.prompt.promptFa : story.prompt.promptEn}</span>
+      <em>{storyCopy.runtimePromptKey}</em>
+    </button>
+  {/if}
+
+  {#if started && ready && story.dialogue}
+    <div
+      class="runtime-dialogue"
+      data-testid="runtime-dialogue"
+      data-dialogue-node={story.dialogue.nodeId}
+      dir={lang === 'fa' ? 'rtl' : 'ltr'}
+    >
+      <div class="dialogue-card">
+        <div class="dialogue-head">
+          <span class="dialogue-speaker">{story.dialogue.speaker}</span>
+          <button
+            type="button"
+            class="dialogue-close"
+            data-testid="runtime-dialogue-close"
+            aria-label={storyCopy.runtimeDialogueClose}
+            onclick={dialogueClose}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+        <p
+          class="dialogue-text"
+          data-testid="runtime-dialogue-text"
+          data-typed-complete={dialogueTypedDone ? 'true' : 'false'}
+        >
+          {dialogueShown}<span class="caret {dialogueTypedDone ? 'done' : ''}"></span>
+        </p>
+        {#if dialogueTypedDone}
+          {#if story.dialogue.choices.length > 0}
+            <div class="dialogue-choices">
+              {#each story.dialogue.choices as choice (choice.index)}
+                <button
+                  type="button"
+                  class="dialogue-choice"
+                  data-testid="runtime-dialogue-choice-{choice.index}"
+                  onclick={() => dialogueChoose(choice.index)}
+                >
+                  {lang === 'fa' ? choice.textFa : choice.textEn}
+                </button>
+              {/each}
+            </div>
+          {:else if story.dialogue.hasNext}
+            <button
+              type="button"
+              class="dialogue-next"
+              data-testid="runtime-dialogue-next"
+              onclick={dialogueAdvance}
+            >
+              {storyCopy.runtimeDialogueNext}
+              <span class="mirror"><Icon name="continue" size={14} /></span>
+            </button>
+          {:else}
+            <button
+              type="button"
+              class="dialogue-next"
+              data-testid="runtime-dialogue-next"
+              onclick={dialogueClose}
+            >
+              {storyCopy.runtimeDialogueClose}
+            </button>
+          {/if}
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  {#if started && ready && inventoryOpen}
+    <div
+      class="runtime-inventory"
+      data-testid="runtime-inventory"
+      dir={lang === 'fa' ? 'rtl' : 'ltr'}
+    >
+      <div class="inventory-head">
+        <strong>{storyCopy.runtimeInventoryTitle}</strong>
+        <button
+          type="button"
+          class="dialogue-close"
+          aria-label={storyCopy.runtimeDialogueClose}
+          onclick={() => {
+            inventoryOpen = false;
+          }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+      {#if ownedInventory.length === 0}
+        <p class="inventory-empty">{storyCopy.gridEmpty}</p>
+      {:else}
+        <div class="runtime-inv-grid">
+          {#each story.inventory as item (item.itemId)}
+            <div
+              class="runtime-inv-slot {item.count === 0 ? 'empty' : ''}"
+              data-testid="runtime-inv-slot-{item.index}"
+              data-item-count={item.count}
+              data-equipped={item.equipped ? 'true' : 'false'}
+            >
+              <span class="inv-glyph kind-{item.kind}">
+                <Icon name={itemIcon(item.kind)} size={22} />
+              </span>
+              <span class="inv-title">{lang === 'fa' ? item.nameFa : item.nameEn}</span>
+              <span class="inv-count">×{item.count}</span>
+              {#if item.usable}
+                <button
+                  type="button"
+                  class="inv-action"
+                  data-testid="runtime-item-use-{item.index}"
+                  onclick={() => useItem(item.index)}
+                >
+                  {storyCopy.runtimeUse}
+                </button>
+              {:else if item.equippable}
+                <button
+                  type="button"
+                  class="inv-action {item.equipped ? 'on' : ''}"
+                  data-testid="runtime-item-equip-{item.index}"
+                  onclick={() => equipItem(item.index)}
+                >
+                  {item.equipped ? storyCopy.runtimeEquipped : storyCopy.runtimeEquip}
+                </button>
+              {:else}
+                <span class="inv-note">{storyCopy.kinds[item.kind]}</span>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
   {/if}
 
   {#if loading}
@@ -943,5 +1237,323 @@
     border-radius: 8px;
     padding: 6px 14px;
     cursor: pointer;
+  }
+  .runtime-quests {
+    position: absolute;
+    top: 58px;
+    inset-inline-start: 16px;
+    z-index: 26;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 270px;
+    padding: 9px 11px;
+    border-radius: 12px;
+    background: rgb(14 17 26 / 0.84);
+    border: 1px solid rgb(181 156 255 / 0.35);
+    color: #eef0f8;
+    font-size: 11.5px;
+    line-height: 1.55;
+    box-shadow: 0 10px 26px rgb(0 0 0 / 0.35);
+    backdrop-filter: blur(8px);
+  }
+  .runtime-quests strong {
+    color: #d5c8ff;
+    font-size: 11px;
+  }
+  .quest-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .quest-name {
+    font-weight: 700;
+    color: #fff;
+  }
+  .quest-step {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    color: #c3c9da;
+  }
+  .quest-step.done {
+    color: #9be8b4;
+  }
+  .quest-num {
+    font-variant-numeric: tabular-nums;
+    color: #ffd166;
+  }
+  .runtime-inventory-btn {
+    position: absolute;
+    top: 58px;
+    inset-inline-end: 16px;
+    z-index: 27;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid rgb(159 232 255 / 0.32);
+    background: rgb(14 17 26 / 0.82);
+    color: #d9f4ff;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+  }
+  .runtime-inventory-btn b {
+    min-width: 18px;
+    padding: 1px 5px;
+    border-radius: 999px;
+    background: rgb(95 208 255 / 0.22);
+    color: #9fe8ff;
+    font-size: 10px;
+  }
+  .runtime-prompt {
+    position: absolute;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%);
+    z-index: 28;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 14px;
+    border-radius: 999px;
+    border: 1px solid rgb(255 209 102 / 0.55);
+    background: rgb(18 21 29 / 0.92);
+    color: #fff4d6;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.42);
+    animation: prompt-pop 1.6s ease-in-out infinite;
+  }
+  .runtime-prompt kbd {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: #ffd166;
+    color: #171a22;
+    font: 700 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .runtime-prompt em {
+    font-style: normal;
+    color: #c3c9da;
+    font-size: 11px;
+  }
+  .runtime-dialogue {
+    position: absolute;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    z-index: 35;
+    width: min(620px, calc(100% - 48px));
+  }
+  .dialogue-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: linear-gradient(180deg, rgb(24 28 40 / 0.97), rgb(15 18 27 / 0.97));
+    border: 1px solid rgb(181 156 255 / 0.42);
+    color: #f0f2fa;
+    box-shadow: 0 18px 50px rgb(0 0 0 / 0.5);
+    font-size: 13.5px;
+    line-height: 1.75;
+  }
+  .dialogue-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dialogue-speaker {
+    color: #c9b9ff;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .dialogue-close {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    border: 1px solid var(--border, #2c3040);
+    background: transparent;
+    color: #aab2c5;
+    cursor: pointer;
+  }
+  .dialogue-text {
+    margin: 0;
+    min-height: 26px;
+    white-space: pre-wrap;
+  }
+  .caret {
+    display: inline-block;
+    width: 2px;
+    height: 1em;
+    margin-inline-start: 2px;
+    vertical-align: -2px;
+    background: #c9b9ff;
+    animation: caret-blink 0.9s steps(2) infinite;
+  }
+  .caret.done {
+    display: none;
+  }
+  .dialogue-choices {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .dialogue-choice,
+  .dialogue-next {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgb(181 156 255 / 0.35);
+    background: rgb(181 156 255 / 0.12);
+    color: #f0f2fa;
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    text-align: start;
+  }
+  .dialogue-choice:hover,
+  .dialogue-next:hover {
+    background: rgb(181 156 255 / 0.22);
+  }
+  .dialogue-next {
+    align-self: flex-end;
+    background: rgb(255 209 102 / 0.16);
+    border-color: rgb(255 209 102 / 0.45);
+    color: #fff2cc;
+  }
+  .runtime-dialogue[dir='rtl'] .mirror {
+    transform: scaleX(-1);
+  }
+  .runtime-inventory {
+    position: absolute;
+    top: 100px;
+    inset-inline-end: 16px;
+    z-index: 32;
+    width: min(330px, calc(100% - 32px));
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 16px;
+    background: rgb(16 19 28 / 0.96);
+    border: 1px solid rgb(159 232 255 / 0.35);
+    color: #eef0f8;
+    box-shadow: 0 18px 46px rgb(0 0 0 / 0.45);
+  }
+  .inventory-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: #ccefff;
+    font-size: 12.5px;
+  }
+  .inventory-empty {
+    margin: 0;
+    color: #98a0b3;
+    font-size: 11.5px;
+  }
+  .runtime-inv-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .runtime-inv-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 7px 4px;
+    border-radius: 10px;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.035);
+    text-align: center;
+    min-width: 0;
+  }
+  .runtime-inv-slot.empty {
+    opacity: 0.35;
+  }
+  .inv-glyph {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: rgb(255 255 255 / 0.05);
+  }
+  .inv-glyph.kind-consumable {
+    color: #ff9aa8;
+  }
+  .inv-glyph.kind-equip {
+    color: #9fe8ff;
+  }
+  .inv-glyph.kind-key {
+    color: #ffd166;
+  }
+  .inv-title {
+    font-size: 9.5px;
+    line-height: 1.25;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .inv-count {
+    font-size: 9px;
+    color: #ffd166;
+    font-variant-numeric: tabular-nums;
+  }
+  .inv-action {
+    margin-top: 2px;
+    padding: 3px 6px;
+    border-radius: 7px;
+    border: 1px solid rgb(181 156 255 / 0.35);
+    background: rgb(181 156 255 / 0.14);
+    color: #efe9ff;
+    font: inherit;
+    font-size: 9.5px;
+    cursor: pointer;
+  }
+  .inv-action.on {
+    background: rgb(155 232 180 / 0.18);
+    border-color: rgb(155 232 180 / 0.45);
+    color: #c9f7d8;
+  }
+  .inv-note {
+    font-size: 8.5px;
+    color: #98a0b3;
+  }
+  @keyframes prompt-pop {
+    0%,
+    100% {
+      transform: translateX(-50%) translateY(0);
+    }
+    50% {
+      transform: translateX(-50%) translateY(-3px);
+    }
+  }
+  @keyframes caret-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .runtime-prompt,
+    .caret {
+      animation: none;
+    }
   }
 </style>

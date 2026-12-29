@@ -112,6 +112,12 @@ impl From<CommandError> for BridgeErrorInfo {
             CommandError::UiScreenNotFound(_) => "uiScreenNotFound",
             CommandError::UiScreenAlreadyExists(_) => "uiScreenAlreadyExists",
             CommandError::VariableNotFound(_) => "variableNotFound",
+            CommandError::DialogueNotFound(_) => "dialogueNotFound",
+            CommandError::DialogueAlreadyExists(_) => "dialogueAlreadyExists",
+            CommandError::QuestNotFound(_) => "questNotFound",
+            CommandError::QuestAlreadyExists(_) => "questAlreadyExists",
+            CommandError::ItemNotFound(_) => "itemNotFound",
+            CommandError::ItemAlreadyExists(_) => "itemAlreadyExists",
         };
         Self {
             code: code.to_string(),

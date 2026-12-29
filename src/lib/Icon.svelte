@@ -19,6 +19,7 @@
       | 'behaviour'
       | 'enemies'
       | 'effects'
+      | 'story'
       | 'sound'
       | 'code'
       | 'ai'
@@ -39,6 +40,9 @@
       | 'trash'
       | 'heart'
       | 'coin'
+      | 'potion'
+      | 'sword'
+      | 'key'
       | 'settings';
     size?: number;
   }
@@ -122,6 +126,10 @@
     <circle cx="13" cy="5.5" r="1.2" fill="currentColor" stroke="none" />
     <circle cx="17.5" cy="9" r="1.6" fill="currentColor" stroke="none" />
     <path d="M4 20h16" />
+  {:else if name === 'story'}
+    <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" />
+    <path d="M20 5.5A2.5 2.5 0 0 0 17.5 3H12v16h5.5a2.5 2.5 0 0 1 2.5 2.5v-16Z" />
+    <path d="M7.5 7.5h2M14.5 7.5h2M7.5 10.5h1M14.5 10.5h2" />
   {:else if name === 'sound'}
     <path d="M4 10v4h3.5L12 18V6L7.5 10H4Z" />
     <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />
@@ -179,6 +187,15 @@
   {:else if name === 'coin'}
     <circle cx="12" cy="12" r="7.5" />
     <path d="M12 8v8M9.5 10.2h4a1.6 1.6 0 0 1 0 3.2h-3a1.6 1.6 0 0 0 0 3.2h4" />
+  {:else if name === 'potion'}
+    <path d="M10 4h4M11 4v4l-4.5 6.5A3.5 3.5 0 0 0 9.4 20h5.2a3.5 3.5 0 0 0 2.9-5.5L13 8V4" />
+    <path d="M8.5 14h7" />
+  {:else if name === 'sword'}
+    <path d="M19 5 9 15M14 5h5v5M7 13l4 4M5 19l3-3" />
+    <path d="M7 15 9 17" />
+  {:else if name === 'key'}
+    <circle cx="8" cy="12" r="3.5" />
+    <path d="M11.5 12H21M17 12v3M20 12v2.5" />
   {/if}
 </svg>
 

@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 14;
+pub const SCHEMA_VERSION: u32 = 15;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -97,6 +97,12 @@ pub enum ValidationError {
     UnsupportedGameApiVersion { found: u32, expected: u32 },
     #[error("behaviour {behaviour} script is invalid: {reason}")]
     InvalidScript { behaviour: Id, reason: String },
+    #[error("dialogue {dialogue} is invalid: {reason}")]
+    InvalidDialogue { dialogue: Id, reason: String },
+    #[error("quest {quest} is invalid: {reason}")]
+    InvalidQuest { quest: Id, reason: String },
+    #[error("item {item} is invalid: {reason}")]
+    InvalidItem { item: Id, reason: String },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -137,6 +143,12 @@ pub struct Project {
         skip_serializing_if = "is_default_difficulty"
     )]
     pub difficulty: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dialogues: Vec<Dialogue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quests: Vec<Quest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemDef>,
 }
 
 fn is_default_difficulty(value: &f32) -> bool {
@@ -171,6 +183,9 @@ impl Project {
             shooter_waves: Vec::new(),
             shooter_boss: None,
             difficulty: 1.0,
+            dialogues: Vec::new(),
+            quests: Vec::new(),
+            items: Vec::new(),
         }
     }
 
@@ -442,6 +457,27 @@ impl Project {
             register(variable.id, &mut seen_ids, &mut max_id)?;
             variable_ids.insert(variable.id);
         }
+        let mut dialogue_ids = BTreeSet::new();
+        for dialogue in &self.dialogues {
+            register(dialogue.id, &mut seen_ids, &mut max_id)?;
+            dialogue_ids.insert(dialogue.id);
+            for node in &dialogue.nodes {
+                register(node.id, &mut seen_ids, &mut max_id)?;
+                for choice in &node.choices {
+                    register(choice.id, &mut seen_ids, &mut max_id)?;
+                }
+            }
+        }
+        let mut quest_ids = BTreeSet::new();
+        for quest in &self.quests {
+            register(quest.id, &mut seen_ids, &mut max_id)?;
+            quest_ids.insert(quest.id);
+        }
+        let mut item_ids = BTreeSet::new();
+        for item in &self.items {
+            register(item.id, &mut seen_ids, &mut max_id)?;
+            item_ids.insert(item.id);
+        }
         let mut ui_screen_ids = BTreeSet::new();
         for screen in &self.ui_screens {
             register(screen.id, &mut seen_ids, &mut max_id)?;
@@ -704,6 +740,300 @@ impl Project {
                     }
                 }
                 VariableValue::Bool(_) | VariableValue::Text(_) => {}
+            }
+        }
+
+        if self.items.len() > 128 {
+            return Err(ValidationError::InvalidItem {
+                item: Id(0),
+                reason: "at most 128 items are allowed".to_string(),
+            });
+        }
+        let mut item_names = BTreeSet::new();
+        for item in &self.items {
+            let fail = |reason: String| ValidationError::InvalidItem {
+                item: item.id,
+                reason,
+            };
+            if item.name_fa.trim().is_empty() || item.name_fa.chars().count() > 80 {
+                return Err(fail(
+                    "Persian name must not be empty or too long".to_string(),
+                ));
+            }
+            if item.name_en.trim().is_empty() || item.name_en.chars().count() > 80 {
+                return Err(fail(
+                    "English name must not be empty or too long".to_string(),
+                ));
+            }
+            if !item_names.insert(item.name_fa.clone()) {
+                return Err(fail(format!("duplicate item name '{}'", item.name_fa)));
+            }
+            if item.description_fa.chars().count() > 400
+                || item.description_en.chars().count() > 400
+            {
+                return Err(fail("description is too long".to_string()));
+            }
+            if !(1..=999).contains(&item.stack_max) {
+                return Err(fail("stackMax must be between 1 and 999".to_string()));
+            }
+            if let Some(variable) = item.use_variable {
+                if !numeric_variables.contains(&variable) {
+                    return Err(fail(format!(
+                        "useVariable {variable} does not exist or is not numeric"
+                    )));
+                }
+            }
+            if !item.use_amount.is_finite() || item.use_amount.abs() > 1_000_000.0 {
+                return Err(fail("useAmount must be finite and in range".to_string()));
+            }
+        }
+
+        if self.quests.len() > 128 {
+            return Err(ValidationError::InvalidQuest {
+                quest: Id(0),
+                reason: "at most 128 quests are allowed".to_string(),
+            });
+        }
+        let mut quest_names = BTreeSet::new();
+        for quest in &self.quests {
+            let fail = |reason: String| ValidationError::InvalidQuest {
+                quest: quest.id,
+                reason,
+            };
+            if quest.name_fa.trim().is_empty() || quest.name_fa.chars().count() > 80 {
+                return Err(fail(
+                    "Persian name must not be empty or too long".to_string(),
+                ));
+            }
+            if quest.name_en.trim().is_empty() || quest.name_en.chars().count() > 80 {
+                return Err(fail(
+                    "English name must not be empty or too long".to_string(),
+                ));
+            }
+            if !quest_names.insert(quest.name_fa.clone()) {
+                return Err(fail(format!("duplicate quest name '{}'", quest.name_fa)));
+            }
+            if quest.steps.is_empty() || quest.steps.len() > 16 {
+                return Err(fail("quest needs between 1 and 16 steps".to_string()));
+            }
+            for step in &quest.steps {
+                if step.text_fa.trim().is_empty()
+                    || step.text_fa.chars().count() > 300
+                    || step.text_en.trim().is_empty()
+                    || step.text_en.chars().count() > 300
+                {
+                    return Err(fail(
+                        "step labels must be non-empty and at most 300 chars".to_string(),
+                    ));
+                }
+                if !numeric_variables.contains(&step.variable) {
+                    return Err(fail(format!(
+                        "step variable {} does not exist or is not numeric",
+                        step.variable
+                    )));
+                }
+                if !step.target.is_finite() || step.target <= 0.0 || step.target > 1_000_000.0 {
+                    return Err(fail(
+                        "step target must be positive and in range".to_string(),
+                    ));
+                }
+            }
+            if !numeric_variables.contains(&quest.reward_variable) {
+                return Err(fail(format!(
+                    "reward variable {} does not exist or is not numeric",
+                    quest.reward_variable
+                )));
+            }
+            if !quest.reward_amount.is_finite() || quest.reward_amount.abs() > 1_000_000.0 {
+                return Err(fail("rewardAmount must be finite and in range".to_string()));
+            }
+            if let Some(item) = quest.reward_item {
+                if !item_ids.contains(&item) {
+                    return Err(fail(format!("reward item {item} does not exist")));
+                }
+                if !(1..=999).contains(&quest.reward_item_count) {
+                    return Err(fail(
+                        "rewardItemCount must be between 1 and 999".to_string(),
+                    ));
+                }
+            }
+        }
+
+        if self.dialogues.len() > 64 {
+            return Err(ValidationError::InvalidDialogue {
+                dialogue: Id(0),
+                reason: "at most 64 dialogues are allowed".to_string(),
+            });
+        }
+        let mut dialogue_names = BTreeSet::new();
+        for dialogue in &self.dialogues {
+            let fail = |reason: String| ValidationError::InvalidDialogue {
+                dialogue: dialogue.id,
+                reason,
+            };
+            if dialogue.name.trim().is_empty() || dialogue.name.chars().count() > 80 {
+                return Err(fail("name must not be empty or too long".to_string()));
+            }
+            if !dialogue_names.insert(dialogue.name.clone()) {
+                return Err(fail(format!("duplicate dialogue name '{}'", dialogue.name)));
+            }
+            if dialogue.nodes.is_empty() || dialogue.nodes.len() > 64 {
+                return Err(fail("dialogue needs between 1 and 64 nodes".to_string()));
+            }
+            let node_ids: BTreeSet<Id> = dialogue.nodes.iter().map(|node| node.id).collect();
+            let Some(start) = dialogue.start else {
+                return Err(fail("start node is required".to_string()));
+            };
+            if !node_ids.contains(&start) {
+                return Err(fail(format!("start node {start} does not exist")));
+            }
+            for node in &dialogue.nodes {
+                if node.speaker.trim().is_empty() || node.speaker.chars().count() > 80 {
+                    return Err(fail(format!(
+                        "node {} speaker must not be empty or too long",
+                        node.id
+                    )));
+                }
+                if node.text_fa.trim().is_empty()
+                    || node.text_fa.chars().count() > 600
+                    || node.text_en.trim().is_empty()
+                    || node.text_en.chars().count() > 600
+                {
+                    return Err(fail(format!(
+                        "node {} text must be non-empty fa/en and at most 600 chars",
+                        node.id
+                    )));
+                }
+                if node.choices.len() > 8 {
+                    return Err(fail(format!("node {} allows at most 8 choices", node.id)));
+                }
+                if node.next.is_some() && !node.choices.is_empty() {
+                    return Err(fail(format!(
+                        "node {} cannot have both choices and next",
+                        node.id
+                    )));
+                }
+                if let Some(next) = node.next {
+                    if !node_ids.contains(&next) {
+                        return Err(fail(format!(
+                            "node {} next target {next} does not exist",
+                            node.id
+                        )));
+                    }
+                }
+                for choice in &node.choices {
+                    if choice.text_fa.trim().is_empty()
+                        || choice.text_fa.chars().count() > 300
+                        || choice.text_en.trim().is_empty()
+                        || choice.text_en.chars().count() > 300
+                    {
+                        return Err(fail(format!(
+                            "choice {} text must be non-empty fa/en and at most 300 chars",
+                            choice.id
+                        )));
+                    }
+                    if let Some(next) = choice.next {
+                        if !node_ids.contains(&next) {
+                            return Err(fail(format!(
+                                "choice {} next target {next} does not exist",
+                                choice.id
+                            )));
+                        }
+                    }
+                    if let Some(condition) = &choice.condition {
+                        match condition {
+                            DialogueCondition::VariableAtLeast { variable, at_least } => {
+                                if !numeric_variables.contains(variable) {
+                                    return Err(fail(format!(
+                                        "choice {} condition variable {variable} is missing or not numeric",
+                                        choice.id
+                                    )));
+                                }
+                                if !at_least.is_finite() || at_least.abs() > 1_000_000.0 {
+                                    return Err(fail(format!(
+                                        "choice {} condition threshold must be finite",
+                                        choice.id
+                                    )));
+                                }
+                            }
+                            DialogueCondition::HasItem { item, count } => {
+                                if !item_ids.contains(item) {
+                                    return Err(fail(format!(
+                                        "choice {} condition item {item} does not exist",
+                                        choice.id
+                                    )));
+                                }
+                                if !(1..=999).contains(count) {
+                                    return Err(fail(format!(
+                                        "choice {} condition count must be 1..=999",
+                                        choice.id
+                                    )));
+                                }
+                            }
+                        }
+                    }
+                    if choice.effects.len() > 8 {
+                        return Err(fail(format!(
+                            "choice {} allows at most 8 effects",
+                            choice.id
+                        )));
+                    }
+                    for effect in &choice.effects {
+                        match effect {
+                            DialogueEffect::AddVariable { variable, amount } => {
+                                if !numeric_variables.contains(variable) {
+                                    return Err(fail(format!(
+                                        "choice {} effect variable {variable} is missing or not numeric",
+                                        choice.id
+                                    )));
+                                }
+                                if !amount.is_finite() || amount.abs() > 1_000_000.0 {
+                                    return Err(fail(format!(
+                                        "choice {} effect amount must be finite",
+                                        choice.id
+                                    )));
+                                }
+                            }
+                            DialogueEffect::SetVariable { variable, value } => {
+                                if !numeric_variables.contains(variable) {
+                                    return Err(fail(format!(
+                                        "choice {} effect variable {variable} is missing or not numeric",
+                                        choice.id
+                                    )));
+                                }
+                                if !value.is_finite() || value.abs() > 1_000_000.0 {
+                                    return Err(fail(format!(
+                                        "choice {} effect value must be finite",
+                                        choice.id
+                                    )));
+                                }
+                            }
+                            DialogueEffect::GiveItem { item, count } => {
+                                if !item_ids.contains(item) {
+                                    return Err(fail(format!(
+                                        "choice {} effect item {item} does not exist",
+                                        choice.id
+                                    )));
+                                }
+                                if !(1..=999).contains(count) {
+                                    return Err(fail(format!(
+                                        "choice {} effect item count must be 1..=999",
+                                        choice.id
+                                    )));
+                                }
+                            }
+                            DialogueEffect::StartQuest { quest }
+                            | DialogueEffect::CompleteQuest { quest } => {
+                                if !quest_ids.contains(quest) {
+                                    return Err(fail(format!(
+                                        "choice {} effect quest {quest} does not exist",
+                                        choice.id
+                                    )));
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1214,6 +1544,7 @@ impl Project {
                         &scene_ids,
                         &numeric_variables,
                         &entity_ids,
+                        &dialogue_ids,
                     )?;
                 }
                 if !kinds.contains(&ComponentKind::Transform) {
@@ -1631,6 +1962,7 @@ fn valid_color(value: &str) -> bool {
     value.len() == 7 && value.starts_with('#') && value[1..].chars().all(|c| c.is_ascii_hexdigit())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_component(
     entity: Id,
     component: &Component,
@@ -1639,6 +1971,7 @@ fn validate_component(
     scene_ids: &BTreeSet<Id>,
     numeric_variables: &BTreeSet<Id>,
     entity_ids: &BTreeSet<Id>,
+    dialogue_ids: &BTreeSet<Id>,
 ) -> Result<(), ValidationError> {
     match component {
         Component::Transform(c) => {
@@ -2012,6 +2345,35 @@ fn validate_component(
                 });
             }
         }
+        Component::Npc(c) => {
+            if !dialogue_ids.contains(&c.dialogue) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "npc.dialogue".to_string(),
+                    reason: "references a missing dialogue".to_string(),
+                });
+            }
+            for (field, prompt) in [
+                ("npc.promptFa", &c.prompt_fa),
+                ("npc.promptEn", &c.prompt_en),
+            ] {
+                if prompt.trim().is_empty() || prompt.chars().count() > 60 {
+                    return Err(ValidationError::InvalidComponent {
+                        entity,
+                        path: field.to_string(),
+                        reason: "prompt must be non-empty and at most 60 chars".to_string(),
+                    });
+                }
+            }
+            finite(entity, "npc.range", c.range)?;
+            if !(8.0..=512.0).contains(&c.range) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "npc.range".to_string(),
+                    reason: "range must be between 8 and 512".to_string(),
+                });
+            }
+        }
         Component::Tag(c) => {
             for tag in &c.tags {
                 if tag.trim().is_empty() {
@@ -2074,6 +2436,16 @@ pub fn animation_warnings(project: &Project) -> Vec<String> {
                 ));
             }
         }
+    }
+    warnings
+}
+
+/// Non-blocking dialogue warnings (docs/13, stage 27): dead-end nodes and
+/// nodes unreachable from the start are listed, never silently ignored.
+pub fn dialogue_warnings(project: &Project) -> Vec<String> {
+    let mut warnings = Vec::new();
+    for dialogue in &project.dialogues {
+        warnings.extend(dialogue.analyze().warnings);
     }
     warnings
 }

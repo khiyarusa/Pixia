@@ -186,6 +186,7 @@ fn default_component(kind: ComponentKind) -> Option<Component> {
         ComponentKind::ParticleEmitter => Some(Component::ParticleEmitter(
             pixia_ir::ParticleEmitter::default(),
         )),
+        ComponentKind::Npc => None,
         ComponentKind::SoundEmitter => Some(Component::SoundEmitter(pixia_ir::SoundEmitter {
             clip: "coin".into(),
             ..pixia_ir::SoundEmitter::default()

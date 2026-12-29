@@ -1815,7 +1815,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 14'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 15'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -5389,6 +5389,333 @@ game.on('start', (ctx: EventCtx): void => {
     check(
       lowFps.count <= highFps.count * 0.62 && lowFps.fps > 0 && lowFps.workMs <= 16.67,
       `2000-particle Low tier halves counts and fits budget (${lowFps.fps} fps cadence, ${lowFps.workMs.toFixed(2)} ms work, ${lowFps.count})`,
+    );
+    await context.close();
+  }
+
+  // Stage 27 story systems: dialogue editor/typewriter, quests, inventory grid,
+  // in-game facing prompt/dialogue RTL, item use/equip and exported file:// play.
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`story27: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`story27: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=topdown', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    await page.locator('[data-section="story"]').click();
+    await page.waitForSelector('[data-testid="story-panel"]');
+    const storyShare = await page.evaluate(() => {
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0;
+    });
+    check(storyShare >= 0.9, `story panel keeps canvas >= 90% (${storyShare.toFixed(2)})`);
+
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="preview-text"]')?.getAttribute('data-typed-complete') ===
+        'true',
+    );
+    const storyInit = await page.evaluate(() => {
+      const preview = document.querySelector('.preview-bubble');
+      const text = document.querySelector('[data-testid="preview-text"]')?.textContent ?? '';
+      const chips = document.querySelectorAll('[data-testid^="dialogue-chip-"]').length;
+      const nodes = document.querySelectorAll('[data-testid^="dialogue-node-"]').length;
+      return {
+        dir: preview?.getAttribute('dir'),
+        text,
+        chips,
+        nodes,
+        warningItems: document.querySelectorAll('[data-testid="dialogue-warnings"] li').length,
+      };
+    });
+    check(storyInit.dir === 'rtl' && storyInit.text.includes('سلام'), 'dialogue preview types Persian RTL text');
+    check(storyInit.chips >= 1 && storyInit.nodes >= 3, `dialogue editor lists nodes (${storyInit.nodes})`);
+    check(storyInit.warningItems === 0, 'dialogue warnings stay clear for the template');
+
+    const nodeCountBefore = storyInit.nodes;
+    await page.locator('[data-testid="add-node-btn"]').click();
+    await page.waitForFunction(
+      (before) =>
+        document.querySelectorAll('[data-testid^="dialogue-node-"]').length === Number(before) + 1,
+      nodeCountBefore,
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      (before) =>
+        document.querySelectorAll('[data-testid^="dialogue-node-"]').length === Number(before),
+      nodeCountBefore,
+    );
+    check(true, 'dialogue node add/undo rides the Command Bus');
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('story-dialogue-fa-1280x800.png', await page.screenshot());
+
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="preview-text"]')?.getAttribute('data-typed-complete') ===
+          'true' &&
+        (document.querySelector('[data-testid="preview-text"]')?.textContent ?? '').includes(
+          'Hello, traveler',
+        ),
+    );
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('story-dialogue-en-1280x800.png', await page.screenshot());
+
+    await page.locator('[data-testid="story-tab-inventory"]').click();
+    await page.waitForSelector('[data-testid="inventory-grid"]');
+    const invInfo = await page.evaluate(() => ({
+      slots: document.querySelectorAll('[data-testid^="inv-slot-"]').length,
+      grid: document.querySelector('[data-testid="inventory-grid"]')?.getAttribute('data-item-count'),
+      text: document.querySelector('[data-testid="inventory-grid"]')?.textContent ?? '',
+    }));
+    check(
+      invInfo.slots === 3 && invInfo.grid === '3' && invInfo.text.includes('Energy Potion'),
+      `inventory grid shows items (${invInfo.slots})`,
+    );
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForPaint(page);
+    captureAndCompare('story-inventory-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForPaint(page);
+    captureAndCompare('story-inventory-fa-1280x800.png', await page.screenshot());
+
+    // Live runtime: frozen tick, facing prompt, RTL dialogue, quest tracker and inventory.
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+      window.__PIXIA_FREEZE_TICKS__ = 6;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await startRuntime(page);
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-prompt') ===
+        'true',
+    );
+    await page.waitForSelector('[data-testid="runtime-interact"]');
+    check(true, 'NPC facing prompt appears near Village Elder');
+    await page.locator('[data-testid="runtime-interact"]').click();
+    await page.waitForSelector('[data-testid="runtime-dialogue"]');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-dialogue-text"]')?.getAttribute(
+          'data-typed-complete',
+        ) === 'true',
+    );
+    const dialogueFa = await page.evaluate(() => ({
+      text: document.querySelector('[data-testid="runtime-dialogue-text"]')?.textContent ?? '',
+      dir: document.querySelector('[data-testid="runtime-dialogue"]')?.getAttribute('dir'),
+      choices: document.querySelectorAll('[data-testid^="runtime-dialogue-choice-"]').length,
+    }));
+    check(
+      dialogueFa.dir === 'rtl' && dialogueFa.text.includes('سلام') && dialogueFa.choices >= 2,
+      `in-game dialogue is RTL with typewriter choices (${dialogueFa.choices})`,
+    );
+    await waitForPaint(page);
+    captureAndCompare('dialogue-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-dialogue-text"]')?.getAttribute(
+          'data-typed-complete',
+        ) === 'true' &&
+        (document.querySelector('[data-testid="runtime-dialogue-text"]')?.textContent ?? '').includes(
+          'Hello, traveler',
+        ),
+    );
+    await waitForPaint(page);
+    captureAndCompare('dialogue-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-dialogue-text"]')?.getAttribute(
+          'data-typed-complete',
+        ) === 'true',
+    );
+    await page.locator('[data-testid="runtime-dialogue-choice-0"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-dialogue-text"]')?.getAttribute(
+          'data-typed-complete',
+        ) === 'true' &&
+        (document.querySelector('[data-testid="runtime-dialogue-text"]')?.textContent ?? '').includes(
+          'کلید',
+        ),
+    );
+    await page.locator('[data-testid="runtime-dialogue-choice-0"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-dialogue-active') === 'false',
+    );
+    const questState = await page.evaluate(() => ({
+      quests: document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-quest-active'),
+      owned: document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-owned-items'),
+      tracker: document.querySelector('[data-testid="runtime-quests"]')?.textContent ?? '',
+    }));
+    check(
+      questState.quests === '1' && questState.owned === '2' && questState.tracker.includes('کلید'),
+      `taking the quest starts HUD tracker and grants items (${questState.quests}/${questState.owned})`,
+    );
+    await page.locator('[data-testid="runtime-inventory-toggle"]').click();
+    await page.waitForSelector('[data-testid="runtime-inventory"]');
+    const invRuntime = await page.evaluate(() => ({
+      potion: document.querySelector('[data-testid="runtime-inv-slot-0"]')?.getAttribute('data-item-count'),
+      blade: document.querySelector('[data-testid="runtime-inv-slot-1"]')?.getAttribute('data-item-count'),
+      text: document.querySelector('[data-testid="runtime-inventory"]')?.textContent ?? '',
+    }));
+    check(
+      invRuntime.potion === '2' && invRuntime.blade === '1' && invRuntime.text.includes('معجون'),
+      `inventory overlay shows granted stacks (${invRuntime.potion}/${invRuntime.blade})`,
+    );
+    await waitForPaint(page);
+    captureAndCompare('inventory-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="runtime-inventory"]')?.textContent ?? '').includes(
+          'Energy Potion',
+        ),
+    );
+    await waitForPaint(page);
+    captureAndCompare('inventory-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.locator('[data-testid="runtime-item-use-0"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-inv-slot-0"]')?.getAttribute('data-item-count') ===
+        '1',
+    );
+    await page.locator('[data-testid="runtime-item-equip-1"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-inv-slot-1"]')?.getAttribute('data-equipped') ===
+        'true',
+    );
+    check(true, 'inventory item use + equip update runtime state');
+
+    // Export the project and verify exported file:// game dialogue + inventory.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const storyZip = '/tmp/opencode/pixia-story-export.zip';
+    const storyDir = '/tmp/opencode/pixia-story-export';
+    const storyDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    await (await storyDownload).saveAs(storyZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    execFileSync('rm', ['-rf', storyDir]);
+    execFileSync('mkdir', ['-p', storyDir]);
+    execFileSync('unzip', ['-q', storyZip, '-d', storyDir]);
+    const storyPage = await context.newPage();
+    storyPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`story-export: ${msg.text()}`);
+    });
+    storyPage.on('pageerror', (err) => errors.push(`story-export: ${err.message}`));
+    await storyPage.goto(`file://${join(storyDir, 'index.html')}?lang=fa`);
+    await storyPage.bringToFront();
+    await storyPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    const storyStart = storyPage.locator('[data-testid="runtime-start"]');
+    if ((await storyStart.count()) > 0) await storyStart.click();
+    await storyPage.waitForFunction(
+      () =>
+        document.getElementById('game-root')?.getAttribute('data-started') === 'true' &&
+        document.getElementById('game-root')?.getAttribute('data-prompt') === 'true',
+      undefined,
+      { timeout: 8000 },
+    );
+    await storyPage.locator('[data-testid="runtime-interact"]').click();
+    await storyPage.waitForFunction(
+      () =>
+        document.getElementById('game-root')?.getAttribute('data-dialogue-active') === 'true' &&
+        document.querySelector('[data-testid="runtime-dialogue-text"]')?.getAttribute(
+          'data-typed-complete',
+        ) === 'true',
+      undefined,
+      { timeout: 8000 },
+    );
+    const exportDialogue = await storyPage.evaluate(() => ({
+      text: document.querySelector('[data-testid="runtime-dialogue-text"]')?.textContent ?? '',
+      dir: document.querySelector('[data-testid="runtime-dialogue"]')?.getAttribute('dir'),
+    }));
+    check(
+      exportDialogue.dir === 'rtl' && exportDialogue.text.includes('سلام'),
+      'exported game plays RTL dialogue from file://',
+    );
+    await storyPage.locator('[data-testid="runtime-dialogue-choice-0"]').click();
+    await storyPage.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="runtime-dialogue-text"]')?.textContent ?? '').includes(
+          'کلید',
+        ) &&
+        document.querySelector('[data-testid="runtime-dialogue-text"]')?.getAttribute(
+          'data-typed-complete',
+        ) === 'true',
+      undefined,
+      { timeout: 8000 },
+    );
+    await storyPage.locator('[data-testid="runtime-dialogue-choice-0"]').click();
+    await storyPage.waitForFunction(
+      () =>
+        document.getElementById('game-root')?.getAttribute('data-dialogue-active') === 'false' &&
+        document.getElementById('game-root')?.getAttribute('data-quest-active') === '1',
+      undefined,
+      { timeout: 8000 },
+    );
+    await storyPage.locator('[data-testid="runtime-inventory-toggle"]').click();
+    await storyPage.waitForSelector('[data-testid="runtime-inventory"]');
+    await storyPage.locator('[data-testid="runtime-item-use-0"]').click();
+    await storyPage.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-inv-slot-0"]')?.getAttribute('data-item-count') ===
+        '1',
+      undefined,
+      { timeout: 4000 },
+    );
+    const exportInv = await storyPage.evaluate(() => ({
+      potion: document.querySelector('[data-testid="runtime-inv-slot-0"]')?.getAttribute('data-item-count'),
+      blade: document.querySelector('[data-testid="runtime-inv-slot-1"]')?.getAttribute('data-item-count'),
+      renderer: document.getElementById('game-root')?.getAttribute('data-renderer'),
+    }));
+    check(
+      exportInv.potion === '1' && exportInv.blade === '1' && Boolean(exportInv.renderer),
+      `exported game runs quest/inventory from file:// (${exportInv.renderer})`,
     );
     await context.close();
   }

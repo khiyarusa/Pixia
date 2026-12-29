@@ -4,7 +4,6 @@
   import EditorCanvas from './EditorCanvas.svelte';
   import BehaviourPanel from './BehaviourPanel.svelte';
   import EnemyPanel from './EnemyPanel.svelte';
-  import EffectsPanel from './EffectsPanel.svelte';
 
   type LazyComp = Component<Record<string, unknown>>;
   import {
@@ -87,10 +86,11 @@
     { id: 'sound', icon: 'sound' },
     { id: 'effects', icon: 'effects' },
     { id: 'enemies', icon: 'enemies' },
+    { id: 'story', icon: 'story' },
     { id: 'ai', icon: 'ai' },
   ] as const satisfies ReadonlyArray<{
     id: RailSection;
-    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'ai';
+    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'ai';
   }>;
 
   type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
@@ -181,6 +181,8 @@
   let AnimationPanelComp = $state<LazyComp | null>(null);
   let SoundPanelComp = $state<LazyComp | null>(null);
   let UiPanelComp = $state<LazyComp | null>(null);
+  let StoryPanelComp = $state<LazyComp | null>(null);
+  let EffectsPanelComp = $state<LazyComp | null>(null);
   let PixelEditorComp = $state<LazyComp | null>(null);
   let RuntimePreviewComp = $state<LazyComp | null>(null);
   let importSeedFiles = $state<File[]>([]);
@@ -680,6 +682,16 @@
     if (lastPanel === 'ui' && !UiPanelComp) {
       void import('./UiPanel.svelte').then((module) => {
         UiPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'story' && !StoryPanelComp) {
+      void import('./StoryPanel.svelte').then((module) => {
+        StoryPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'effects' && !EffectsPanelComp) {
+      void import('./EffectsPanel.svelte').then((module) => {
+        EffectsPanelComp = module.default as unknown as LazyComp;
       });
     }
   });
@@ -2702,14 +2714,24 @@
           ></SoundPanelComp>
         {/if}
       {:else if lastPanel === 'effects'}
-        {#if project}
-          <EffectsPanel
+        {#if project && EffectsPanelComp}
+          <EffectsPanelComp
             {lang}
             {project}
             activeSceneId={activeScene?.id ?? null}
             selectedEntityId={selectedEntity?.id ?? null}
             onApply={applyCommands}
-          />
+          ></EffectsPanelComp>
+        {/if}
+      {:else if lastPanel === 'story'}
+        {#if project && StoryPanelComp}
+          <StoryPanelComp
+            {lang}
+            {project}
+            activeSceneId={activeScene?.id ?? null}
+            selectedEntityId={selectedEntity?.id ?? null}
+            onApply={applyCommands}
+          ></StoryPanelComp>
         {/if}
       {:else if lastPanel === 'enemies'}
         {#if project}
@@ -3223,6 +3245,18 @@
 
   .rail-btn[data-section='enemies'].active::before {
     background: #ffd166;
+  }
+
+  .rail-btn[data-section='story'] {
+    color: #d5c8ff;
+  }
+
+  .rail-btn[data-section='story'].active {
+    color: #b59cff;
+  }
+
+  .rail-btn[data-section='story'].active::before {
+    background: #b59cff;
   }
 
   .rail-btn[data-section='ai'] {

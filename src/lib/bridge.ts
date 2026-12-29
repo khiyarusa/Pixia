@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 14;
+export const IR_SCHEMA_VERSION = 15;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -29,7 +29,8 @@ export type ComponentKindDto =
   | 'soundEmitter'
   | 'enemyAi'
   | 'bossPattern'
-  | 'particleEmitter';
+  | 'particleEmitter'
+  | 'npc';
 
 export interface TransformDto {
   type: 'transform';
@@ -192,6 +193,128 @@ export interface WeatherSettingsDto {
   wind: number;
 }
 
+export interface NpcDto {
+  type: 'npc';
+  dialogue: IdDto;
+  promptFa: string;
+  promptEn: string;
+  range: number;
+}
+
+export type ItemKindDto = 'consumable' | 'equip' | 'key';
+
+export interface ItemDefDto {
+  id: IdDto;
+  nameFa: string;
+  nameEn: string;
+  descriptionFa?: string;
+  descriptionEn?: string;
+  kind?: ItemKindDto;
+  stackMax?: number;
+  useVariable?: IdDto | null;
+  useAmount?: number;
+}
+
+export type DialogueConditionDto =
+  | { type: 'variableAtLeast'; variable: IdDto; atLeast: number }
+  | { type: 'hasItem'; item: IdDto; count: number };
+
+export type DialogueEffectDto =
+  | { type: 'addVariable'; variable: IdDto; amount: number }
+  | { type: 'setVariable'; variable: IdDto; value: number }
+  | { type: 'giveItem'; item: IdDto; count: number }
+  | { type: 'startQuest'; quest: IdDto }
+  | { type: 'completeQuest'; quest: IdDto };
+
+export interface DialogueChoiceDto {
+  id: IdDto;
+  textFa: string;
+  textEn: string;
+  next?: IdDto | null;
+  condition?: DialogueConditionDto | null;
+  effects?: DialogueEffectDto[];
+}
+
+export interface DialogueNodeDto {
+  id: IdDto;
+  speaker?: string;
+  textFa: string;
+  textEn: string;
+  choices?: DialogueChoiceDto[];
+  next?: IdDto | null;
+}
+
+export interface DialogueDto {
+  id: IdDto;
+  name: string;
+  start?: IdDto | null;
+  nodes: DialogueNodeDto[];
+}
+
+export interface QuestStepDto {
+  textFa: string;
+  textEn: string;
+  variable: IdDto;
+  target: number;
+}
+
+export interface QuestDto {
+  id: IdDto;
+  nameFa: string;
+  nameEn: string;
+  steps: QuestStepDto[];
+  rewardVariable: IdDto;
+  rewardAmount?: number;
+  rewardItem?: IdDto | null;
+  rewardItemCount?: number;
+}
+
+export interface StoryDialoguePayload {
+  dialogueId: number;
+  dialogueName: string;
+  nodeId: number;
+  speaker: string;
+  textFa: string;
+  textEn: string;
+  choices: Array<{ index: number; textFa: string; textEn: string }>;
+  hasNext: boolean;
+}
+
+export interface StoryStateDto {
+  dialogue: StoryDialoguePayload | null;
+  prompt: { npcId: number; promptFa: string; promptEn: string } | null;
+  quests: Array<{
+    index: number;
+    id: number;
+    nameFa: string;
+    nameEn: string;
+    state: 'inactive' | 'active' | 'done';
+    steps: Array<{
+      textFa: string;
+      textEn: string;
+      current: number;
+      target: number;
+      done: boolean;
+    }>;
+  }>;
+  inventory: Array<{
+    index: number;
+    itemId: number;
+    nameFa: string;
+    nameEn: string;
+    descriptionFa: string;
+    descriptionEn: string;
+    kind: ItemKindDto;
+    count: number;
+    stackMax: number;
+    equipped: boolean;
+    usable: boolean;
+    equippable: boolean;
+  }>;
+  activeQuests: number;
+  ownedItems: number;
+}
+
 export interface HealthDto {
   type: 'health';
   max: number;
@@ -250,7 +373,8 @@ export type ComponentDto =
   | SoundEmitterDto
   | EnemyAiDto
   | BossPatternDto
-  | ParticleEmitterDto;
+  | ParticleEmitterDto
+  | NpcDto;
 
 export interface EntityDto {
   id: IdDto;
@@ -608,6 +732,9 @@ export interface ProjectDto {
   audio?: AudioSettingsDto;
   uiScreens?: UiScreenDto[];
   runnerChunks?: RunnerChunkDto[];
+  dialogues?: DialogueDto[];
+  quests?: QuestDto[];
+  items?: ItemDefDto[];
   difficulty?: number;
 }
 
@@ -663,6 +790,16 @@ export type CommandDto =
   | { type: 'setBossPattern'; entity: IdDto; phases: BossPhaseDto[] }
   | { type: 'setParticleEmitter'; entity: IdDto; emitter: ParticleEmitterDto }
   | { type: 'setSceneWeather'; scene: IdDto; weather: WeatherSettingsDto | null }
+  | { type: 'setNpc'; entity: IdDto; npc: NpcDto }
+  | { type: 'addDialogue'; dialogue: DialogueDto }
+  | { type: 'removeDialogue'; dialogue: DialogueDto; restoreNextId?: number }
+  | { type: 'setDialogue'; dialogue: DialogueDto }
+  | { type: 'addQuest'; quest: QuestDto }
+  | { type: 'removeQuest'; quest: QuestDto; restoreNextId?: number }
+  | { type: 'setQuest'; quest: QuestDto }
+  | { type: 'addItem'; item: ItemDefDto }
+  | { type: 'removeItem'; item: ItemDefDto; restoreNextId?: number }
+  | { type: 'setItem'; item: ItemDefDto }
   | { type: 'createScene'; scene: SceneDto }
   | { type: 'deleteScene'; scene: SceneDto; restoreNextId?: number }
   | { type: 'addLayer'; scene: IdDto; layer: TileLayerDto }
@@ -732,7 +869,16 @@ export type ChangeKindDto =
   | 'uiScreenUpdated'
   | 'variableAdded'
   | 'variableUpdated'
-  | 'variableRemoved';
+  | 'variableRemoved'
+  | 'dialogueAdded'
+  | 'dialogueRemoved'
+  | 'dialogueUpdated'
+  | 'questAdded'
+  | 'questRemoved'
+  | 'questUpdated'
+  | 'itemAdded'
+  | 'itemRemoved'
+  | 'itemUpdated';
 
 export interface ChangeEventDto {
   kind: ChangeKindDto;
@@ -747,6 +893,9 @@ export interface ChangeEventDto {
   stateMachineId?: IdDto;
   uiScreenId?: IdDto;
   variableId?: IdDto;
+  dialogueId?: IdDto;
+  questId?: IdDto;
+  itemId?: IdDto;
 }
 
 export interface TransactionDto {
@@ -884,6 +1033,7 @@ const COMPONENT_KINDS: readonly string[] = [
   'enemyAi',
   'bossPattern',
   'particleEmitter',
+  'npc',
 ];
 
 export function isComponentDto(value: unknown): value is ComponentDto {
@@ -1044,6 +1194,13 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isString(value.color) &&
         isBool(value.active) &&
         isBool(value.visualOnly)
+      );
+    case 'npc':
+      return (
+        isFiniteNumber(value.dialogue) &&
+        isString(value.promptFa) &&
+        isString(value.promptEn) &&
+        isFiniteNumber(value.range)
       );
     default:
       return false;
@@ -1505,6 +1662,143 @@ export function isUiScreenDto(value: unknown): value is UiScreenDto {
   );
 }
 
+export function isNpcDto(value: unknown): value is NpcDto {
+  return (
+    isRecord(value) &&
+    value.type === 'npc' &&
+    isFiniteNumber(value.dialogue) &&
+    isString(value.promptFa) &&
+    isString(value.promptEn) &&
+    isFiniteNumber(value.range)
+  );
+}
+
+export function isItemDefDto(value: unknown): value is ItemDefDto {
+  if (
+    !isRecord(value) ||
+    !isFiniteNumber(value.id) ||
+    !isString(value.nameFa) ||
+    !isString(value.nameEn)
+  ) {
+    return false;
+  }
+  if (value.descriptionFa !== undefined && !isString(value.descriptionFa)) return false;
+  if (value.descriptionEn !== undefined && !isString(value.descriptionEn)) return false;
+  if (value.kind !== undefined && !['consumable', 'equip', 'key'].includes(String(value.kind))) {
+    return false;
+  }
+  if (value.stackMax !== undefined && !isFiniteNumber(value.stackMax)) return false;
+  if (
+    value.useVariable !== undefined &&
+    value.useVariable !== null &&
+    !isFiniteNumber(value.useVariable)
+  ) {
+    return false;
+  }
+  if (value.useAmount !== undefined && !isFiniteNumber(value.useAmount)) return false;
+  return true;
+}
+
+export function isDialogueConditionDto(value: unknown): value is DialogueConditionDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  if (value.type === 'variableAtLeast') {
+    return isFiniteNumber(value.variable) && isFiniteNumber(value.atLeast);
+  }
+  if (value.type === 'hasItem') {
+    return isFiniteNumber(value.item) && isFiniteNumber(value.count);
+  }
+  return false;
+}
+
+export function isDialogueEffectDto(value: unknown): value is DialogueEffectDto {
+  if (!isRecord(value) || !isString(value.type)) return false;
+  switch (value.type) {
+    case 'addVariable':
+      return isFiniteNumber(value.variable) && isFiniteNumber(value.amount);
+    case 'setVariable':
+      return isFiniteNumber(value.variable) && isFiniteNumber(value.value);
+    case 'giveItem':
+      return isFiniteNumber(value.item) && isFiniteNumber(value.count);
+    case 'startQuest':
+    case 'completeQuest':
+      return isFiniteNumber(value.quest);
+    default:
+      return false;
+  }
+}
+
+export function isDialogueDto(value: unknown): value is DialogueDto {
+  if (!isRecord(value) || !isFiniteNumber(value.id) || !isString(value.name)) return false;
+  if (value.start !== undefined && value.start !== null && !isFiniteNumber(value.start)) {
+    return false;
+  }
+  if (!Array.isArray(value.nodes)) return false;
+  return value.nodes.every((node) => {
+    if (
+      !isRecord(node) ||
+      !isFiniteNumber(node.id) ||
+      !isString(node.textFa) ||
+      !isString(node.textEn)
+    ) {
+      return false;
+    }
+    if (node.speaker !== undefined && !isString(node.speaker)) return false;
+    if (node.next !== undefined && node.next !== null && !isFiniteNumber(node.next)) return false;
+    if (node.choices !== undefined) {
+      if (!Array.isArray(node.choices)) return false;
+      const choicesOk = node.choices.every(
+        (choice) =>
+          isRecord(choice) &&
+          isFiniteNumber(choice.id) &&
+          isString(choice.textFa) &&
+          isString(choice.textEn) &&
+          (choice.next === undefined ||
+            choice.next === null ||
+            isFiniteNumber(choice.next)) &&
+          (choice.condition === undefined ||
+            choice.condition === null ||
+            isDialogueConditionDto(choice.condition)) &&
+          (choice.effects === undefined ||
+            (Array.isArray(choice.effects) && choice.effects.every(isDialogueEffectDto))),
+      );
+      if (!choicesOk) return false;
+    }
+    return true;
+  });
+}
+
+export function isQuestDto(value: unknown): value is QuestDto {
+  if (
+    !isRecord(value) ||
+    !isFiniteNumber(value.id) ||
+    !isString(value.nameFa) ||
+    !isString(value.nameEn) ||
+    !isFiniteNumber(value.rewardVariable) ||
+    !Array.isArray(value.steps)
+  ) {
+    return false;
+  }
+  const stepsOk = value.steps.every(
+    (step) =>
+      isRecord(step) &&
+      isString(step.textFa) &&
+      isString(step.textEn) &&
+      isFiniteNumber(step.variable) &&
+      isFiniteNumber(step.target),
+  );
+  if (!stepsOk) return false;
+  if (value.rewardAmount !== undefined && !isFiniteNumber(value.rewardAmount)) return false;
+  if (
+    value.rewardItem !== undefined &&
+    value.rewardItem !== null &&
+    !isFiniteNumber(value.rewardItem)
+  ) {
+    return false;
+  }
+  if (value.rewardItemCount !== undefined && !isFiniteNumber(value.rewardItemCount)) return false;
+  return true;
+}
+
 export function isProjectDto(value: unknown): value is ProjectDto {
   return (
     isRecord(value) &&
@@ -1533,6 +1827,12 @@ export function isProjectDto(value: unknown): value is ProjectDto {
     (value.uiScreens === undefined ||
       (Array.isArray(value.uiScreens) && value.uiScreens.every(isUiScreenDto))) &&
     (value.difficulty === undefined || isFiniteNumber(value.difficulty)) &&
+    (value.dialogues === undefined ||
+      (Array.isArray(value.dialogues) && value.dialogues.every(isDialogueDto))) &&
+    (value.quests === undefined ||
+      (Array.isArray(value.quests) && value.quests.every(isQuestDto))) &&
+    (value.items === undefined ||
+      (Array.isArray(value.items) && value.items.every(isItemDefDto))) &&
     (value.runnerChunks === undefined ||
       (Array.isArray(value.runnerChunks) &&
         value.runnerChunks.every(
@@ -1745,6 +2045,35 @@ export function isCommandDto(value: unknown): value is CommandDto {
             isFiniteNumber(value.weather.intensity) &&
             isFiniteNumber(value.weather.wind)))
       );
+    case 'setNpc':
+      return isFiniteNumber(value.entity) && isNpcDto(value.npc);
+    case 'addDialogue':
+      return isDialogueDto(value.dialogue);
+    case 'removeDialogue':
+      return (
+        isDialogueDto(value.dialogue) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
+    case 'setDialogue':
+      return isDialogueDto(value.dialogue);
+    case 'addQuest':
+      return isQuestDto(value.quest);
+    case 'removeQuest':
+      return (
+        isQuestDto(value.quest) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
+    case 'setQuest':
+      return isQuestDto(value.quest);
+    case 'addItem':
+      return isItemDefDto(value.item);
+    case 'removeItem':
+      return (
+        isItemDefDto(value.item) &&
+        (value.restoreNextId === undefined || isFiniteNumber(value.restoreNextId))
+      );
+    case 'setItem':
+      return isItemDefDto(value.item);
     case 'setSceneMusic':
       return (
         isFiniteNumber(value.scene) &&

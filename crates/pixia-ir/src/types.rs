@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 /// Stable identity within one project. Never reused, allocated by Rust.
@@ -1009,6 +1011,243 @@ impl Default for WeatherSettings {
     }
 }
 
+/// NPC interaction component (stage 27). Talking requires facing the NPC
+/// within `range` world pixels; `dialogue` must reference a dialogue table id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Npc {
+    pub dialogue: Id,
+    #[serde(default = "default_npc_prompt_fa")]
+    pub prompt_fa: String,
+    #[serde(default = "default_npc_prompt_en")]
+    pub prompt_en: String,
+    #[serde(default = "default_npc_range")]
+    pub range: f32,
+}
+
+fn default_npc_prompt_fa() -> String {
+    "صحبت کن".to_string()
+}
+
+fn default_npc_prompt_en() -> String {
+    "Talk".to_string()
+}
+
+fn default_npc_range() -> f32 {
+    84.0
+}
+
+impl Default for Npc {
+    fn default() -> Self {
+        Self {
+            dialogue: Id(0),
+            prompt_fa: default_npc_prompt_fa(),
+            prompt_en: default_npc_prompt_en(),
+            range: default_npc_range(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemKind {
+    #[default]
+    Consumable,
+    Equip,
+    Key,
+}
+
+impl ItemKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Consumable => "consumable",
+            Self::Equip => "equip",
+            Self::Key => "key",
+        }
+    }
+}
+
+fn default_item_stack_max() -> u32 {
+    9
+}
+
+/// Inventory item definition (stage 27). Stack count lives in runtime state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemDef {
+    pub id: Id,
+    pub name_fa: String,
+    pub name_en: String,
+    #[serde(default)]
+    pub description_fa: String,
+    #[serde(default)]
+    pub description_en: String,
+    #[serde(default)]
+    pub kind: ItemKind,
+    #[serde(default = "default_item_stack_max")]
+    pub stack_max: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub use_variable: Option<Id>,
+    #[serde(default)]
+    pub use_amount: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum DialogueCondition {
+    VariableAtLeast { variable: Id, at_least: f32 },
+    HasItem { item: Id, count: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum DialogueEffect {
+    AddVariable { variable: Id, amount: f32 },
+    SetVariable { variable: Id, value: f32 },
+    GiveItem { item: Id, count: u32 },
+    StartQuest { quest: Id },
+    CompleteQuest { quest: Id },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DialogueChoice {
+    pub id: Id,
+    pub text_fa: String,
+    pub text_en: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<DialogueCondition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub effects: Vec<DialogueEffect>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DialogueNode {
+    pub id: Id,
+    #[serde(default)]
+    pub speaker: String,
+    pub text_fa: String,
+    pub text_en: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<DialogueChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<Id>,
+}
+
+/// Dialogue tree (stage 27): nodes with fa/en typewriter text, conditional
+/// choices and typed effects on variable/quest/item state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Dialogue {
+    pub id: Id,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<Id>,
+    #[serde(default)]
+    pub nodes: Vec<DialogueNode>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DialogueAnalysis {
+    pub warnings: Vec<String>,
+    pub unreachable: Vec<Id>,
+    pub dead_ends: Vec<Id>,
+}
+
+impl Dialogue {
+    /// Computes dead-end and unreachable-node diagnostics without mutating.
+    pub fn analyze(&self) -> DialogueAnalysis {
+        let mut analysis = DialogueAnalysis::default();
+        let node_ids: BTreeSet<Id> = self.nodes.iter().map(|node| node.id).collect();
+        let mut reachable = BTreeSet::new();
+        if let Some(start) = self.start {
+            let mut stack = vec![start];
+            while let Some(current) = stack.pop() {
+                if !node_ids.contains(&current) || !reachable.insert(current) {
+                    continue;
+                }
+                if let Some(node) = self.nodes.iter().find(|node| node.id == current) {
+                    if let Some(next) = node.next {
+                        stack.push(next);
+                    }
+                    for choice in &node.choices {
+                        if let Some(next) = choice.next {
+                            stack.push(next);
+                        }
+                    }
+                }
+            }
+        }
+        for node in &self.nodes {
+            if !reachable.contains(&node.id) {
+                analysis.unreachable.push(node.id);
+                analysis.warnings.push(format!(
+                    "dialogue {} node {} is unreachable from the start",
+                    self.id, node.id
+                ));
+            }
+            if node.next.is_none() && node.choices.is_empty() {
+                analysis.dead_ends.push(node.id);
+                analysis.warnings.push(format!(
+                    "dialogue {} node {} is a dead end",
+                    self.id, node.id
+                ));
+            }
+        }
+        analysis.unreachable.sort();
+        analysis.dead_ends.sort();
+        analysis
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestStep {
+    pub text_fa: String,
+    pub text_en: String,
+    pub variable: Id,
+    pub target: f32,
+}
+
+fn default_quest_reward_amount() -> f32 {
+    1.0
+}
+
+fn default_quest_item_count() -> u32 {
+    1
+}
+
+/// Quest definition (stage 27). Completing every step (or a CompleteQuest
+/// effect) grants the reward variable and optional reward item once.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Quest {
+    pub id: Id,
+    pub name_fa: String,
+    pub name_en: String,
+    #[serde(default)]
+    pub steps: Vec<QuestStep>,
+    pub reward_variable: Id,
+    #[serde(default = "default_quest_reward_amount")]
+    pub reward_amount: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reward_item: Option<Id>,
+    #[serde(default = "default_quest_item_count")]
+    pub reward_item_count: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {
@@ -1030,10 +1269,11 @@ pub enum ComponentKind {
     EnemyAi,
     BossPattern,
     ParticleEmitter,
+    Npc,
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
@@ -1052,6 +1292,7 @@ impl ComponentKind {
         Self::EnemyAi,
         Self::BossPattern,
         Self::ParticleEmitter,
+        Self::Npc,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -1074,6 +1315,7 @@ impl ComponentKind {
             Self::EnemyAi => "enemyAi",
             Self::BossPattern => "bossPattern",
             Self::ParticleEmitter => "particleEmitter",
+            Self::Npc => "npc",
         }
     }
 }
@@ -1105,6 +1347,7 @@ pub enum Component {
     EnemyAi(EnemyAi),
     BossPattern(BossPattern),
     ParticleEmitter(ParticleEmitter),
+    Npc(Npc),
 }
 
 impl Component {
@@ -1128,6 +1371,7 @@ impl Component {
             Self::EnemyAi(_) => ComponentKind::EnemyAi,
             Self::BossPattern(_) => ComponentKind::BossPattern,
             Self::ParticleEmitter(_) => ComponentKind::ParticleEmitter,
+            Self::Npc(_) => ComponentKind::Npc,
         }
     }
 }
@@ -1354,7 +1598,9 @@ impl Component {
                 "projectile" => Ok(IdValue(c.projectile)),
                 _ => Err(unknown()),
             },
-            Self::BossPattern(_) | Self::Tag(_) | Self::ParticleEmitter(_) => Err(unknown()),
+            Self::BossPattern(_) | Self::Tag(_) | Self::ParticleEmitter(_) | Self::Npc(_) => {
+                Err(unknown())
+            }
         }
     }
 
@@ -1624,7 +1870,7 @@ impl Component {
                     })
                 }
             },
-            Self::BossPattern(_) | Self::Tag(_) | Self::ParticleEmitter(_) => {
+            Self::BossPattern(_) | Self::Tag(_) | Self::ParticleEmitter(_) | Self::Npc(_) => {
                 return Err(FieldError::UnknownField {
                     kind,
                     field: field.to_string(),

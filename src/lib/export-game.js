@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 15;
+  var ABI = 16;
   var SCRIPT_WORKER_SOURCE = /*__PIXIA_SCRIPT_WORKER__*/ '';
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
@@ -34,6 +34,16 @@
       replay: 'دوباره بازی کن',
       hint: 'با جهت‌ها یا A/D برو، Space پرش، Shift دویدن',
       lang: 'English',
+      quests: 'مأموریت‌ها',
+      inventory: 'کیف وسایل',
+      interactHint: 'برای صحبت بزن',
+      dialogueNext: 'ادامه',
+      dialogueClose: 'بستن',
+      use: 'مصرف',
+      equip: 'تجهیز',
+      equipped: 'تجهیز شده',
+      kinds: { consumable: 'مصرفی', equip: 'قابل تجهیز', key: 'کلید' },
+      emptyBag: 'کیف خالیه؛ هنوز وسیله‌ای نداری.',
     },
     en: {
       loading: 'Loading…',
@@ -56,6 +66,16 @@
       replay: 'Play again',
       hint: 'Arrows/WASD move · Space jump · Shift run',
       lang: 'فارسی',
+      quests: 'Quests',
+      inventory: 'Inventory',
+      interactHint: 'Press to talk',
+      dialogueNext: 'Continue',
+      dialogueClose: 'Close',
+      use: 'Use',
+      equip: 'Equip',
+      equipped: 'Equipped',
+      kinds: { consumable: 'Consumable', equip: 'Equip', key: 'Key' },
+      emptyBag: 'Your bag is empty — no items yet.',
     },
   };
   var lang = 'fa';
@@ -99,6 +119,21 @@
   root.appendChild(creator);
   root.appendChild(layer);
   root.appendChild(uiLayer);
+  var storyQuests = el('div', { class: 'export-quests', 'data-testid': 'runtime-quests' });
+  var storyPrompt = el('button', { type: 'button', class: 'export-prompt', 'data-testid': 'runtime-interact' });
+  var storyDialogue = el('div', { class: 'export-dialogue', 'data-testid': 'runtime-dialogue' });
+  var storyInventoryBtn = el('button', { type: 'button', class: 'export-inventory-btn', 'data-testid': 'runtime-inventory-toggle' });
+  var storyInventory = el('div', { class: 'export-inventory', 'data-testid': 'runtime-inventory' });
+  root.appendChild(storyQuests);
+  root.appendChild(storyPrompt);
+  root.appendChild(storyDialogue);
+  root.appendChild(storyInventoryBtn);
+  root.appendChild(storyInventory);
+  storyQuests.style.display = 'none';
+  storyPrompt.style.display = 'none';
+  storyDialogue.style.display = 'none';
+  storyInventoryBtn.style.display = 'none';
+  storyInventory.style.display = 'none';
   hud.style.display = 'none';
   hint.style.display = 'none';
 
@@ -178,6 +213,263 @@
     try { var parsed = JSON.parse(json); return parsed && parsed.variables ? parsed.variables : []; }
     catch (e) { return []; }
   }
+
+  /* ---------------- Story systems: dialogue, quests, inventory (stage 27) ---------------- */
+  var storyState = { dialogue: null, prompt: null, quests: [], inventory: [], activeQuests: 0, ownedItems: 0 };
+  var storySignature = '';
+  var storyDialogueKey = '';
+  var storyDialogueFull = '';
+  var storyTyped = 0;
+  var storyTypedDone = true;
+  var storyTypeTimer = 0;
+  var storyInventoryOpen = false;
+
+  function storyIcon(kind) {
+    if (kind === 'equip') {
+      return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 5 9 15M14 5h5v5M7 13l4 4M5 19l3-3"/></svg>';
+    }
+    if (kind === 'key') {
+      return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="12" r="3.5"/><path d="M11.5 12H21M17 12v3M20 12v2.5"/></svg>';
+    }
+    return '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4h4M11 4v4l-4.5 6.5A3.5 3.5 0 0 0 9.4 20h5.2a3.5 3.5 0 0 0 2.9-5.5L13 8V4"/><path d="M8.5 14h7"/></svg>';
+  }
+  function storyFullText(dialogue) {
+    if (!dialogue) return '';
+    return lang === 'fa' ? dialogue.textFa : dialogue.textEn;
+  }
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+  function clearStoryTyping() {
+    if (storyTypeTimer) { clearInterval(storyTypeTimer); storyTypeTimer = 0; }
+  }
+  function updateStoryTyping() {
+    var textEl = storyDialogue.querySelector('[data-testid="runtime-dialogue-text"]');
+    if (!textEl) return;
+    var full = storyDialogueFull;
+    textEl.textContent = storyTypedDone ? full : full.slice(0, storyTyped);
+    textEl.setAttribute('data-typed-complete', storyTypedDone ? 'true' : 'false');
+    var choices = storyDialogue.querySelector('.export-dialogue-choices');
+    if (choices) choices.style.display = storyTypedDone ? 'flex' : 'none';
+    var next = storyDialogue.querySelector('.export-dialogue-next');
+    if (next) next.style.display = storyTypedDone ? 'inline-flex' : 'none';
+  }
+  function startStoryTyping(key, full) {
+    clearStoryTyping();
+    storyDialogueKey = key;
+    storyDialogueFull = full;
+    storyTyped = 0;
+    storyTypedDone = full.length === 0;
+    if (storyTypedDone) return;
+    var reduced = false;
+    try { reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { reduced = false; }
+    if (reduced) { storyTyped = full.length; storyTypedDone = true; return; }
+    storyTypeTimer = setInterval(function () {
+      storyTyped = Math.min(full.length, storyTyped + 1);
+      if (storyTyped >= full.length) {
+        storyTypedDone = true;
+        clearStoryTyping();
+        renderStory(true);
+      } else {
+        updateStoryTyping();
+      }
+    }, 14);
+  }
+  function refreshStory() {
+    if (!wasm || !wasm.pixia_runtime_story_json) return;
+    try {
+      var parsed = JSON.parse(readWasmJson(wasm.pixia_runtime_story_json, wasm.pixia_runtime_story_free));
+      if (parsed && typeof parsed === 'object') storyState = parsed;
+    } catch (e) { /* keep last story payload */ }
+    renderStory(false);
+  }
+  function storyInteract() {
+    if (!wasm || !wasm.pixia_runtime_interact) return;
+    wasm.pixia_runtime_interact();
+    refreshStory();
+  }
+  function storyAdvance() {
+    if (!wasm || !wasm.pixia_runtime_dialogue_advance) return;
+    if (!storyTypedDone) {
+      storyTyped = storyDialogueFull.length;
+      storyTypedDone = true;
+      clearStoryTyping();
+      renderStory(true);
+      return;
+    }
+    wasm.pixia_runtime_dialogue_advance();
+    refreshStory();
+  }
+  function storyChoose(index) {
+    if (!wasm || !wasm.pixia_runtime_dialogue_choose) return;
+    if (!storyTypedDone) return;
+    wasm.pixia_runtime_dialogue_choose(index);
+    refreshStory();
+  }
+  function storyClose() {
+    if (!wasm || !wasm.pixia_runtime_dialogue_close) return;
+    wasm.pixia_runtime_dialogue_close();
+    refreshStory();
+  }
+  function storyUseItem(index) {
+    if (!wasm || !wasm.pixia_runtime_item_use) return;
+    wasm.pixia_runtime_item_use(index);
+    refreshStory();
+  }
+  function storyEquipItem(index) {
+    if (!wasm || !wasm.pixia_runtime_item_equip) return;
+    wasm.pixia_runtime_item_equip(index);
+    refreshStory();
+  }
+  function renderStoryQuests() {
+    var quests = (storyState.quests || []).filter(function (q) { return q.state === 'active'; });
+    storyQuests.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    clearNode(storyQuests);
+    if (state !== 'play' || !quests.length) { storyQuests.style.display = 'none'; return; }
+    storyQuests.style.display = 'flex';
+    storyQuests.appendChild(el('strong', null, tr().quests));
+    quests.forEach(function (quest) {
+      var row = el('div', { class: 'export-quest-row', 'data-testid': 'runtime-quest-' + quest.id });
+      row.appendChild(el('span', { class: 'export-quest-name' }, lang === 'fa' ? quest.nameFa : quest.nameEn));
+      (quest.steps || []).forEach(function (step) {
+        var line = el('div', { class: 'export-quest-step' + (step.done ? ' done' : '') });
+        line.appendChild(el('span', null, lang === 'fa' ? step.textFa : step.textEn));
+        line.appendChild(el('span', { class: 'export-quest-num' }, Math.floor(step.current) + '/' + step.target));
+        row.appendChild(line);
+      });
+      storyQuests.appendChild(row);
+    });
+  }
+  function renderStoryPrompt() {
+    var prompt = storyState.prompt;
+    storyPrompt.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    clearNode(storyPrompt);
+    if (state !== 'play' || !prompt || storyState.dialogue) { storyPrompt.style.display = 'none'; return; }
+    storyPrompt.style.display = 'inline-flex';
+    storyPrompt.appendChild(el('kbd', null, 'E'));
+    storyPrompt.appendChild(el('span', null, lang === 'fa' ? prompt.promptFa : prompt.promptEn));
+    storyPrompt.appendChild(el('em', null, tr().interactHint));
+  }
+  function renderStoryDialogue() {
+    var dialogue = storyState.dialogue;
+    clearNode(storyDialogue);
+    if (state !== 'play' || !dialogue) {
+      storyDialogue.style.display = 'none';
+      if (storyDialogueKey) {
+        storyDialogueKey = '';
+        clearStoryTyping();
+      }
+      return;
+    }
+    storyDialogue.style.display = 'block';
+    storyDialogue.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    storyDialogue.setAttribute('data-dialogue-node', String(dialogue.nodeId));
+    var key = dialogue.dialogueId + ':' + dialogue.nodeId + ':' + lang;
+    var full = storyFullText(dialogue);
+    if (key !== storyDialogueKey) startStoryTyping(key, full);
+    var card = el('div', { class: 'export-dialogue-card' });
+    var head = el('div', { class: 'export-dialogue-head' });
+    head.appendChild(el('span', { class: 'export-dialogue-speaker' }, dialogue.speaker));
+    var close = el('button', { type: 'button', class: 'export-dialogue-close', 'data-testid': 'runtime-dialogue-close', 'aria-label': tr().dialogueClose }, '×');
+    close.addEventListener('click', storyClose);
+    head.appendChild(close);
+    card.appendChild(head);
+    var textEl = el('p', { class: 'export-dialogue-text', 'data-testid': 'runtime-dialogue-text', 'data-typed-complete': storyTypedDone ? 'true' : 'false' }, storyTypedDone ? full : full.slice(0, storyTyped));
+    card.appendChild(textEl);
+    var choices = el('div', { class: 'export-dialogue-choices' });
+    choices.style.display = storyTypedDone ? 'flex' : 'none';
+    (dialogue.choices || []).forEach(function (choice) {
+      var btn = el('button', { type: 'button', class: 'export-dialogue-choice', 'data-testid': 'runtime-dialogue-choice-' + choice.index }, lang === 'fa' ? choice.textFa : choice.textEn);
+      btn.addEventListener('click', function () { storyChoose(choice.index); });
+      choices.appendChild(btn);
+    });
+    if (choices.childNodes.length) card.appendChild(choices);
+    var next = el('button', { type: 'button', class: 'export-dialogue-next', 'data-testid': 'runtime-dialogue-next' }, dialogue.hasNext ? tr().dialogueNext : tr().dialogueClose);
+    next.style.display = storyTypedDone && !(dialogue.choices || []).length ? 'inline-flex' : 'none';
+    next.addEventListener('click', function () {
+      if (dialogue.hasNext) storyAdvance(); else storyClose();
+    });
+    if (!(dialogue.choices || []).length) card.appendChild(next);
+    storyDialogue.appendChild(card);
+  }
+  function renderStoryInventory() {
+    var items = storyState.inventory || [];
+    var owned = items.filter(function (item) { return item.count > 0; });
+    storyInventoryBtn.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    clearNode(storyInventoryBtn);
+    if (state !== 'play' || storyState.dialogue) {
+      storyInventoryBtn.style.display = 'none';
+    } else {
+      storyInventoryBtn.style.display = 'inline-flex';
+      storyInventoryBtn.setAttribute('aria-pressed', storyInventoryOpen ? 'true' : 'false');
+      storyInventoryBtn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="M3 12.5 12 17.5l9-5"/><path d="M3 17 12 22l9-5"/></svg><span>' + tr().inventory + '</span><b>' + owned.length + '</b>';
+    }
+    storyInventory.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    clearNode(storyInventory);
+    if (state !== 'play' || !storyInventoryOpen || storyState.dialogue) {
+      storyInventory.style.display = 'none';
+      return;
+    }
+    storyInventory.style.display = 'flex';
+    var head = el('div', { class: 'export-inventory-head' });
+    head.appendChild(el('strong', null, tr().inventory));
+    var close = el('button', { type: 'button', class: 'export-dialogue-close', 'aria-label': tr().dialogueClose }, '×');
+    close.addEventListener('click', function () { storyInventoryOpen = false; renderStory(true); });
+    head.appendChild(close);
+    storyInventory.appendChild(head);
+    if (!owned.length) {
+      storyInventory.appendChild(el('p', { class: 'export-inventory-empty' }, tr().emptyBag));
+      return;
+    }
+    var grid = el('div', { class: 'export-inv-grid' });
+    items.forEach(function (item) {
+      var slot = el('div', { class: 'export-inv-slot' + (item.count === 0 ? ' empty' : ''), 'data-testid': 'runtime-inv-slot-' + item.index, 'data-item-count': String(item.count), 'data-equipped': item.equipped ? 'true' : 'false' });
+      var glyph = el('span', { class: 'export-inv-glyph kind-' + item.kind });
+      glyph.innerHTML = storyIcon(item.kind);
+      slot.appendChild(glyph);
+      slot.appendChild(el('span', { class: 'export-inv-title' }, lang === 'fa' ? item.nameFa : item.nameEn));
+      slot.appendChild(el('span', { class: 'export-inv-count' }, '×' + item.count));
+      if (item.usable) {
+        var use = el('button', { type: 'button', class: 'export-inv-action', 'data-testid': 'runtime-item-use-' + item.index }, tr().use);
+        use.addEventListener('click', function () { storyUseItem(item.index); });
+        slot.appendChild(use);
+      } else if (item.equippable) {
+        var equip = el('button', { type: 'button', class: 'export-inv-action' + (item.equipped ? ' on' : ''), 'data-testid': 'runtime-item-equip-' + item.index }, item.equipped ? tr().equipped : tr().equip);
+        equip.addEventListener('click', function () { storyEquipItem(item.index); });
+        slot.appendChild(equip);
+      } else {
+        slot.appendChild(el('span', { class: 'export-inv-note' }, tr().kinds[item.kind] || item.kind));
+      }
+      grid.appendChild(slot);
+    });
+    storyInventory.appendChild(grid);
+  }
+  function renderStory(force) {
+    root.setAttribute('data-dialogue-active', storyState.dialogue ? 'true' : 'false');
+    root.setAttribute('data-dialogue-node', storyState.dialogue ? String(storyState.dialogue.nodeId) : '0');
+    root.setAttribute('data-quest-active', String(storyState.activeQuests || 0));
+    root.setAttribute('data-owned-items', String(storyState.ownedItems || 0));
+    root.setAttribute('data-prompt', storyState.prompt && !storyState.dialogue ? 'true' : 'false');
+    var signature = JSON.stringify(storyState);
+    if (!force && signature === storySignature) return;
+    storySignature = signature;
+    if (storyState.dialogue) {
+      storyInventoryOpen = false;
+      storyPrompt.style.display = 'none';
+      storyQuests.style.display = 'none';
+      storyInventoryBtn.style.display = 'none';
+      storyInventory.style.display = 'none';
+    }
+    renderStoryQuests();
+    renderStoryPrompt();
+    renderStoryDialogue();
+    renderStoryInventory();
+  }
+  storyPrompt.addEventListener('click', storyInteract);
+  storyInventoryBtn.addEventListener('click', function () {
+    storyInventoryOpen = !storyInventoryOpen;
+    renderStory(true);
+  });
   function renderScriptError() {
     if (!scriptError) { scriptErrorEl.style.display = 'none'; return; }
     var fa = lang === 'fa';
@@ -1373,6 +1665,31 @@
   window.addEventListener('keydown', function (e) {
     if (GAME_CODES[e.code]) { keys[e.code] = true; if (state === 'play') e.preventDefault(); }
     if (e.code === 'Space') { keyFire = true; syncShooterFire(); }
+    if (state === 'play' && wasm) {
+      if (e.code === 'KeyI') {
+        e.preventDefault();
+        if (!storyState.dialogue) {
+          storyInventoryOpen = !storyInventoryOpen;
+          renderStory(true);
+        }
+      } else if (e.code === 'KeyE') {
+        e.preventDefault();
+        if (storyState.dialogue) {
+          if (!(storyState.dialogue.choices || []).length) storyAdvance();
+          else if (!storyTypedDone) {
+            storyTyped = storyDialogueFull.length;
+            storyTypedDone = true;
+            clearStoryTyping();
+            renderStory(true);
+          }
+        } else {
+          storyInteract();
+        }
+      } else if (e.code === 'Escape' && storyState.dialogue) {
+        e.preventDefault();
+        storyClose();
+      }
+    }
   });
   window.addEventListener('keyup', function (e) {
     if (GAME_CODES[e.code]) keys[e.code] = false;
@@ -1493,6 +1810,7 @@
     root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
     updateAudioDebug();
     updateHud();
+    refreshStory();
   }
 
   /* ---------------- Data-driven UI screens (stage 17) ---------------- */
@@ -1972,6 +2290,7 @@
     uiResetKey();
     uiSync();
     startLoop();
+    refreshStory();
   }
   function finishWin() {
     state = 'win';

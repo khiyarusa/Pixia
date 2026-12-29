@@ -76,6 +76,7 @@ impl CommandSession {
             events: Vec::new(),
             warnings: {
                 let mut warnings = pixia_ir::animation_warnings(self.bus.project());
+                warnings.extend(pixia_ir::dialogue_warnings(self.bus.project()));
                 warnings.extend(pixia_physics::puzzle_warnings(self.bus.project()));
                 warnings
             },

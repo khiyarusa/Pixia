@@ -214,6 +214,12 @@ pub struct BakedData {
     pub shooter_boss: Option<pixia_ir::ShooterBoss>,
     #[serde(default = "default_difficulty")]
     pub difficulty: f32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dialogues: Vec<pixia_ir::Dialogue>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub quests: Vec<pixia_ir::Quest>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<pixia_ir::ItemDef>,
 }
 
 fn default_difficulty() -> f32 {
@@ -509,6 +515,37 @@ fn bake_data(
         shooter_waves: project.shooter_waves.clone(),
         shooter_boss: project.shooter_boss.clone(),
         difficulty: project.difficulty,
+        dialogues: sorted_by_id(&project.dialogues),
+        quests: sorted_by_id(&project.quests),
+        items: sorted_by_id(&project.items),
+    }
+}
+
+fn sorted_by_id<T: Clone + HasId>(items: &[T]) -> Vec<T> {
+    let mut sorted: Vec<T> = items.to_vec();
+    sorted.sort_by_key(|item| item.id().raw());
+    sorted
+}
+
+trait HasId {
+    fn id(&self) -> pixia_ir::Id;
+}
+
+impl HasId for pixia_ir::Dialogue {
+    fn id(&self) -> pixia_ir::Id {
+        self.id
+    }
+}
+
+impl HasId for pixia_ir::Quest {
+    fn id(&self) -> pixia_ir::Id {
+        self.id
+    }
+}
+
+impl HasId for pixia_ir::ItemDef {
+    fn id(&self) -> pixia_ir::Id {
+        self.id
     }
 }
 

@@ -31,7 +31,7 @@ export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ACTION_DASH = 1 << 6;
 export const ALL_ACTIONS = 127;
-export const RUNTIME_ABI_VERSION = 15;
+export const RUNTIME_ABI_VERSION = 16;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -150,6 +150,9 @@ export interface BakedData {
   stateMachines?: unknown[];
   audio?: AudioSettingsDto;
   uiScreens?: import('./bridge').UiScreenDto[];
+  dialogues?: import('./bridge').DialogueDto[];
+  quests?: import('./bridge').QuestDto[];
+  items?: import('./bridge').ItemDefDto[];
   tileProperties?: Array<{
     tile: number;
     properties: {
@@ -242,6 +245,16 @@ interface RuntimeWasmExports {
   pixia_runtime_anim_event_serial: () => number;
   pixia_runtime_last_anim_event_ptr: () => number;
   pixia_runtime_last_anim_event_len: () => number;
+  pixia_runtime_story_json: () => number;
+  pixia_runtime_story_free: (ptr: number, len: number) => void;
+  pixia_runtime_story_save_json: () => number;
+  pixia_runtime_story_load_json: (ptr: number, len: number) => number;
+  pixia_runtime_interact: () => number;
+  pixia_runtime_dialogue_advance: () => number;
+  pixia_runtime_dialogue_choose: (choiceIndex: number) => number;
+  pixia_runtime_dialogue_close: () => number;
+  pixia_runtime_item_use: (index: number) => number;
+  pixia_runtime_item_equip: (index: number) => number;
 }
 
 interface RuntimeCompileResponse {
@@ -372,6 +385,15 @@ export interface RuntimeEngine {
   animationState(index: number): number;
   animationEventSerial(): number;
   lastAnimationEvent(): string;
+  storyJson(): string;
+  storySaveJson(): string;
+  storyLoadJson(json: string): boolean;
+  interact(): number;
+  dialogueAdvance(): number;
+  dialogueChoose(choiceIndex: number): number;
+  dialogueClose(): number;
+  itemUse(index: number): number;
+  itemEquip(index: number): number;
 }
 
 /** Compiles a project through the Rust compiler and loads the WASM sim. */
@@ -571,6 +593,38 @@ export async function compileRuntime(
       const bytes = new Uint8Array(wasm.memory.buffer, ptr, len);
       return new TextDecoder().decode(bytes);
     },
+    storyJson: () => {
+      const ptr = wasm.pixia_runtime_story_json();
+      if (ptr === 0) return '{"dialogue":null,"prompt":null,"quests":[],"inventory":[]}';
+      const view = new DataView(wasm.memory.buffer);
+      const len = view.getUint32(ptr, true);
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr + 4, len);
+      const text = new TextDecoder().decode(bytes);
+      wasm.pixia_runtime_story_free(ptr, 4 + len);
+      return text;
+    },
+    storySaveJson: () => {
+      const ptr = wasm.pixia_runtime_story_save_json();
+      if (ptr === 0) return '{}';
+      const view = new DataView(wasm.memory.buffer);
+      const len = view.getUint32(ptr, true);
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr + 4, len);
+      const text = new TextDecoder().decode(bytes);
+      wasm.pixia_runtime_story_free(ptr, 4 + len);
+      return text;
+    },
+    storyLoadJson: (json: string) => {
+      const encoded = encoder.encode(json);
+      const ptr = wasm.pixia_alloc(encoded.length);
+      new Uint8Array(wasm.memory.buffer, ptr, encoded.length).set(encoded);
+      return wasm.pixia_runtime_story_load_json(ptr, encoded.length) !== 0;
+    },
+    interact: () => wasm.pixia_runtime_interact(),
+    dialogueAdvance: () => wasm.pixia_runtime_dialogue_advance(),
+    dialogueChoose: (choiceIndex: number) => wasm.pixia_runtime_dialogue_choose(choiceIndex),
+    dialogueClose: () => wasm.pixia_runtime_dialogue_close(),
+    itemUse: (index: number) => wasm.pixia_runtime_item_use(index),
+    itemEquip: (index: number) => wasm.pixia_runtime_item_equip(index),
   };
 }
 
@@ -2113,6 +2167,60 @@ export class RuntimeShell {
 
   variablesJson(): string {
     return this.engine.variablesJson();
+  }
+
+  storyJson(): string {
+    return this.engine.storyJson();
+  }
+
+  storySaveJson(): string {
+    return this.engine.storySaveJson();
+  }
+
+  storyLoadJson(json: string): boolean {
+    const ok = this.engine.storyLoadJson(json);
+    if (ok) {
+      this.readState(this.current);
+      this.prev.set(this.current);
+      this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    }
+    return ok;
+  }
+
+  interact(): boolean {
+    const code = this.engine.interact();
+    if (code !== 0) this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    return code !== 0;
+  }
+
+  dialogueAdvance(): number {
+    const code = this.engine.dialogueAdvance();
+    this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    return code;
+  }
+
+  dialogueChoose(choiceIndex: number): number {
+    const code = this.engine.dialogueChoose(choiceIndex);
+    this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    return code;
+  }
+
+  dialogueClose(): number {
+    const code = this.engine.dialogueClose();
+    this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    return code;
+  }
+
+  itemUse(index: number): number {
+    const code = this.engine.itemUse(index);
+    this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    return code;
+  }
+
+  itemEquip(index: number): number {
+    const code = this.engine.itemEquip(index);
+    this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    return code;
   }
 
   scriptEvents(): string {
