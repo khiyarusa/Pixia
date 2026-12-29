@@ -1,6 +1,6 @@
 {
   "project": {
-    "schemaVersion": 11,
+    "schemaVersion": 12,
     "pixiaVersion": "0.1.0",
     "gameApiVersion": 1,
     "name": "Golden Slice",
@@ -63,7 +63,12 @@
                 "apexThreshold": 60.0,
                 "groundAccel": 4000.0,
                 "airAccel": 2600.0,
-                "friction": 2600.0
+                "friction": 2600.0,
+                "wallJumpPower": 380.0,
+                "wallSlideSpeed": 90.0,
+                "dashSpeed": 460.0,
+                "dashTicks": 10,
+                "dashCooldown": 48
               },
               {
                 "type": "health",

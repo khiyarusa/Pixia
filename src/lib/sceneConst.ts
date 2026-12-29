@@ -11,7 +11,11 @@ export interface TileSwatch {
     | 'tileWall'
     | 'tileDoor'
     | 'tileTarget'
-    | 'tileSwitch';
+    | 'tileSwitch'
+    | 'tileSpring'
+    | 'tileWater'
+    | 'tileLadder'
+    | 'tileSlope';
 }
 
 export const TILE_PALETTE: readonly TileSwatch[] = [
@@ -54,6 +58,31 @@ export const TILE_PALETTE: readonly TileSwatch[] = [
     tile: 9,
     path: 'assets-cc0/pixia-original/sprites/puzzle-switch.png',
     labelKey: 'tileSwitch',
+  },
+  {
+    tile: 10,
+    path: 'assets-cc0/pixia-original/sprites/tile-spring.png',
+    labelKey: 'tileSpring',
+  },
+  {
+    tile: 11,
+    path: 'assets-cc0/pixia-original/sprites/tile-water.png',
+    labelKey: 'tileWater',
+  },
+  {
+    tile: 12,
+    path: 'assets-cc0/pixia-original/sprites/tile-ladder.png',
+    labelKey: 'tileLadder',
+  },
+  {
+    tile: 13,
+    path: 'assets-cc0/pixia-original/sprites/tile-slope.png',
+    labelKey: 'tileSlope',
+  },
+  {
+    tile: 14,
+    path: 'assets-cc0/pixia-original/sprites/tile-slope.png',
+    labelKey: 'tileSlope',
   },
 ];
 

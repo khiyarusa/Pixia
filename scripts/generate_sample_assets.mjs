@@ -388,4 +388,50 @@ rect(shWeapon, 7, 7, 10, 10, '#d6f0ff');
 rect(shWeapon, 10, 10, 4, 4, '#4da3ff');
 writeFileSync(join(spritesDir, 'shooter-weapon.png'), PNG.sync.write(shWeapon));
 
+// Stage 24: platformer depth tiles + platform sprites. Original Pixia (CC0).
+const pSpring = makeImage(32, 32);
+rect(pSpring, 3, 20, 26, 8, '#56617a');
+rect(pSpring, 6, 8, 20, 12, '#38d67a');
+rect(pSpring, 9, 4, 14, 5, '#7af5a6');
+rect(pSpring, 12, 22, 8, 3, '#ffd24a');
+writeFileSync(join(spritesDir, 'tile-spring.png'), PNG.sync.write(pSpring));
+
+const pWater = makeImage(32, 32);
+rect(pWater, 0, 0, 32, 32, '#1d5c8a');
+rect(pWater, 0, 6, 32, 3, '#3a8fc4');
+rect(pWater, 0, 18, 32, 3, '#2f7fb2');
+rect(pWater, 6, 12, 10, 2, '#7cc8ef');
+rect(pWater, 18, 25, 10, 2, '#7cc8ef');
+writeFileSync(join(spritesDir, 'tile-water.png'), PNG.sync.write(pWater));
+
+const pLadder = makeImage(32, 32);
+rect(pLadder, 5, 0, 5, 32, '#9c6a3a');
+rect(pLadder, 22, 0, 5, 32, '#9c6a3a');
+rect(pLadder, 5, 7, 22, 4, '#c98d54');
+rect(pLadder, 5, 20, 22, 4, '#c98d54');
+writeFileSync(join(spritesDir, 'tile-ladder.png'), PNG.sync.write(pLadder));
+
+const pSlope = makeImage(32, 32);
+rect(pSlope, 0, 24, 32, 8, '#3f7a46');
+rect(pSlope, 6, 16, 26, 8, '#4f9257');
+rect(pSlope, 14, 8, 18, 8, '#5fa966');
+rect(pSlope, 22, 0, 10, 8, '#6fbc74');
+writeFileSync(join(spritesDir, 'tile-slope.png'), PNG.sync.write(pSlope));
+
+const pPlatform = makeImage(32, 16);
+rect(pPlatform, 0, 0, 32, 16, '#2a4b5c');
+rect(pPlatform, 0, 0, 32, 4, '#58b8d6');
+rect(pPlatform, 0, 11, 32, 5, '#1b3442');
+rect(pPlatform, 4, 6, 4, 4, '#ffd24a');
+rect(pPlatform, 24, 6, 4, 4, '#ffd24a');
+writeFileSync(join(spritesDir, 'platform.png'), PNG.sync.write(pPlatform));
+
+const pCrumble = makeImage(32, 16);
+rect(pCrumble, 0, 0, 32, 16, '#6b4a2a');
+rect(pCrumble, 0, 0, 32, 4, '#c98d54');
+rect(pCrumble, 12, 4, 2, 12, '#3e2814');
+rect(pCrumble, 20, 0, 2, 9, '#3e2814');
+rect(pCrumble, 5, 8, 5, 2, '#3e2814');
+writeFileSync(join(spritesDir, 'crumble.png'), PNG.sync.write(pCrumble));
+
 console.log('Sample assets generated: sprites + wav clips under assets-cc0/pixia-original/');

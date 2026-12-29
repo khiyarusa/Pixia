@@ -37,6 +37,7 @@
 
   let runToken = 0;
   let cleanupRun: (() => void) | null = null;
+  let freezeResumeTimer: number | null = null;
   let audioEngine: GameAudio | null = null;
   let uiController: GameUiController | null = null;
   let uiMasterVolume = 1;
@@ -76,6 +77,13 @@
   function stopUi(): void {
     uiController?.dispose();
     uiController = null;
+  }
+
+  function stopFreezeResume(): void {
+    if (freezeResumeTimer !== null) {
+      window.clearInterval(freezeResumeTimer);
+      freezeResumeTimer = null;
+    }
   }
 
   function canFreeze(): boolean {
@@ -126,8 +134,18 @@
     if (!runtimeRef) return;
     started = true;
     audioEngine?.unlock();
-    if (canFreeze()) runtimeRef.renderStill();
-    else runtimeRef.start();
+    stopFreezeResume();
+    if (canFreeze()) {
+      runtimeRef.renderStill();
+      freezeResumeTimer = window.setInterval(() => {
+        if (!canFreeze()) {
+          stopFreezeResume();
+          if (started) runtimeRef?.start();
+        }
+      }, 50);
+    } else {
+      runtimeRef.start();
+    }
     uiController?.setPhase('play');
   }
 
@@ -139,6 +157,7 @@
     const token = ++runToken;
     cleanupRun?.();
     cleanupRun = null;
+    stopFreezeResume();
     runtimeRef = null;
     stopUi();
     stopMusic();
@@ -367,6 +386,7 @@
       observer.observe(wrapper);
       cleanupRun = () => {
         observer.disconnect();
+        stopFreezeResume();
         runtime.dispose();
         runtimeRef = null;
         stopUi();

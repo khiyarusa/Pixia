@@ -4,6 +4,107 @@ use pixia_ir::deserialize_project;
 use pixia_physics::{ACTION_JUMP, ACTION_RIGHT};
 use pixia_runtime_wasm::RuntimeEngine;
 
+fn level3_widget(engine: &RuntimeEngine) -> pixia_ir::Id {
+    engine
+        .data()
+        .ui_screens
+        .iter()
+        .flat_map(|screen| screen.widgets.iter())
+        .find(|widget| widget.name == "level-3")
+        .expect("platformer menu has Level 3 button")
+        .id
+}
+
+#[test]
+fn playtest_level_three_with_depth_mechanics_is_completable() {
+    let project = template_project();
+    let (_compiled, mut engine) =
+        RuntimeEngine::compile_and_start(&project, &[], Some(0x5049_5849)).unwrap();
+    let start_level3 = level3_widget(&engine);
+    assert_eq!(engine.ui_action(start_level3), 7);
+    assert_eq!(engine.active_scene_index(), 2);
+    let mut won = false;
+    for tick in 0..7200u32 {
+        let jump = tick % 30 < 4;
+        let mut mask = ACTION_RIGHT;
+        if jump {
+            mask |= ACTION_JUMP;
+        }
+        engine.set_input(mask);
+        engine.step();
+        if engine.goal_reached() {
+            won = true;
+            break;
+        }
+    }
+    assert!(won, "Level 3 movement lab is completable");
+    assert!(engine.variable_value(0) >= 3.0, "Level 3 coins collected");
+}
+
+#[test]
+fn moving_platform_level_is_deterministic_and_moves_on_ticks() {
+    let project = template_project();
+    let run = || {
+        let (_compiled, mut engine) =
+            RuntimeEngine::compile_and_start(&project, &[], Some(0x5049_5849)).unwrap();
+        let widget = level3_widget(&engine);
+        engine.ui_action(widget);
+        let bridge_index = project.scenes[2]
+            .entities
+            .iter()
+            .position(|entity| entity.name == "Moving Bridge")
+            .unwrap();
+        let lift_index = project.scenes[2]
+            .entities
+            .iter()
+            .position(|entity| entity.name == "Lift Platform")
+            .unwrap();
+        let bridge_start = (
+            engine.state_floats()[bridge_index * 8 + 1],
+            engine.state_floats()[bridge_index * 8 + 2],
+        );
+        let lift_start = (
+            engine.state_floats()[lift_index * 8 + 1],
+            engine.state_floats()[lift_index * 8 + 2],
+        );
+        for tick in 0..420u32 {
+            let mut mask = ACTION_RIGHT;
+            if tick % 34 < 4 {
+                mask |= ACTION_JUMP;
+            }
+            if tick % 90 > 82 {
+                mask = 64; // dash presses are deterministic too
+            }
+            engine.set_input(mask);
+            engine.step();
+        }
+        let bridge_end = (
+            engine.state_floats()[bridge_index * 8 + 1],
+            engine.state_floats()[bridge_index * 8 + 2],
+        );
+        let lift_end = (
+            engine.state_floats()[lift_index * 8 + 1],
+            engine.state_floats()[lift_index * 8 + 2],
+        );
+        (
+            engine.tick_hash(),
+            engine.variable_value(0),
+            bridge_start,
+            bridge_end,
+            lift_start,
+            lift_end,
+        )
+    };
+    let a = run();
+    let b = run();
+    assert_eq!(a, b, "tick-based platforms replay identically");
+    assert!((a.3 .0 - a.2 .0).abs() > 20.0 || (a.3 .1 - a.2 .1).abs() > 2.0);
+    assert!(
+        (a.5 .1 - a.4 .1).abs() > 10.0,
+        "lift platform moved vertically"
+    );
+}
+
 fn template_project() -> pixia_ir::Project {
     let text = include_str!("../../../templates/platformer/project.json");
     deserialize_project(text).expect("template project deserializes")

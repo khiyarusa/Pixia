@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 11;
+pub const SCHEMA_VERSION: u32 = 12;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -1018,6 +1018,18 @@ impl Project {
                     reason: format!("tile {} conveyor must be between -500 and 500", entry.tile),
                 });
             }
+            if !entry.properties.spring_power.is_finite()
+                || !(50.0..=2000.0).contains(&entry.properties.spring_power)
+            {
+                return Err(ValidationError::InvalidTilemap {
+                    scene: Id(0),
+                    layer: Id(0),
+                    reason: format!(
+                        "tile {} springPower must be between 50 and 2000",
+                        entry.tile
+                    ),
+                });
+            }
         }
 
         for scene in &self.scenes {
@@ -1547,6 +1559,23 @@ fn validate_component(
             non_negative(entity, "platformerMotor.groundAccel", c.ground_accel)?;
             non_negative(entity, "platformerMotor.airAccel", c.air_accel)?;
             non_negative(entity, "platformerMotor.friction", c.friction)?;
+            non_negative(entity, "platformerMotor.wallJumpPower", c.wall_jump_power)?;
+            non_negative(entity, "platformerMotor.wallSlideSpeed", c.wall_slide_speed)?;
+            non_negative(entity, "platformerMotor.dashSpeed", c.dash_speed)?;
+            if !(1..=60).contains(&c.dash_ticks) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "platformerMotor.dashTicks".to_string(),
+                    reason: "must be between 1 and 60".to_string(),
+                });
+            }
+            if c.dash_cooldown > 600 {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "platformerMotor.dashCooldown".to_string(),
+                    reason: "must be at most 600".to_string(),
+                });
+            }
         }
         Component::TopDownMotor(c) => {
             non_negative(entity, "topDownMotor.moveSpeed", c.move_speed)?;
@@ -1575,6 +1604,47 @@ fn validate_component(
                     entity,
                     path: "gridMotor.parMoves".to_string(),
                     reason: "must be at most 1000".to_string(),
+                });
+            }
+        }
+        Component::MovingPlatform(c) => {
+            finite(entity, "movingPlatform.amplitudeX", c.amplitude_x)?;
+            finite(entity, "movingPlatform.amplitudeY", c.amplitude_y)?;
+            if c.amplitude_x.abs() > 2000.0 || c.amplitude_y.abs() > 2000.0 {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "movingPlatform.amplitudeX".to_string(),
+                    reason: "amplitudes must be at most 2000 px".to_string(),
+                });
+            }
+            if !(2..=1200).contains(&c.period_ticks) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "movingPlatform.periodTicks".to_string(),
+                    reason: "must be between 2 and 1200".to_string(),
+                });
+            }
+            if c.phase_ticks > 1200 {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "movingPlatform.phaseTicks".to_string(),
+                    reason: "must be at most 1200".to_string(),
+                });
+            }
+        }
+        Component::Crumble(c) => {
+            if !(1..=600).contains(&c.delay_ticks) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "crumble.delayTicks".to_string(),
+                    reason: "must be between 1 and 600".to_string(),
+                });
+            }
+            if !(1..=1800).contains(&c.respawn_ticks) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "crumble.respawnTicks".to_string(),
+                    reason: "must be between 1 and 1800".to_string(),
                 });
             }
         }

@@ -222,6 +222,36 @@ pub struct PlatformerMotor {
     pub air_accel: f32,
     #[serde(default = "default_friction")]
     pub friction: f32,
+    #[serde(default = "default_wall_jump_power")]
+    pub wall_jump_power: f32,
+    #[serde(default = "default_wall_slide_speed")]
+    pub wall_slide_speed: f32,
+    #[serde(default = "default_dash_speed")]
+    pub dash_speed: f32,
+    #[serde(default = "default_dash_ticks")]
+    pub dash_ticks: u32,
+    #[serde(default = "default_dash_cooldown")]
+    pub dash_cooldown: u32,
+}
+
+fn default_wall_jump_power() -> f32 {
+    380.0
+}
+
+fn default_wall_slide_speed() -> f32 {
+    90.0
+}
+
+fn default_dash_speed() -> f32 {
+    460.0
+}
+
+fn default_dash_ticks() -> u32 {
+    10
+}
+
+fn default_dash_cooldown() -> u32 {
+    48
 }
 
 impl Default for PlatformerMotor {
@@ -239,6 +269,69 @@ impl Default for PlatformerMotor {
             ground_accel: default_ground_accel(),
             air_accel: default_air_accel(),
             friction: default_friction(),
+            wall_jump_power: default_wall_jump_power(),
+            wall_slide_speed: default_wall_slide_speed(),
+            dash_speed: default_dash_speed(),
+            dash_ticks: default_dash_ticks(),
+            dash_cooldown: default_dash_cooldown(),
+        }
+    }
+}
+
+/// Deterministic tick-based moving platform (stage 24): ping-pongs from its
+/// base transform by `(amplitudeX, amplitudeY)` with a triangle wave.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovingPlatform {
+    #[serde(default)]
+    pub amplitude_x: f32,
+    #[serde(default)]
+    pub amplitude_y: f32,
+    #[serde(default = "default_platform_period")]
+    pub period_ticks: u32,
+    #[serde(default)]
+    pub phase_ticks: u32,
+}
+
+fn default_platform_period() -> u32 {
+    240
+}
+
+impl Default for MovingPlatform {
+    fn default() -> Self {
+        Self {
+            amplitude_x: 0.0,
+            amplitude_y: 0.0,
+            period_ticks: default_platform_period(),
+            phase_ticks: 0,
+        }
+    }
+}
+
+/// Crumbling platform (stage 24): disappears after the rider stands on it for
+/// `delay_ticks`, then respawns after `respawn_ticks`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Crumble {
+    #[serde(default = "default_crumble_delay")]
+    pub delay_ticks: u32,
+    #[serde(default = "default_crumble_respawn")]
+    pub respawn_ticks: u32,
+}
+
+fn default_crumble_delay() -> u32 {
+    36
+}
+
+fn default_crumble_respawn() -> u32 {
+    150
+}
+
+impl Default for Crumble {
+    fn default() -> Self {
+        Self {
+            delay_ticks: default_crumble_delay(),
+            respawn_ticks: default_crumble_respawn(),
         }
     }
 }
@@ -587,6 +680,8 @@ pub enum ComponentKind {
     TopDownMotor,
     RunnerMotor,
     GridMotor,
+    MovingPlatform,
+    Crumble,
     Health,
     Damage,
     Collectible,
@@ -596,7 +691,7 @@ pub enum ComponentKind {
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
@@ -604,6 +699,8 @@ impl ComponentKind {
         Self::TopDownMotor,
         Self::RunnerMotor,
         Self::GridMotor,
+        Self::MovingPlatform,
+        Self::Crumble,
         Self::Health,
         Self::Damage,
         Self::Collectible,
@@ -621,6 +718,8 @@ impl ComponentKind {
             Self::TopDownMotor => "topDownMotor",
             Self::RunnerMotor => "runnerMotor",
             Self::GridMotor => "gridMotor",
+            Self::MovingPlatform => "movingPlatform",
+            Self::Crumble => "crumble",
             Self::Health => "health",
             Self::Damage => "damage",
             Self::Collectible => "collectible",
@@ -647,6 +746,8 @@ pub enum Component {
     TopDownMotor(TopDownMotor),
     RunnerMotor(RunnerMotor),
     GridMotor(GridMotor),
+    MovingPlatform(MovingPlatform),
+    Crumble(Crumble),
     Health(Health),
     Damage(Damage),
     Collectible(Collectible),
@@ -665,6 +766,8 @@ impl Component {
             Self::TopDownMotor(_) => ComponentKind::TopDownMotor,
             Self::RunnerMotor(_) => ComponentKind::RunnerMotor,
             Self::GridMotor(_) => ComponentKind::GridMotor,
+            Self::MovingPlatform(_) => ComponentKind::MovingPlatform,
+            Self::Crumble(_) => ComponentKind::Crumble,
             Self::Health(_) => ComponentKind::Health,
             Self::Damage(_) => ComponentKind::Damage,
             Self::Collectible(_) => ComponentKind::Collectible,
@@ -816,6 +919,11 @@ impl Component {
                 "groundAccel" => Ok(Number(c.ground_accel)),
                 "airAccel" => Ok(Number(c.air_accel)),
                 "friction" => Ok(Number(c.friction)),
+                "wallJumpPower" => Ok(Number(c.wall_jump_power)),
+                "wallSlideSpeed" => Ok(Number(c.wall_slide_speed)),
+                "dashSpeed" => Ok(Number(c.dash_speed)),
+                "dashTicks" => Ok(Int(i64::from(c.dash_ticks))),
+                "dashCooldown" => Ok(Int(i64::from(c.dash_cooldown))),
                 _ => Err(unknown()),
             },
             Self::TopDownMotor(c) => match field {
@@ -836,6 +944,18 @@ impl Component {
             },
             Self::GridMotor(c) => match field {
                 "parMoves" => Ok(Int(i64::from(c.par_moves))),
+                _ => Err(unknown()),
+            },
+            Self::MovingPlatform(c) => match field {
+                "amplitudeX" => Ok(Number(c.amplitude_x)),
+                "amplitudeY" => Ok(Number(c.amplitude_y)),
+                "periodTicks" => Ok(Int(i64::from(c.period_ticks))),
+                "phaseTicks" => Ok(Int(i64::from(c.phase_ticks))),
+                _ => Err(unknown()),
+            },
+            Self::Crumble(c) => match field {
+                "delayTicks" => Ok(Int(i64::from(c.delay_ticks))),
+                "respawnTicks" => Ok(Int(i64::from(c.respawn_ticks))),
                 _ => Err(unknown()),
             },
             Self::Health(c) => match field {
@@ -951,6 +1071,13 @@ impl Component {
                 "groundAccel" => c.ground_accel = expect_number(field, value)?,
                 "airAccel" => c.air_accel = expect_number(field, value)?,
                 "friction" => c.friction = expect_number(field, value)?,
+                "wallJumpPower" => c.wall_jump_power = expect_number(field, value)?,
+                "wallSlideSpeed" => c.wall_slide_speed = expect_number(field, value)?,
+                "dashSpeed" => c.dash_speed = expect_number(field, value)?,
+                "dashTicks" => c.dash_ticks = i64_to_u32(field, expect_int(field, value)?)?,
+                "dashCooldown" => {
+                    c.dash_cooldown = i64_to_u32(field, expect_int(field, value)?)?;
+                }
                 _ => {
                     return Err(FieldError::UnknownField {
                         kind,
@@ -994,6 +1121,55 @@ impl Component {
                         });
                     }
                     c.par_moves = parsed as u32;
+                }
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::MovingPlatform(c) => match field {
+                "amplitudeX" => c.amplitude_x = expect_number(field, value)?,
+                "amplitudeY" => c.amplitude_y = expect_number(field, value)?,
+                "periodTicks" => {
+                    let parsed = expect_int(field, value)?;
+                    if !(2..=1200).contains(&parsed) {
+                        return Err(FieldError::InvalidValue {
+                            field: field.to_string(),
+                            reason: "must be between 2 and 1200",
+                        });
+                    }
+                    c.period_ticks = parsed as u32;
+                }
+                "phaseTicks" => c.phase_ticks = i64_to_u32(field, expect_int(field, value)?)?,
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::Crumble(c) => match field {
+                "delayTicks" => {
+                    let parsed = expect_int(field, value)?;
+                    if !(1..=600).contains(&parsed) {
+                        return Err(FieldError::InvalidValue {
+                            field: field.to_string(),
+                            reason: "must be between 1 and 600",
+                        });
+                    }
+                    c.delay_ticks = parsed as u32;
+                }
+                "respawnTicks" => {
+                    let parsed = expect_int(field, value)?;
+                    if !(1..=1800).contains(&parsed) {
+                        return Err(FieldError::InvalidValue {
+                            field: field.to_string(),
+                            reason: "must be between 1 and 1800",
+                        });
+                    }
+                    c.respawn_ticks = parsed as u32;
                 }
                 _ => {
                     return Err(FieldError::UnknownField {
@@ -1379,7 +1555,7 @@ pub enum SlopeKind {
     UpLeft,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TileProperties {
     #[serde(default)]
@@ -1399,6 +1575,37 @@ pub struct TileProperties {
     /// Horizontal conveyor surface velocity in px/s (positive = right).
     #[serde(default)]
     pub conveyor: f32,
+    /// Spring tile: bounces the player upward on landing (stage 24).
+    #[serde(default)]
+    pub spring: bool,
+    /// Spring launch speed in px/s (stage 24).
+    #[serde(default = "default_spring_power")]
+    pub spring_power: f32,
+    /// Water tile: buoyant slow-fall + hold-jump swim (stage 24).
+    #[serde(default)]
+    pub water: bool,
+}
+
+fn default_spring_power() -> f32 {
+    520.0
+}
+
+impl Default for TileProperties {
+    fn default() -> Self {
+        Self {
+            solid: false,
+            one_way: false,
+            slope: SlopeKind::None,
+            hazard: false,
+            trigger: false,
+            ladder: false,
+            ice: false,
+            conveyor: 0.0,
+            spring: false,
+            spring_power: default_spring_power(),
+            water: false,
+        }
+    }
 }
 
 impl TileProperties {

@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 11;
+export const IR_SCHEMA_VERSION = 12;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -74,6 +74,11 @@ export interface PlatformerMotorDto {
   groundAccel: number;
   airAccel: number;
   friction: number;
+  wallJumpPower: number;
+  wallSlideSpeed: number;
+  dashSpeed: number;
+  dashTicks: number;
+  dashCooldown: number;
 }
 
 export interface TopDownMotorDto {
@@ -97,6 +102,20 @@ export interface RunnerMotorDto {
 export interface GridMotorDto {
   type: 'gridMotor';
   parMoves: number;
+}
+
+export interface MovingPlatformDto {
+  type: 'movingPlatform';
+  amplitudeX: number;
+  amplitudeY: number;
+  periodTicks: number;
+  phaseTicks: number;
+}
+
+export interface CrumbleDto {
+  type: 'crumble';
+  delayTicks: number;
+  respawnTicks: number;
 }
 
 export interface RunnerChunkDto {
@@ -161,6 +180,8 @@ export type ComponentDto =
   | TopDownMotorDto
   | RunnerMotorDto
   | GridMotorDto
+  | MovingPlatformDto
+  | CrumbleDto
   | HealthDto
   | DamageDto
   | CollectibleDto
@@ -198,6 +219,9 @@ export interface TilePropertiesDto {
   ladder: boolean;
   ice: boolean;
   conveyor: number;
+  spring?: boolean;
+  springPower?: number;
+  water?: boolean;
 }
 
 export interface TilePropertiesEntryDto {
@@ -766,6 +790,8 @@ const COMPONENT_KINDS: readonly string[] = [
   'topDownMotor',
   'runnerMotor',
   'gridMotor',
+  'movingPlatform',
+  'crumble',
   'health',
   'damage',
   'collectible',
@@ -821,7 +847,12 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isFiniteNumber(value.apexThreshold) &&
         isFiniteNumber(value.groundAccel) &&
         isFiniteNumber(value.airAccel) &&
-        isFiniteNumber(value.friction)
+        isFiniteNumber(value.friction) &&
+        isFiniteNumber(value.wallJumpPower) &&
+        isFiniteNumber(value.wallSlideSpeed) &&
+        isFiniteNumber(value.dashSpeed) &&
+        isFiniteNumber(value.dashTicks) &&
+        isFiniteNumber(value.dashCooldown)
       );
     case 'topDownMotor':
       return (
@@ -841,6 +872,15 @@ export function isComponentDto(value: unknown): value is ComponentDto {
       );
     case 'gridMotor':
       return isFiniteNumber(value.parMoves);
+    case 'movingPlatform':
+      return (
+        isFiniteNumber(value.amplitudeX) &&
+        isFiniteNumber(value.amplitudeY) &&
+        isFiniteNumber(value.periodTicks) &&
+        isFiniteNumber(value.phaseTicks)
+      );
+    case 'crumble':
+      return isFiniteNumber(value.delayTicks) && isFiniteNumber(value.respawnTicks);
     case 'health':
       return (
         isFiniteNumber(value.max) &&
@@ -1349,17 +1389,23 @@ export function isProjectDto(value: unknown): value is ProjectDto {
 }
 
 export function isTilePropertiesDto(value: unknown): value is TilePropertiesDto {
-  return (
-    isRecord(value) &&
-    isBool(value.solid) &&
-    isBool(value.oneWay) &&
-    ['none', 'upRight', 'upLeft'].includes(String(value.slope)) &&
-    isBool(value.hazard) &&
-    isBool(value.trigger) &&
-    isBool(value.ladder) &&
-    isBool(value.ice) &&
-    isFiniteNumber(value.conveyor)
-  );
+  if (
+    !isRecord(value) ||
+    !isBool(value.solid) ||
+    !isBool(value.oneWay) ||
+    !['none', 'upRight', 'upLeft'].includes(String(value.slope)) ||
+    !isBool(value.hazard) ||
+    !isBool(value.trigger) ||
+    !isBool(value.ladder) ||
+    !isBool(value.ice) ||
+    !isFiniteNumber(value.conveyor)
+  ) {
+    return false;
+  }
+  if (value.spring !== undefined && !isBool(value.spring)) return false;
+  if (value.springPower !== undefined && !isFiniteNumber(value.springPower)) return false;
+  if (value.water !== undefined && !isBool(value.water)) return false;
+  return true;
 }
 
 export function isTilePropertiesEntryDto(value: unknown): value is TilePropertiesEntryDto {

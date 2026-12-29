@@ -225,6 +225,11 @@ fn tuned_motor() -> PlatformerMotor {
         ground_accel: 4000.0,
         air_accel: 2600.0,
         friction: 2600.0,
+        wall_jump_power: 380.0,
+        wall_slide_speed: 90.0,
+        dash_speed: 460.0,
+        dash_ticks: 10,
+        dash_cooldown: 48,
     }
 }
 
@@ -285,6 +290,83 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         AssetKind::Sprite,
         "assets-cc0/pixia-original/sprites/background.png",
         1,
+    )?;
+    let platform_asset = add_asset(
+        &mut bus,
+        "Moving Platform",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/platform.png",
+        1,
+    )?;
+    let crumble_asset = add_asset(
+        &mut bus,
+        "Crumbling Platform",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/crumble.png",
+        1,
+    )?;
+    for (asset_name, path) in [
+        (
+            "Spring Tile",
+            "assets-cc0/pixia-original/sprites/tile-spring.png",
+        ),
+        (
+            "Water Tile",
+            "assets-cc0/pixia-original/sprites/tile-water.png",
+        ),
+        (
+            "Ladder Tile",
+            "assets-cc0/pixia-original/sprites/tile-ladder.png",
+        ),
+        (
+            "Slope Tile",
+            "assets-cc0/pixia-original/sprites/tile-slope.png",
+        ),
+    ] {
+        add_asset(&mut bus, asset_name, AssetKind::Sprite, path, 1)?;
+    }
+    apply(
+        &mut bus,
+        "Configure platformer depth tiles",
+        vec![
+            Command::SetTileProperties {
+                tile: 10,
+                properties: Some(TileProperties {
+                    solid: true,
+                    spring: true,
+                    spring_power: 560.0,
+                    ..TileProperties::default()
+                }),
+            },
+            Command::SetTileProperties {
+                tile: 11,
+                properties: Some(TileProperties {
+                    water: true,
+                    ..TileProperties::default()
+                }),
+            },
+            Command::SetTileProperties {
+                tile: 12,
+                properties: Some(TileProperties {
+                    ladder: true,
+                    ..TileProperties::default()
+                }),
+            },
+            Command::SetTileProperties {
+                tile: 13,
+                properties: Some(TileProperties {
+                    slope: pixia_ir::SlopeKind::UpRight,
+                    ..TileProperties::default()
+                }),
+            },
+            Command::SetTileProperties {
+                tile: 14,
+                properties: Some(TileProperties {
+                    slope: pixia_ir::SlopeKind::UpLeft,
+                    ..TileProperties::default()
+                }),
+            },
+        ],
     )?;
     for (asset_name, path, kind) in [
         (
@@ -548,6 +630,123 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
     l2_cells.extend(rect_cells(16, 17, 13, 13, 2));
     paint(&mut bus, level2_id, l2_ground, l2_cells)?;
 
+    // Level 3: movement lab showcasing stage-24 mechanics.
+    let l3_base = next_id(&bus).raw();
+    let level3_id = Id(l3_base);
+    let l3_ground = Id(l3_base + 1);
+    let l3_decoration = Id(l3_base + 2);
+    let l3_collision = Id(l3_base + 3);
+    let l3_foreground = Id(l3_base + 4);
+    let mut level3 = Scene::new(level3_id, "Level 3");
+    level3.size = Size {
+        width: 1280,
+        height: 540,
+    };
+    level3.background = Some("#1b2a3f".to_string());
+    level3
+        .layers
+        .push(TileLayer::new(l3_ground, "Ground", TileLayerKind::Ground));
+    level3.layers.push(TileLayer::new(
+        l3_decoration,
+        "Decoration",
+        TileLayerKind::Decoration,
+    ));
+    level3.layers.push(TileLayer::new(
+        l3_collision,
+        "Collision",
+        TileLayerKind::Collision,
+    ));
+    level3.layers.push(TileLayer::new(
+        l3_foreground,
+        "Foreground",
+        TileLayerKind::Foreground,
+    ));
+    apply(
+        &mut bus,
+        "Create Level 3",
+        vec![
+            Command::CreateScene { scene: level3 },
+            Command::SetLayerSettings {
+                scene: level3_id,
+                layer: l3_ground,
+                opacity: 1.0,
+                locked: false,
+                parallax_x: 1.0,
+                parallax_y: 1.0,
+                autotile: AutotileMode::Blob47,
+            },
+            Command::SetLayerSettings {
+                scene: level3_id,
+                layer: l3_decoration,
+                opacity: 0.92,
+                locked: false,
+                parallax_x: 0.6,
+                parallax_y: 0.8,
+                autotile: AutotileMode::None,
+            },
+            Command::SetLayerSettings {
+                scene: level3_id,
+                layer: l3_collision,
+                opacity: 0.75,
+                locked: true,
+                parallax_x: 1.0,
+                parallax_y: 1.0,
+                autotile: AutotileMode::None,
+            },
+            Command::SetSceneCamera {
+                scene: level3_id,
+                camera: CameraSettings {
+                    stiffness: 5.0,
+                    lookahead: 90.0,
+                    zoom_zones: vec![ZoomZone {
+                        x: 560.0,
+                        y: 0.0,
+                        width: 260.0,
+                        height: 540.0,
+                        zoom: 1.1,
+                    }],
+                    ..CameraSettings::default()
+                },
+            },
+            Command::SetSceneMusic {
+                scene: level3_id,
+                music: Some(level2_music_id),
+            },
+        ],
+    )?;
+    let mut l3_cells = rect_cells(0, 39, 14, 16, 1);
+    l3_cells.extend(rect_cells(19, 22, 12, 13, 1));
+    l3_cells.push(TileCell {
+        x: 17,
+        y: 13,
+        tile: 13,
+    });
+    l3_cells.push(TileCell {
+        x: 18,
+        y: 12,
+        tile: 13,
+    });
+    l3_cells.push(TileCell {
+        x: 23,
+        y: 12,
+        tile: 14,
+    });
+    l3_cells.push(TileCell {
+        x: 24,
+        y: 13,
+        tile: 14,
+    });
+    l3_cells.extend(rect_cells(12, 15, 12, 13, 11));
+    l3_cells.push(TileCell {
+        x: 8,
+        y: 13,
+        tile: 10,
+    });
+    for y in 8..=13 {
+        l3_cells.push(TileCell { x: 28, y, tile: 12 });
+    }
+    paint(&mut bus, level3_id, l3_ground, l3_cells)?;
+
     // Shared player construction (hero sheet animation + tuned motor + hearts).
     let make_player = |bus: &mut CommandBus, scene: Id| -> Result<Id, CommandError> {
         create_entity(
@@ -771,6 +970,170 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         ],
     )?;
 
+    let hero3 = make_player(&mut bus, level3_id)?;
+    for (index, (x, y)) in [
+        (200.0_f32, 420.0_f32),
+        (360.0, 420.0),
+        (470.0, 400.0),
+        (650.0, 330.0),
+        (770.0, 300.0),
+        (1080.0, 420.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        create_entity(
+            &mut bus,
+            level3_id,
+            &format!("Coin {}", index + 1),
+            Transform {
+                x,
+                y,
+                scale_x: 1.5,
+                scale_y: 1.5,
+                ..Transform::default()
+            },
+            vec![
+                sprite(coin_asset),
+                trigger_body(24.0, 24.0, 8),
+                Component::Collectible(Collectible {
+                    variable: Some(coins_id),
+                    amount: 1.0,
+                    respawn: false,
+                }),
+                tag(&["coin"]),
+            ],
+        )?;
+    }
+    let make_platform = |bus: &mut CommandBus,
+                         label: &str,
+                         x: f32,
+                         y: f32,
+                         asset: Id,
+                         amp_x: f32,
+                         amp_y: f32,
+                         period: u32,
+                         phase: u32,
+                         crumble: Option<(u32, u32)>|
+     -> Result<Id, CommandError> {
+        let mut tags = vec!["platform"];
+        if crumble.is_some() {
+            tags.push("crumble");
+        }
+        let mut components = vec![
+            sprite(asset),
+            Component::Body(Body {
+                kind: BodyKind::Static,
+                width: 96.0,
+                height: 16.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                layer: 1,
+                mask: u32::MAX,
+                trigger: false,
+                ..Body::default()
+            }),
+            Component::MovingPlatform(pixia_ir::MovingPlatform {
+                amplitude_x: amp_x,
+                amplitude_y: amp_y,
+                period_ticks: period,
+                phase_ticks: phase,
+            }),
+            tag(&tags),
+        ];
+        if let Some((delay_ticks, respawn_ticks)) = crumble {
+            components.push(Component::Crumble(pixia_ir::Crumble {
+                delay_ticks,
+                respawn_ticks,
+            }));
+        }
+        create_entity(
+            bus,
+            level3_id,
+            label,
+            Transform {
+                x,
+                y,
+                scale_x: 3.0,
+                scale_y: 1.0,
+                ..Transform::default()
+            },
+            components,
+        )
+    };
+    make_platform(
+        &mut bus,
+        "Moving Bridge",
+        360.0,
+        336.0,
+        platform_asset,
+        150.0,
+        0.0,
+        180,
+        0,
+        None,
+    )?;
+    make_platform(
+        &mut bus,
+        "Lift Platform",
+        510.0,
+        300.0,
+        platform_asset,
+        0.0,
+        -80.0,
+        200,
+        40,
+        None,
+    )?;
+    make_platform(
+        &mut bus,
+        "Crumbling Bridge",
+        720.0,
+        320.0,
+        crumble_asset,
+        0.0,
+        0.0,
+        2,
+        0,
+        Some((30, 150)),
+    )?;
+    create_entity(
+        &mut bus,
+        level3_id,
+        "Checkpoint",
+        Transform {
+            x: 660.0,
+            y: 300.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(checkpoint_asset),
+            trigger_body(32.0, 48.0, 16),
+            Component::SoundEmitter(SoundEmitter {
+                clip: "checkpoint".into(),
+                volume: 0.35,
+                looping: false,
+                spatial: true,
+            }),
+            tag(&["checkpoint"]),
+        ],
+    )?;
+    let goal3 = create_entity(
+        &mut bus,
+        level3_id,
+        "Goal",
+        Transform {
+            x: 1216.0,
+            y: 400.0,
+            ..Transform::default()
+        },
+        vec![
+            sprite(goal_asset),
+            trigger_body(32.0, 48.0, 16),
+            tag(&["goal"]),
+        ],
+    )?;
+
     // Also register the heart sprite for HUD/credits completeness.
     let _ = heart_asset;
 
@@ -888,6 +1251,7 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
     for (hero, label, scene) in [
         (hero1, "Hero Respawn 1", level1_id),
         (hero2, "Hero Respawn 2", level2_id),
+        (hero3, "Hero Respawn 3", level3_id),
     ] {
         attach(
             &mut bus,
@@ -934,6 +1298,28 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         &mut bus,
         Some(goal2),
         "Level 2 Goal",
+        vec![
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "goal".to_string(),
+                },
+                BehaviourAction::ReachGoal,
+            ),
+            card(
+                BehaviourTrigger::OnTriggerEnter {
+                    tag: "goal".to_string(),
+                },
+                BehaviourAction::PlaySound {
+                    clip: "win".to_string(),
+                    volume: 0.9,
+                },
+            ),
+        ],
+    )?;
+    attach(
+        &mut bus,
+        Some(goal3),
+        "Level 3 Goal",
         vec![
             card(
                 BehaviourTrigger::OnTriggerEnter {
@@ -1212,8 +1598,8 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         680.0,
         36.0,
         UiAnchor::TopCenter,
-        "دو مرحلهٔ کوتاه؛ سکه‌ها رو جمع کن و به پرچم برس.",
-        "Two short levels — grab the coins and reach the flag.",
+        "سه مرحله؛ سکه‌ها رو جمع کن و به پرچم برس.",
+        "Three levels — grab the coins and reach the flag.",
     );
     menu_subtitle.font_size = 18.0;
     menu_widgets.push(menu_subtitle);
@@ -1233,6 +1619,21 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
     menu_start.style = UiStyle::Primary;
     menu_start.font_size = 20.0;
     menu_widgets.push(menu_start);
+    let mut menu_level3 = ui_widget(
+        alloc_ui(),
+        "level-3",
+        UiWidgetKind::Button,
+        0.0,
+        526.0,
+        300.0,
+        44.0,
+        UiAnchor::TopCenter,
+        "سطح ۳: کارگاه حرکت",
+        "Level 3: Movement Lab",
+    );
+    menu_level3.action = UiAction::StartScene { scene: level3_id };
+    menu_level3.font_size = 16.0;
+    menu_widgets.push(menu_level3);
     let mut menu_settings = ui_widget(
         alloc_ui(),
         "settings",
@@ -1382,8 +1783,8 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
         600.0,
         34.0,
         UiAnchor::TopCenter,
-        "هر دو مرحله رو تموم کردی.",
-        "You cleared both levels.",
+        "هر سه مرحله رو تموم کردی.",
+        "You cleared all three levels.",
     );
     win_subtitle.font_size = 18.0;
     win_widgets.push(win_subtitle);
@@ -5285,12 +5686,14 @@ mod tests {
     fn sample_platformer_validates_has_two_levels_and_gameplay_content() {
         let project = platformer_template("Tiny Platformer").unwrap();
         project.validate().unwrap();
-        assert_eq!(project.scenes.len(), 2);
+        assert_eq!(project.scenes.len(), 3);
         assert_eq!(project.scenes[0].name, "Level 1");
         assert_eq!(project.scenes[1].name, "Level 2");
+        assert_eq!(project.scenes[2].name, "Level 3");
         assert_eq!(project.scenes[0].size.width, 1280);
         assert_eq!(project.scenes[1].size.width, 1280);
-        for scene in &project.scenes {
+        assert_eq!(project.scenes[2].size.width, 1280);
+        for scene in &project.scenes[..2] {
             assert!(scene.entities.iter().any(|e| e.name == "Hero"));
             assert!(scene.entities.iter().any(|e| e.name == "Slime"));
             assert!(scene.entities.iter().any(|e| e.name == "Goal"));
@@ -5303,6 +5706,41 @@ mod tests {
                     .count()
                     >= 5
             );
+        }
+        let level3 = &project.scenes[2];
+        assert!(level3.entities.iter().any(|e| e.name == "Hero"));
+        assert!(level3.entities.iter().any(|e| e.name == "Goal"));
+        assert!(level3.entities.iter().any(|e| e.name == "Checkpoint"));
+        assert!(
+            level3
+                .entities
+                .iter()
+                .filter(|e| e.name.starts_with("Coin"))
+                .count()
+                >= 5
+        );
+        let moving = level3
+            .entities
+            .iter()
+            .flat_map(|entity| entity.components.iter())
+            .filter(|component| matches!(component, Component::MovingPlatform(_)))
+            .count();
+        let crumble = level3
+            .entities
+            .iter()
+            .flat_map(|entity| entity.components.iter())
+            .filter(|component| matches!(component, Component::Crumble(_)))
+            .count();
+        assert_eq!(moving, 3, "horizontal/vertical/crumble platforms present");
+        assert_eq!(crumble, 1);
+        let l3_tiles: Vec<u16> = level3
+            .layers
+            .iter()
+            .flat_map(|layer| layer.iter_cells())
+            .map(|cell| cell.tile)
+            .collect();
+        for tile in [10, 11, 12, 13, 14] {
+            assert!(l3_tiles.contains(&tile), "level 3 uses depth tile {tile}");
         }
         assert!(project.behaviours.len() >= 6);
         assert!(project

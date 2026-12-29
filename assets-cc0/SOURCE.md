@@ -27,6 +27,16 @@ without a complete record ships in Pixia or its templates.
 | Files | `pixia-original/sprites/hero-sheet.png` (5 frames), `enemy-sheet.png` (2), `goal-flag.png`, `checkpoint-flag.png`, `heart.png`, `coin.png`, `background.png`; `pixia-original/audio/{jump,coin,hurt,checkpoint,win,music}.wav`, plus stage 16 `level2.wav` (1.28 s brighter crossfade loop; same generator) |
 | Use in Pixia | Stage 07 platformer template hero animation, enemy, flags, hearts, coins, parallax backdrop, SFX + looping music; stage 16 scene music crossfade (level 1 `music.wav` -> level 2 `level2.wav`) |
 
+## Original Pixia platformer depth art (stage 24, 2026-12-29)
+
+| Field | Value |
+|-------|-------|
+| Pack | Pixia original platformer depth tiles + moving/crumbling platforms |
+| Source | generated in-repo by `scripts/generate_sample_assets.mjs` (original work) |
+| Licence | CC0-1.0 (original Pixia work dedicated to public domain) |
+| Files | `pixia-original/sprites/{tile-spring,tile-water,tile-ladder,tile-slope,platform,crumble}.png` |
+| Use in Pixia | Stage 24 platformer template Level 3 (tiles 10..14 spring/water/ladder/slopes, moving/crumbling platform sprites) |
+
 ## Original Pixia shooter template art (stage 23, 2026-12-28)
 
 | Field | Value |

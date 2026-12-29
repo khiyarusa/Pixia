@@ -17,8 +17,9 @@ pub const ACTION_UP: u32 = 1 << 2;
 pub const ACTION_DOWN: u32 = 1 << 3;
 pub const ACTION_JUMP: u32 = 1 << 4;
 pub const ACTION_RUN: u32 = 1 << 5;
+pub const ACTION_DASH: u32 = 1 << 6;
 pub const ALL_ACTIONS: u32 =
-    ACTION_LEFT | ACTION_RIGHT | ACTION_UP | ACTION_DOWN | ACTION_JUMP | ACTION_RUN;
+    ACTION_LEFT | ACTION_RIGHT | ACTION_UP | ACTION_DOWN | ACTION_JUMP | ACTION_RUN | ACTION_DASH;
 
 pub const STATE_FLOATS_PER_ENTITY: usize = 8;
 pub const DEFAULT_SEED: u64 = 0x5049_5849_4121_0001;
@@ -37,20 +38,24 @@ pub const TEMPLATE_MASK_WORLD: u32 = LAYER_PLAYER | LAYER_ENEMY;
 pub const TEMPLATE_MASK_PICKUP: u32 = LAYER_PLAYER;
 
 /// Tile property flags (docs/03, docs/05).
-pub const TILE_SOLID: u8 = 1 << 0;
-pub const TILE_ONE_WAY: u8 = 1 << 1;
-pub const TILE_HAZARD: u8 = 1 << 2;
-pub const TILE_TRIGGER: u8 = 1 << 3;
+pub const TILE_SOLID: u16 = 1 << 0;
+pub const TILE_ONE_WAY: u16 = 1 << 1;
+pub const TILE_HAZARD: u16 = 1 << 2;
+pub const TILE_TRIGGER: u16 = 1 << 3;
 /// Walkable 45-degree slope rising to the right.
-pub const TILE_SLOPE_RIGHT: u8 = 1 << 4;
+pub const TILE_SLOPE_RIGHT: u16 = 1 << 4;
 /// Walkable 45-degree slope rising to the left.
-pub const TILE_SLOPE_LEFT: u8 = 1 << 5;
-pub const TILE_LADDER: u8 = 1 << 6;
-pub const TILE_ICE: u8 = 1 << 7;
+pub const TILE_SLOPE_LEFT: u16 = 1 << 5;
+pub const TILE_LADDER: u16 = 1 << 6;
+pub const TILE_ICE: u16 = 1 << 7;
+/// Spring tile (stage 24): bounces dynamic platformer bodies upward.
+pub const TILE_SPRING: u16 = 1 << 8;
+/// Water tile (stage 24): slow fall + hold jump to swim.
+pub const TILE_WATER: u16 = 1 << 9;
 
 /// Basic palette properties: 1 grass solid, 2 spikes hazard, 3 gem trigger,
 /// 4 one-way platform; unknown non-zero tiles are solid.
-pub fn tile_flags(tile: u16) -> u8 {
+pub fn tile_flags(tile: u16) -> u16 {
     match tile {
         0 => 0,
         1 => TILE_SOLID,
@@ -172,6 +177,11 @@ pub struct MotorConfig {
     pub ground_accel: f32,
     pub air_accel: f32,
     pub friction: f32,
+    pub wall_jump_power: f32,
+    pub wall_slide_speed: f32,
+    pub dash_speed: f32,
+    pub dash_ticks: u32,
+    pub dash_cooldown: u32,
 }
 
 impl Default for MotorConfig {
@@ -189,6 +199,11 @@ impl Default for MotorConfig {
             ground_accel: 4000.0,
             air_accel: 2600.0,
             friction: 2600.0,
+            wall_jump_power: 380.0,
+            wall_slide_speed: 90.0,
+            dash_speed: 460.0,
+            dash_ticks: 10,
+            dash_cooldown: 48,
         }
     }
 }
@@ -204,8 +219,9 @@ pub struct TileMapCollision {
     tile_size: u32,
     cols: u32,
     rows: u32,
-    props: Vec<u8>,
+    props: Vec<u16>,
     belts: Vec<f32>,
+    springs: Vec<f32>,
 }
 
 impl TileMapCollision {
@@ -219,6 +235,7 @@ impl TileMapCollision {
             rows,
             props: vec![0; (cols * rows) as usize],
             belts: vec![0.0; (cols * rows) as usize],
+            springs: vec![520.0; (cols * rows) as usize],
         }
     }
 
@@ -226,16 +243,29 @@ impl TileMapCollision {
         self.tile_size
     }
 
-    pub fn set_flags(&mut self, tile_x: u32, tile_y: u32, flags: u8) {
+    pub fn set_flags(&mut self, tile_x: u32, tile_y: u32, flags: u16) {
         if tile_x < self.cols && tile_y < self.rows {
             let index = (tile_y * self.cols + tile_x) as usize;
             self.props[index] = flags;
             self.belts[index] = 0.0;
+            self.springs[index] = 520.0;
         }
     }
 
     /// Sets tile collision flags plus an optional conveyor surface velocity.
-    pub fn set_cell(&mut self, tile_x: u32, tile_y: u32, flags: u8, conveyor: f32) {
+    pub fn set_cell(&mut self, tile_x: u32, tile_y: u32, flags: u16, conveyor: f32) {
+        self.set_cell_full(tile_x, tile_y, flags, conveyor, 520.0);
+    }
+
+    /// Sets flags, conveyor speed and spring launch power for one tile.
+    pub fn set_cell_full(
+        &mut self,
+        tile_x: u32,
+        tile_y: u32,
+        flags: u16,
+        conveyor: f32,
+        spring_power: f32,
+    ) {
         if tile_x < self.cols && tile_y < self.rows {
             let index = (tile_y * self.cols + tile_x) as usize;
             self.props[index] = flags;
@@ -244,7 +274,23 @@ impl TileMapCollision {
             } else {
                 0.0
             };
+            self.springs[index] = if spring_power.is_finite() {
+                spring_power.clamp(50.0, 2000.0)
+            } else {
+                520.0
+            };
         }
+    }
+
+    pub fn spring_power_at(&self, tile_x: i32, tile_y: i32) -> f32 {
+        if tile_x < 0 || tile_y < 0 {
+            return 520.0;
+        }
+        let (x, y) = (tile_x as u32, tile_y as u32);
+        if x >= self.cols || y >= self.rows {
+            return 520.0;
+        }
+        self.springs[(y * self.cols + x) as usize]
     }
 
     pub fn belt_at(&self, tile_x: i32, tile_y: i32) -> f32 {
@@ -259,7 +305,7 @@ impl TileMapCollision {
     }
 
     /// True when any tile overlapping the rect carries `flag`.
-    pub fn rect_has_flag(&self, left: f32, top: f32, right: f32, bottom: f32, flag: u8) -> bool {
+    pub fn rect_has_flag(&self, left: f32, top: f32, right: f32, bottom: f32, flag: u16) -> bool {
         let ts = self.tile_size as f32;
         let col_start = (left / ts).floor() as i32;
         let col_end = ((right - 0.001) / ts).floor() as i32;
@@ -325,7 +371,7 @@ impl TileMapCollision {
         self.set_flags(tile_x, tile_y, tile_flags(tile));
     }
 
-    pub fn flags_at(&self, tile_x: i32, tile_y: i32) -> u8 {
+    pub fn flags_at(&self, tile_x: i32, tile_y: i32) -> u16 {
         if tile_x < 0 || tile_y < 0 {
             return 0;
         }
@@ -358,6 +404,22 @@ pub struct SimEvent {
 
 /// One simulated entity (Transform + optional Body / PlatformerMotor).
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PlatformConfig {
+    pub base_x: f32,
+    pub base_y: f32,
+    pub amplitude_x: f32,
+    pub amplitude_y: f32,
+    pub period_ticks: u32,
+    pub phase_ticks: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CrumbleConfig {
+    pub delay_ticks: u32,
+    pub respawn_ticks: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SimEntity {
     pub id: Id,
     pub x: f32,
@@ -380,6 +442,20 @@ pub struct SimEntity {
     /// Separate aim direction (unit vector) for top-down shooters.
     pub aim_x: f32,
     pub aim_y: f32,
+    /// Deterministic tick-based platform path (stage 24).
+    pub platform: Option<PlatformConfig>,
+    pub crumble: Option<CrumbleConfig>,
+    /// Saved body while a crumble platform is broken.
+    pub platform_body: Option<BodyConfig>,
+    pub platform_active: bool,
+    pub crumble_timer: u32,
+    /// Platform currently supporting this dynamic body (for rider carry).
+    pub standing_on: Option<Id>,
+    pub wall_sliding: bool,
+    pub dash_timer: u32,
+    pub dash_cooldown: u32,
+    pub dash_dir: f32,
+    pub facing: f32,
     grounded: bool,
     coyote: f32,
     jump_buffer: f32,
@@ -407,6 +483,17 @@ impl SimEntity {
             sliding: false,
             aim_x: 1.0,
             aim_y: 0.0,
+            platform: None,
+            crumble: None,
+            platform_body: None,
+            platform_active: true,
+            crumble_timer: 0,
+            standing_on: None,
+            wall_sliding: false,
+            dash_timer: 0,
+            dash_cooldown: 0,
+            dash_dir: 1.0,
+            facing: 1.0,
             grounded: false,
             coyote: 0.0,
             jump_buffer: 0.0,
@@ -587,6 +674,7 @@ pub struct Simulation {
     input: u32,
     prev_jump_down: bool,
     prev_down_down: bool,
+    prev_dash_down: bool,
     rng: Pcg32,
     state_buffer: Vec<f32>,
     tick_hash: u32,
@@ -647,6 +735,7 @@ impl Simulation {
             input: 0,
             prev_jump_down: false,
             prev_down_down: false,
+            prev_dash_down: false,
             rng: Pcg32::new(seed, 0x5049_5849),
             state_buffer,
             tick_hash: 0,
@@ -1013,6 +1102,206 @@ impl Simulation {
         }
     }
 
+    /// Deterministic tick-based platform path sample (0 at base, 1 at full
+    /// amplitude, then back to 0 — triangle wave).
+    fn platform_sample(&self, cfg: &PlatformConfig) -> (f32, f32) {
+        let period = u64::from(cfg.period_ticks.max(2));
+        let half = period as f32 * 0.5;
+        let phase = ((self.tick + u64::from(cfg.phase_ticks)) % period) as f32;
+        let t = if phase < half {
+            phase / half
+        } else {
+            2.0 - phase / half
+        }
+        .clamp(0.0, 1.0);
+        (
+            cfg.base_x + cfg.amplitude_x * t,
+            cfg.base_y + cfg.amplitude_y * t,
+        )
+    }
+
+    fn rect_overlaps_solid(&self, left: f32, top: f32, width: f32, height: f32) -> bool {
+        self.tilemap
+            .rect_has_flag(left, top, left + width, top + height, TILE_SOLID)
+    }
+
+    /// Moves deterministic platforms, carries standing riders (with crush
+    /// push-out/detach, never stuck/jitter) and drives crumbling platforms
+    /// with deterministic respawn (stage 24).
+    fn update_platforms(&mut self) {
+        let count = self.entities.len();
+        for index in 0..count {
+            let entity = self.entities[index];
+            let Some(cfg) = entity.platform else {
+                continue;
+            };
+            if entity.crumble.is_some() && !entity.platform_active {
+                let timer = entity.crumble_timer.saturating_sub(1);
+                if timer == 0 {
+                    let (nx, ny) = self.platform_sample(&cfg);
+                    let body = entity.platform_body.or(entity.body);
+                    let e = &mut self.entities[index];
+                    e.platform_active = true;
+                    e.platform_body = None;
+                    e.body = body;
+                    e.x = nx;
+                    e.y = ny;
+                    e.vx = 0.0;
+                    e.vy = 0.0;
+                    e.crumble_timer = 0;
+                } else {
+                    self.entities[index].crumble_timer = timer;
+                }
+                continue;
+            }
+            let (nx, ny) = self.platform_sample(&cfg);
+            let dx = nx - entity.x;
+            let dy = ny - entity.y;
+            self.entities[index].x = nx;
+            self.entities[index].y = ny;
+            let id = entity.id;
+            if let Some(crumble) = entity.crumble {
+                let has_rider = self.entities.iter().any(|rider| {
+                    rider.id != id
+                        && rider.standing_on == Some(id)
+                        && rider
+                            .body
+                            .is_some_and(|body| body.kind == SimBodyKind::Dynamic)
+                });
+                let mut timer = self.entities[index].crumble_timer;
+                if timer == 0 && has_rider {
+                    timer = crumble.delay_ticks.max(1);
+                }
+                if timer > 0 {
+                    timer -= 1;
+                    if timer == 0 {
+                        let body = self.entities[index].body.take();
+                        let e = &mut self.entities[index];
+                        e.platform_body = body;
+                        e.platform_active = false;
+                        e.x = -10000.0;
+                        e.y = -10000.0;
+                        e.crumble_timer = crumble.respawn_ticks.max(1);
+                        for rider in &mut self.entities {
+                            if rider.standing_on == Some(id) {
+                                rider.standing_on = None;
+                                rider.grounded = false;
+                            }
+                        }
+                        continue;
+                    }
+                }
+                self.entities[index].crumble_timer = timer;
+            }
+            if dx == 0.0 && dy == 0.0 {
+                continue;
+            }
+            for rider_index in 0..self.entities.len() {
+                if rider_index == index {
+                    continue;
+                }
+                let old_px = entity.x;
+                let old_py = entity.y;
+                let old_pw = entity.body.map_or(0.0, |body| body.width);
+                let old_ph = entity.body.map_or(0.0, |body| body.height);
+                let old_po = entity
+                    .body
+                    .map_or((0.0, 0.0), |body| (body.offset_x, body.offset_y));
+                let rider = self.entities[rider_index];
+                let resting_on_top = rider
+                    .body
+                    .is_some_and(|body| body.kind == SimBodyKind::Dynamic)
+                    && rider.standing_on.is_none()
+                    && {
+                        let rb = rider.body.unwrap_or_default();
+                        let left = rider.x + rb.offset_x;
+                        let right = left + rb.width;
+                        let bottom = rider.y + rb.offset_y + rb.height;
+                        right > old_px + old_po.0 + 0.5
+                            && left < old_px + old_po.0 + old_pw - 0.5
+                            && (bottom - (old_py + old_po.1)).abs() <= 2.0
+                            && old_pw > 0.0
+                            && old_ph > 0.0
+                    };
+                if rider.standing_on != Some(id) && !resting_on_top {
+                    continue;
+                }
+                if resting_on_top {
+                    self.entities[rider_index].standing_on = Some(id);
+                }
+                let Some(body) = rider.body else {
+                    continue;
+                };
+                if body.kind != SimBodyKind::Dynamic {
+                    continue;
+                }
+                let old_x = rider.x;
+                let old_y = rider.y;
+                let mut new_x = old_x + dx;
+                let mut new_y = old_y + dy;
+                let both_ok = !self.rect_overlaps_solid(
+                    new_x + body.offset_x,
+                    new_y + body.offset_y,
+                    body.width,
+                    body.height,
+                );
+                let x_only_ok = !self.rect_overlaps_solid(
+                    new_x + body.offset_x,
+                    old_y + body.offset_y,
+                    body.width,
+                    body.height,
+                );
+                let y_only_ok = !self.rect_overlaps_solid(
+                    old_x + body.offset_x,
+                    new_y + body.offset_y,
+                    body.width,
+                    body.height,
+                );
+                let mut blocked = false;
+                if !both_ok {
+                    if x_only_ok {
+                        new_y = old_y;
+                        blocked = true;
+                    } else if y_only_ok {
+                        new_x = old_x;
+                        blocked = true;
+                    } else {
+                        new_x = old_x;
+                        new_y = old_y;
+                        blocked = true;
+                    }
+                }
+                new_x = new_x.clamp(
+                    0.0,
+                    (self.bounds_width - body.offset_x - body.width).max(0.0),
+                );
+                new_y = new_y.clamp(
+                    0.0,
+                    (self.bounds_height - body.offset_y - body.height).max(0.0),
+                );
+                let still_ok = !self.rect_overlaps_solid(
+                    new_x + body.offset_x,
+                    new_y + body.offset_y,
+                    body.width,
+                    body.height,
+                );
+                let r = &mut self.entities[rider_index];
+                if still_ok {
+                    r.x = new_x;
+                    r.y = new_y;
+                }
+                if blocked || !still_ok {
+                    r.standing_on = None;
+                    self.events.push(SimEvent {
+                        kind: SimEventKind::Collision,
+                        entity: rider.id,
+                        other: id,
+                    });
+                }
+            }
+        }
+    }
+
     /// Advances exactly one fixed 60 Hz tick.
     ///
     /// Requires: state buffers were preallocated in `new`.
@@ -1052,7 +1341,11 @@ impl Simulation {
         } else {
             1.0_f32
         };
+        let dash_down = self.input & ACTION_DASH != 0;
+        let dash_pressed = dash_down && !self.prev_dash_down;
+        self.prev_dash_down = dash_down;
 
+        self.update_platforms();
         self.rebuild_spatial();
 
         for order_index in 0..self.order.len() {
@@ -1121,6 +1414,12 @@ impl Simulation {
             let mut coyote = entity.coyote;
             let mut buffer = entity.jump_buffer;
             let mut jumping = entity.jumping;
+            let mut wall_sliding = false;
+            let mut dash_timer = entity.dash_timer;
+            let mut dash_cooldown = entity.dash_cooldown.saturating_sub(1);
+            let mut dash_dir = entity.dash_dir;
+            let mut facing = entity.facing;
+            let classic = runner.is_none();
             let ts = self.tilemap.tile_size() as f32;
             let feet_x = x + body.offset_x + body.width / 2.0;
             let feet_y = y + body.offset_y + body.height + 1.0;
@@ -1128,19 +1427,85 @@ impl Simulation {
             let foot_ty = (feet_y / ts).floor() as i32;
             let foot_flags = self.tilemap.flags_at(foot_tx, foot_ty);
             let foot_belt = self.tilemap.belt_at(foot_tx, foot_ty);
+            let body_left = x + body.offset_x;
+            let body_top = y + body.offset_y;
+            let body_right = body_left + body.width;
+            let body_bottom = body_top + body.height;
             let on_ladder = self.tilemap.rect_has_flag(
-                x + body.offset_x,
-                y + body.offset_y,
-                x + body.offset_x + body.width,
-                y + body.offset_y + body.height,
+                body_left,
+                body_top,
+                body_right,
+                body_bottom,
                 TILE_LADDER,
             );
+            let in_water = self.tilemap.rect_has_flag(
+                body_left,
+                body_top,
+                body_right,
+                body_bottom,
+                TILE_WATER,
+            );
+            let wall_left = body_left <= 0.001
+                || self.tilemap.rect_has_flag(
+                    body_left - 2.0,
+                    body_top + 1.0,
+                    body_left,
+                    body_bottom - 1.0,
+                    TILE_SOLID,
+                );
+            let wall_right = body_right >= self.bounds_width - 0.001
+                || self.tilemap.rect_has_flag(
+                    body_right,
+                    body_top + 1.0,
+                    body_right + 2.0,
+                    body_bottom - 1.0,
+                    TILE_SOLID,
+                );
 
             if let Some(motor) = entity.motor {
                 let ice = grounded && foot_flags & TILE_ICE != 0;
                 let friction_scale = if ice { 0.18 } else { 1.0 };
                 let accel_scale = if ice { 0.45 } else { 1.0 };
                 let mut gravity = motor.gravity;
+                let mut wall_jumped = false;
+                if classic {
+                    if axis != 0.0 {
+                        facing = axis;
+                    }
+                    if entity.is_player && dash_pressed && dash_cooldown == 0 && dash_timer == 0 {
+                        dash_timer = motor.dash_ticks.max(1);
+                        dash_dir = if axis != 0.0 {
+                            axis
+                        } else if facing.abs() > 0.5 {
+                            facing
+                        } else {
+                            1.0
+                        };
+                        dash_cooldown = motor.dash_cooldown;
+                        vy = 0.0;
+                    }
+                    if !grounded && (wall_left || wall_right) {
+                        let pressing_wall = (axis < 0.0 && wall_left) || (axis > 0.0 && wall_right);
+                        if pressing_wall {
+                            wall_sliding = true;
+                            if vy > motor.wall_slide_speed {
+                                vy = motor.wall_slide_speed;
+                            }
+                        }
+                        if entity.is_player && jump_pressed {
+                            let away = if wall_left { 1.0 } else { -1.0 };
+                            vy = -motor.wall_jump_power;
+                            vx = away * motor.move_speed * 1.1;
+                            grounded = false;
+                            coyote = 0.0;
+                            buffer = 0.0;
+                            jumping = true;
+                            wall_jumped = true;
+                            wall_sliding = false;
+                            dash_timer = 0;
+                        }
+                    }
+                }
                 if let Some(rc) = runner {
                     if entity.is_player {
                         let target = rc.speed_at(runner_clock);
@@ -1169,53 +1534,77 @@ impl Simulation {
                         vx = move_towards(vx, 0.0, motor.friction * FIXED_DT);
                     }
                 } else if entity.is_player {
-                    let belt = if grounded { foot_belt } else { 0.0 };
-                    let target = axis * motor.move_speed * speed_scale + belt;
-                    if axis != 0.0 || belt != 0.0 {
-                        let accel = if grounded {
-                            motor.ground_accel
+                    if dash_timer > 0 {
+                        vx = dash_dir * motor.dash_speed;
+                        vy = 0.0;
+                        gravity = 0.0;
+                    } else {
+                        let belt = if grounded { foot_belt } else { 0.0 };
+                        let target = axis * motor.move_speed * speed_scale + belt;
+                        if axis != 0.0 || belt != 0.0 {
+                            let accel = if grounded {
+                                motor.ground_accel
+                            } else {
+                                motor.air_accel
+                            };
+                            vx = move_towards(vx, target, accel * accel_scale * FIXED_DT);
                         } else {
-                            motor.air_accel
-                        };
-                        vx = move_towards(vx, target, accel * accel_scale * FIXED_DT);
-                    } else {
-                        let decel = if grounded {
-                            motor.friction * friction_scale
+                            let decel = if grounded {
+                                motor.friction * friction_scale
+                            } else {
+                                motor.air_accel * 0.2
+                            };
+                            vx = move_towards(vx, 0.0, decel * FIXED_DT);
+                        }
+                        if grounded {
+                            coyote = motor.coyote_time;
                         } else {
-                            motor.air_accel * 0.2
-                        };
-                        vx = move_towards(vx, 0.0, decel * FIXED_DT);
-                    }
-                    if grounded {
-                        coyote = motor.coyote_time;
-                    } else {
-                        coyote = (coyote - FIXED_DT).max(0.0);
-                    }
-                    if jump_pressed {
-                        buffer = motor.jump_buffer;
-                    } else {
-                        buffer = (buffer - FIXED_DT).max(0.0);
-                    }
-                    if buffer > 0.0 && (grounded || coyote > 0.0) {
-                        vy = -motor.jump_power;
-                        grounded = false;
-                        coyote = 0.0;
-                        buffer = 0.0;
-                        jumping = true;
+                            coyote = (coyote - FIXED_DT).max(0.0);
+                        }
+                        if jump_pressed && !wall_jumped {
+                            buffer = motor.jump_buffer;
+                        } else {
+                            buffer = (buffer - FIXED_DT).max(0.0);
+                        }
+                        if buffer > 0.0 && (grounded || coyote > 0.0) && !wall_jumped {
+                            vy = -motor.jump_power;
+                            grounded = false;
+                            coyote = 0.0;
+                            buffer = 0.0;
+                            jumping = true;
+                        }
                     }
                 } else {
                     vx = move_towards(vx, 0.0, motor.friction * FIXED_DT);
                 }
-                if vy > 0.0 {
-                    gravity *= motor.fall_multiplier;
+                if dash_timer > 0 {
+                    vy = 0.0;
+                } else {
+                    if vy > 0.0 {
+                        gravity *= motor.fall_multiplier;
+                    }
+                    if vy.abs() <= motor.apex_threshold {
+                        gravity *= motor.apex_hang;
+                    }
+                    if jumping && !jump_down && vy < 0.0 {
+                        gravity *= 2.4;
+                    }
+                    if in_water && classic {
+                        gravity *= 0.32;
+                    }
+                    let max_fall = if in_water && classic {
+                        motor.max_fall.min(160.0)
+                    } else {
+                        motor.max_fall
+                    };
+                    vy = (vy + gravity * FIXED_DT).min(max_fall);
+                    if wall_sliding && vy > motor.wall_slide_speed {
+                        vy = motor.wall_slide_speed;
+                    }
+                    if in_water && classic && entity.is_player && jump_down {
+                        vy = (vy - 950.0 * FIXED_DT).max(-150.0);
+                    }
                 }
-                if vy.abs() <= motor.apex_threshold {
-                    gravity *= motor.apex_hang;
-                }
-                if jumping && !jump_down && vy < 0.0 {
-                    gravity *= 2.4;
-                }
-                vy = (vy + gravity * FIXED_DT).min(motor.max_fall);
             } else {
                 let gravity = if vy > 0.0 { 1800.0 * 1.6 } else { 1800.0 };
                 vy = (vy + gravity * FIXED_DT).min(900.0);
@@ -1232,6 +1621,29 @@ impl Simulation {
                 if vy < 0.0 {
                     jumping = false;
                     grounded = false;
+                }
+            }
+
+            // Slopes: idle players slide gently downhill (stage 24).
+            if classic && grounded && axis == 0.0 && entity.motor.is_some() && dash_timer == 0 {
+                let fx = ((x + body.offset_x + body.width / 2.0) / ts).floor() as i32;
+                let fy = ((y + body.offset_y + body.height + 0.5) / ts).floor() as i32;
+                let flags = self.tilemap.flags_at(fx, fy);
+                let slide_dir = if flags & TILE_SLOPE_RIGHT != 0 {
+                    -1.0
+                } else if flags & TILE_SLOPE_LEFT != 0 {
+                    1.0
+                } else {
+                    0.0
+                };
+                if slide_dir != 0.0 {
+                    if let Some(motor) = entity.motor {
+                        vx = move_towards(
+                            vx,
+                            slide_dir * motor.move_speed * 0.45,
+                            motor.ground_accel * 0.35 * FIXED_DT,
+                        );
+                    }
                 }
             }
 
@@ -1260,6 +1672,9 @@ impl Simulation {
             let hit_x = self.sweep_x(index, body, &mut x, y, dx);
             if hit_x.blocked {
                 vx = 0.0;
+                if dash_timer > 0 {
+                    dash_timer = 0;
+                }
             }
             let dy = vy * FIXED_DT;
             let hit_y = self.sweep_y(index, body, x, &mut y, dy);
@@ -1267,12 +1682,27 @@ impl Simulation {
                 vy = 0.0;
                 grounded = true;
                 jumping = false;
+                if classic {
+                    let fx = ((x + body.offset_x + body.width / 2.0) / ts).floor() as i32;
+                    let fy = ((y + body.offset_y + body.height + 1.0) / ts).floor() as i32;
+                    if self.tilemap.flags_at(fx, fy) & TILE_SPRING != 0 {
+                        vy = -self.tilemap.spring_power_at(fx, fy);
+                        grounded = false;
+                        jumping = false;
+                    }
+                }
             } else if hit_y.up {
                 vy = 0.0;
                 grounded = false;
             } else if dy > 0.0 {
                 grounded = false;
             }
+            dash_timer = dash_timer.saturating_sub(1);
+            let standing_on = if grounded && hit_y.down && hit_y.other.0 != 0 {
+                Some(hit_y.other)
+            } else {
+                None
+            };
             if hit_x.blocked {
                 let kind = if hit_x.other.0 == 0 {
                     SimEventKind::Wall
@@ -1312,6 +1742,12 @@ impl Simulation {
             updated.runner_clock = runner_clock;
             updated.slide_timer = slide_timer;
             updated.sliding = sliding;
+            updated.wall_sliding = wall_sliding;
+            updated.dash_timer = dash_timer;
+            updated.dash_cooldown = dash_cooldown;
+            updated.dash_dir = dash_dir;
+            updated.facing = facing;
+            updated.standing_on = standing_on;
 
             if !grounded_before && grounded {
                 self.events.push(SimEvent {

@@ -249,6 +249,11 @@ fn tile_asset_filename(tile: u16) -> Option<&'static str> {
         7 => Some("topdown-door.png"),
         8 => Some("puzzle-target.png"),
         9 => Some("puzzle-switch.png"),
+        10 => Some("tile-spring.png"),
+        11 => Some("tile-water.png"),
+        12 => Some("tile-ladder.png"),
+        13 => Some("tile-slope.png"),
+        14 => Some("tile-slope.png"),
         _ => None,
     }
 }

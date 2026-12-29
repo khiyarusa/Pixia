@@ -1341,9 +1341,10 @@
     if (keys.ArrowDown || keys.KeyS) mask |= 8;
     if (keys.Space || keys.KeyZ || keys.ArrowUp || keys.KeyW) mask |= 16;
     if (keys.ShiftLeft || keys.ShiftRight) mask |= 32;
+    if (keys.KeyX || keys.KeyC) mask |= 64;
     return mask;
   }
-  var GAME_CODES = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyZ: 1, Space: 1, ShiftLeft: 1, ShiftRight: 1 };
+  var GAME_CODES = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyZ: 1, Space: 1, ShiftLeft: 1, ShiftRight: 1, KeyX: 1, KeyC: 1 };
   window.addEventListener('keydown', function (e) {
     if (GAME_CODES[e.code]) { keys[e.code] = true; if (state === 'play') e.preventDefault(); }
     if (e.code === 'Space') { keyFire = true; syncShooterFire(); }

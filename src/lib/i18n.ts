@@ -526,6 +526,10 @@ export interface EditorCopy {
   tileDoor: string;
   tileTarget: string;
   tileSwitch: string;
+  tileSpring: string;
+  tileWater: string;
+  tileLadder: string;
+  tileSlope: string;
   emptySelection: string;
   selectionTitle: string;
   fieldX: string;
@@ -575,6 +579,8 @@ export interface EditorCopy {
     string
   >;
   body: Record<'width' | 'height' | 'trigger', string>;
+  motorFeel: string;
+  motorPresets: Record<'snappy' | 'floaty' | 'heavy', string>;
   behaviourUi: BehaviourUiCopy;
 }
 
@@ -1121,6 +1127,10 @@ export const COPY: Record<Lang, Copy> = {
       tileDoor: 'در',
       tileTarget: 'هدف',
       tileSwitch: 'کلید',
+      tileSpring: 'فنر',
+      tileWater: 'آب',
+      tileLadder: 'نردبان',
+      tileSlope: 'شیب',
       emptySelection: 'یه چیزی روی صحنه انتخاب کن تا تنظیماتش این‌جا بیاد.',
       selectionTitle: 'انتخاب‌شده',
       fieldX: 'افقی',
@@ -1146,6 +1156,8 @@ export const COPY: Record<Lang, Copy> = {
       cmdDelete: 'حذف',
       motorTitle: 'حرکت پلتفرمر',
       addMotor: 'افزودن حرکت پلتفرمر',
+      motorFeel: 'حس حرکت',
+      motorPresets: { snappy: 'چابک', floaty: 'شناور', heavy: 'سنگین' },
       addBody: 'افزودن بدنهٔ برخورد',
       bodyTitle: 'بدنهٔ برخورد',
       cameraTargetTitle: 'هدف دوربین',
@@ -1821,6 +1833,10 @@ export const COPY: Record<Lang, Copy> = {
       tileDoor: 'Door',
       tileTarget: 'Target',
       tileSwitch: 'Switch',
+      tileSpring: 'Spring',
+      tileWater: 'Water',
+      tileLadder: 'Ladder',
+      tileSlope: 'Slope',
       emptySelection: 'Select something on the scene to tune its settings here.',
       selectionTitle: 'Selected',
       fieldX: 'X',
@@ -1846,6 +1862,8 @@ export const COPY: Record<Lang, Copy> = {
       cmdDelete: 'Delete',
       motorTitle: 'Platformer motor',
       addMotor: 'Add platformer motor',
+      motorFeel: 'Movement feel',
+      motorPresets: { snappy: 'Snappy', floaty: 'Floaty', heavy: 'Heavy' },
       addBody: 'Add collision body',
       bodyTitle: 'Collision body',
       cameraTargetTitle: 'Camera target',

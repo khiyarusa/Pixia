@@ -139,6 +139,11 @@
     groundAccel: 4000,
     airAccel: 2600,
     friction: 2600,
+    wallJumpPower: 380,
+    wallSlideSpeed: 90,
+    dashSpeed: 460,
+    dashTicks: 10,
+    dashCooldown: 48,
   };
 
   const DEFAULT_BODY: BodyDto = {
@@ -1111,6 +1116,84 @@
     );
   }
 
+  function applyMotorPreset(preset: 'snappy' | 'floaty' | 'heavy'): void {
+    if (!selectedEntity) return;
+    const presets: Record<'snappy' | 'floaty' | 'heavy', Record<string, number>> = {
+      snappy: {
+        moveSpeed: 230,
+        jumpPower: 560,
+        coyoteTime: 0.08,
+        jumpBuffer: 0.1,
+        gravity: 2100,
+        fallMultiplier: 1.8,
+        apexHang: 0.35,
+        apexThreshold: 50,
+        groundAccel: 5200,
+        airAccel: 3600,
+        friction: 3200,
+        wallJumpPower: 420,
+        wallSlideSpeed: 100,
+        dashSpeed: 520,
+        dashTicks: 9,
+        dashCooldown: 36,
+      },
+      floaty: {
+        moveSpeed: 170,
+        jumpPower: 400,
+        coyoteTime: 0.14,
+        jumpBuffer: 0.16,
+        gravity: 1250,
+        fallMultiplier: 1.25,
+        apexHang: 0.25,
+        apexThreshold: 90,
+        groundAccel: 2400,
+        airAccel: 1800,
+        friction: 1800,
+        wallJumpPower: 330,
+        wallSlideSpeed: 70,
+        dashSpeed: 380,
+        dashTicks: 12,
+        dashCooldown: 60,
+      },
+      heavy: {
+        moveSpeed: 150,
+        jumpPower: 460,
+        coyoteTime: 0.06,
+        jumpBuffer: 0.08,
+        gravity: 2800,
+        fallMultiplier: 2.1,
+        apexHang: 0.7,
+        apexThreshold: 30,
+        groundAccel: 2200,
+        airAccel: 1500,
+        friction: 4200,
+        wallJumpPower: 340,
+        wallSlideSpeed: 120,
+        dashSpeed: 420,
+        dashTicks: 8,
+        dashCooldown: 70,
+      },
+    };
+    const values = presets[preset];
+    const commands: CommandDto[] = [];
+    for (const [field, value] of Object.entries(values)) {
+      commands.push({
+        type: 'setComponentField',
+        entity: selectedEntity.id,
+        kind: 'platformerMotor',
+        field,
+        value: field === 'dashTicks' || field === 'dashCooldown'
+          ? { type: 'int', value: Math.round(value) }
+          : { type: 'number', value },
+      });
+    }
+    void applyCommands(
+      commands,
+      `حس حرکت: ${t.motorPresets[preset]}`,
+      `Feel preset: ${t.motorPresets[preset]}`,
+    );
+  }
+
   function editMotorField(
     field: MotorField,
     value: number,
@@ -1447,7 +1530,14 @@
       : (() => {
           const params = new URLSearchParams(window.location.search);
           const rawTemplate = params.get('template');
-          const templateKind: 'topdown' | 'runner' | 'puzzle' | 'shooter' | undefined =
+          const templateKind:
+            | 'platformer'
+            | 'topdown'
+            | 'runner'
+            | 'puzzle'
+            | 'shooter'
+            | undefined =
+            rawTemplate === 'platformer' ||
             rawTemplate === 'topdown' ||
             rawTemplate === 'runner' ||
             rawTemplate === 'puzzle' ||
@@ -1457,7 +1547,9 @@
           const chosenName =
             choice !== 'template'
               ? COPY[lang].editor.emptyName
-              : templateKind === 'topdown'
+              : templateKind === 'platformer'
+                ? 'Tiny Platformer'
+                : templateKind === 'topdown'
                 ? 'Top-Down Adventure'
                 : templateKind === 'runner'
                   ? 'Endless Runner'
@@ -1790,6 +1882,19 @@
             {#if selectedMotor}
               <section class="component-card" data-testid="motor-card">
                 <h3>{t.motorTitle}</h3>
+                <div class="preset-row" data-testid="motor-presets">
+                  <span>{t.motorFeel}</span>
+                  {#each ['snappy', 'floaty', 'heavy'] as const as preset (preset)}
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      data-testid="motor-preset-{preset}"
+                      onclick={() => applyMotorPreset(preset)}
+                    >
+                      {t.motorPresets[preset]}
+                    </button>
+                  {/each}
+                </div>
                 {#each MOTOR_SLIDERS as slider (slider.field)}
                   <label class="slider-field">
                     <span class="slider-head">

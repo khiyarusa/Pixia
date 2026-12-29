@@ -748,6 +748,29 @@ try {
       await page.locator('[data-testid="body-card"]').isVisible(),
       `${viewport.tag} body component visible in inspector`,
     );
+    // Stage 24: movement-feel presets commit one undoable transaction.
+    const beforePreset = await undoDepth(page);
+    await page.locator('[data-testid="motor-preset-snappy"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="motor-moveSpeed"]')?.value === '230',
+    );
+    check(
+      (await undoDepth(page)) === beforePreset + 1,
+      `${viewport.tag} motor feel preset is one transaction`,
+    );
+    check(
+      (await page.locator('[data-testid="motor-preset-snappy"]').textContent())?.trim() ===
+        'Snappy',
+      `${viewport.tag} feel presets have human en labels`,
+    );
+    const snappyCoyote = await page.locator('[data-testid="motor-coyoteTime"]').inputValue();
+    check(snappyCoyote === '0.08', `${viewport.tag} snappy preset sets tuned coyote time`);
+    await page.locator('[data-testid="undo-btn"]').click();
+    await waitForAttr(page, 'data-undo-depth', beforePreset);
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="motor-coyoteTime"]')?.value === '0.15',
+    );
+    check(true, `${viewport.tag} preset undo restores previous motor feel`);
     captureAndCompare(`physics-en-${viewport.tag}.png`, await page.screenshot());
     await page.locator('[data-testid="editor-lang-btn"]').click();
     await page.waitForFunction(() => document.documentElement.lang === 'fa');
@@ -1792,7 +1815,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 11'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 12'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -4755,6 +4778,89 @@ game.on('start', (ctx: EventCtx): void => {
       shExportState.wave >= 0 && shExportState.vars[1] >= 1 && Boolean(shExportState.renderer),
       `exported shooter boots from file:// and fires pooled bullets (${shExportState.renderer})`,
     );
+    await context.close();
+  }
+
+  // ---- Stage 24: platformer depth mechanics + Level 3 movement lab ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`platformer24: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`platformer24: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=platformer', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 18);
+    await waitForPaint(page);
+    const p24Info = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return {
+        title: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+        entities: Number(root?.getAttribute('data-entity-count')),
+        share: canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0,
+        tiles: document.querySelectorAll('[data-testid^="tile-"]').length,
+      };
+    });
+    check(p24Info.title === 'Tiny Platformer', `platformer template loads for stage 24 (${p24Info.title})`);
+    check(p24Info.share >= 0.9, `platformer editor canvas >= 90% (${p24Info.share.toFixed(2)})`);
+    check(p24Info.tiles >= 13, `tile palette includes depth tiles (${p24Info.tiles})`);
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await page.waitForSelector('[data-testid="runtime-start-screen"]');
+    check(
+      (await page.locator('[data-testid="ui-level-3"]').count()) === 1,
+      'platformer menu offers Level 3 Movement Lab from the IR menu',
+    );
+    await page.locator('[data-testid="ui-level-3"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-active-scene') ===
+          '2' &&
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-started') ===
+          'true',
+    );
+    check(true, 'platformer Level 3 starts from the menu (moving/crumble/platform lab)');
+    await waitForPaint(page);
+    captureAndCompare('platformer-level3-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('platformer-level3-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = false;
+    });
+    await page.waitForFunction(
+      () =>
+        Number(
+          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-count'),
+        ) > 0,
+      undefined,
+      { timeout: 4000 },
+    );
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(260);
+    await page.keyboard.press('KeyX', { delay: 120 });
+    await page.waitForTimeout(260);
+    await page.keyboard.up('ArrowRight');
+    const p24X = await page.evaluate(() =>
+      Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-player-x')),
+    );
+    check(p24X > 120, `Level 3 hero moves and can dash with the dash key (x=${p24X.toFixed(1)})`);
     await context.close();
   }
 

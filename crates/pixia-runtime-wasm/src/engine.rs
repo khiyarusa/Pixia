@@ -13,11 +13,11 @@ use pixia_ir::{
     VariableValue,
 };
 use pixia_physics::{
-    BodyConfig, BulletHit, BulletPool, MotorConfig, PuzzleDef, PuzzleGame, RunnerConfig,
-    ShooterTarget, SimBodyKind, SimEntity, SimEvent, SimEventKind, Simulation, Team,
-    TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER,
-    TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT,
-    TILE_SOLID, TILE_TRIGGER,
+    BodyConfig, BulletHit, BulletPool, CrumbleConfig, MotorConfig, PlatformConfig, PuzzleDef,
+    PuzzleGame, RunnerConfig, ShooterTarget, SimBodyKind, SimEntity, SimEvent, SimEventKind,
+    Simulation, Team, TileMapCollision, TopDownConfig, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT,
+    LAYER_TRIGGER, TILE_HAZARD, TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT,
+    TILE_SLOPE_RIGHT, TILE_SOLID, TILE_SPRING, TILE_TRIGGER, TILE_WATER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -30,8 +30,8 @@ struct WorldParts {
     health: Vec<(Id, f32, f32)>,
 }
 
-fn properties_to_flags(properties: &TileProperties) -> u8 {
-    let mut flags = 0_u8;
+fn properties_to_flags(properties: &TileProperties) -> u16 {
+    let mut flags = 0_u16;
     if properties.one_way {
         flags |= TILE_ONE_WAY;
     } else if properties.solid {
@@ -53,6 +53,12 @@ fn properties_to_flags(properties: &TileProperties) -> u8 {
     }
     if properties.ice {
         flags |= TILE_ICE;
+    }
+    if properties.spring {
+        flags |= TILE_SPRING;
+    }
+    if properties.water {
+        flags |= TILE_WATER;
     }
     flags
 }
@@ -130,6 +136,11 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                             ground_accel: motor.ground_accel,
                             air_accel: motor.air_accel,
                             friction: motor.friction,
+                            wall_jump_power: motor.wall_jump_power,
+                            wall_slide_speed: motor.wall_slide_speed,
+                            dash_speed: motor.dash_speed,
+                            dash_ticks: motor.dash_ticks,
+                            dash_cooldown: motor.dash_cooldown,
                         })
                     } else {
                         None
@@ -181,6 +192,23 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                         None
                     }
                 });
+                let moving_platform = entity.components.iter().find_map(|component| {
+                    if let Component::MovingPlatform(platform) = component {
+                        Some(platform.clone())
+                    } else {
+                        None
+                    }
+                });
+                let crumble = entity.components.iter().find_map(|component| {
+                    if let Component::Crumble(crumble) = component {
+                        Some(CrumbleConfig {
+                            delay_ticks: crumble.delay_ticks,
+                            respawn_ticks: crumble.respawn_ticks,
+                        })
+                    } else {
+                        None
+                    }
+                });
                 let has_sprite = entity
                     .components
                     .iter()
@@ -209,10 +237,23 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                         ground_accel: 2400.0,
                         air_accel: 1800.0,
                         friction: 2600.0,
+                        ..MotorConfig::default()
                     })
                 });
                 sim_entity.topdown = topdown;
                 sim_entity.runner = runner;
+                if moving_platform.is_some() || crumble.is_some() {
+                    let platform = moving_platform.unwrap_or_default();
+                    sim_entity.platform = Some(PlatformConfig {
+                        base_x: transform.x,
+                        base_y: transform.y,
+                        amplitude_x: platform.amplitude_x,
+                        amplitude_y: platform.amplitude_y,
+                        period_ticks: platform.period_ticks,
+                        phase_ticks: platform.phase_ticks,
+                    });
+                    sim_entity.crumble = crumble;
+                }
                 if is_tagged_player || runner.is_some() || (motor.is_some() && topdown.is_none()) {
                     sim_entity.is_player = true;
                     if sim_entity.body.is_none() {
@@ -263,7 +304,13 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                             .map(|entry| entry.properties.clone())
                             .unwrap_or_else(|| default_tile_properties(cell.tile));
                         let flags = properties_to_flags(&properties);
-                        tilemap.set_cell(cell.x, cell.y, flags, properties.conveyor);
+                        tilemap.set_cell_full(
+                            cell.x,
+                            cell.y,
+                            flags,
+                            properties.conveyor,
+                            properties.spring_power,
+                        );
                     }
                 }
             }
@@ -3420,6 +3467,11 @@ impl RuntimeEngine {
                             ground_accel: motor.ground_accel,
                             air_accel: motor.air_accel,
                             friction: motor.friction,
+                            wall_jump_power: motor.wall_jump_power,
+                            wall_slide_speed: motor.wall_slide_speed,
+                            dash_speed: motor.dash_speed,
+                            dash_ticks: motor.dash_ticks,
+                            dash_cooldown: motor.dash_cooldown,
                         })
                     } else {
                         None
@@ -4508,6 +4560,9 @@ mod tests {
                 ladder: false,
                 ice: false,
                 conveyor: 0.0,
+                spring: false,
+                spring_power: 520.0,
+                water: false,
             },
         });
         let mut layer =

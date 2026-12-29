@@ -129,7 +129,7 @@ describe('browser WASM runtime core', () => {
       flipY: false,
     });
     const project = {
-      schemaVersion: 11,
+      schemaVersion: 12,
       pixiaVersion: '0.1.0',
       name: 'Card WASM',
       nextId: 7,
@@ -238,7 +238,7 @@ describe('browser WASM runtime core', () => {
     const { instance } = await WebAssembly.instantiate(bytes, {});
     const wasm = instance.exports as unknown as RuntimeExports;
     const project = {
-      schemaVersion: 11,
+      schemaVersion: 12,
       pixiaVersion: '0.1.0',
       name: 'Anim WASM',
       nextId: 12,

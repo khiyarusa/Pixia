@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 11,
+  "schemaVersion": 12,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Arena Shooter",
@@ -5494,7 +5494,10 @@
         "trigger": false,
         "ladder": false,
         "ice": false,
-        "conveyor": 0.0
+        "conveyor": 0.0,
+        "spring": false,
+        "springPower": 520.0,
+        "water": false
       }
     },
     {
@@ -5507,7 +5510,10 @@
         "trigger": false,
         "ladder": false,
         "ice": false,
-        "conveyor": 0.0
+        "conveyor": 0.0,
+        "spring": false,
+        "springPower": 520.0,
+        "water": false
       }
     }
   ],

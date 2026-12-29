@@ -29,7 +29,8 @@ export const ACTION_UP = 1 << 2;
 export const ACTION_DOWN = 1 << 3;
 export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
-export const ALL_ACTIONS = 63;
+export const ACTION_DASH = 1 << 6;
+export const ALL_ACTIONS = 127;
 export const RUNTIME_ABI_VERSION = 13;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
@@ -549,6 +550,7 @@ export function runtimeControlMask(codes: ReadonlySet<string>): number {
     mask |= ACTION_JUMP;
   }
   if (codes.has('ShiftLeft') || codes.has('ShiftRight')) mask |= ACTION_RUN;
+  if (codes.has('KeyX') || codes.has('KeyC')) mask |= ACTION_DASH;
   return mask;
 }
 
@@ -565,6 +567,8 @@ const GAME_CODES = new Set([
   'Space',
   'ShiftLeft',
   'ShiftRight',
+  'KeyX',
+  'KeyC',
 ]);
 
 export interface RuntimeStats {

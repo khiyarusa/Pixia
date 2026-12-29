@@ -2048,6 +2048,9 @@ mod tests {
                     ladder: true,
                     ice: true,
                     conveyor: 90.0,
+                    spring: false,
+                    spring_power: 520.0,
+                    water: false,
                 }),
             },
         )
