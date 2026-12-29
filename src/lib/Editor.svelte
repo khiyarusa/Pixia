@@ -4,6 +4,7 @@
   import EditorCanvas from './EditorCanvas.svelte';
   import BehaviourPanel from './BehaviourPanel.svelte';
   import EnemyPanel from './EnemyPanel.svelte';
+  import EffectsPanel from './EffectsPanel.svelte';
 
   type LazyComp = Component<Record<string, unknown>>;
   import {
@@ -84,11 +85,12 @@
     { id: 'ui', icon: 'ui' },
     { id: 'behaviour', icon: 'behaviour' },
     { id: 'sound', icon: 'sound' },
+    { id: 'effects', icon: 'effects' },
     { id: 'enemies', icon: 'enemies' },
     { id: 'ai', icon: 'ai' },
   ] as const satisfies ReadonlyArray<{
     id: RailSection;
-    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'enemies' | 'ai';
+    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'ai';
   }>;
 
   type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
@@ -2699,6 +2701,16 @@
             onApply={applyCommands}
           ></SoundPanelComp>
         {/if}
+      {:else if lastPanel === 'effects'}
+        {#if project}
+          <EffectsPanel
+            {lang}
+            {project}
+            activeSceneId={activeScene?.id ?? null}
+            selectedEntityId={selectedEntity?.id ?? null}
+            onApply={applyCommands}
+          />
+        {/if}
       {:else if lastPanel === 'enemies'}
         {#if project}
           <EnemyPanel
@@ -3187,6 +3199,18 @@
     width: 2px;
     border-radius: var(--pill);
     background: var(--info);
+  }
+
+  .rail-btn[data-section='effects'] {
+    color: #9fe8ff;
+  }
+
+  .rail-btn[data-section='effects'].active {
+    color: #5fd0ff;
+  }
+
+  .rail-btn[data-section='effects'].active::before {
+    background: #5fd0ff;
   }
 
   .rail-btn[data-section='enemies'] {

@@ -843,6 +843,172 @@ impl Default for BossPattern {
     }
 }
 
+/// Particle effect preset shared by emitters, burst cards and weather
+/// (stage 26). All particles are visual-only and pooled in the Rust runtime.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ParticlePreset {
+    #[default]
+    Explosion,
+    Sparkle,
+    Dust,
+    Rain,
+    Snow,
+    Fireflies,
+}
+
+impl ParticlePreset {
+    pub const ALL: [Self; 6] = [
+        Self::Explosion,
+        Self::Sparkle,
+        Self::Dust,
+        Self::Rain,
+        Self::Snow,
+        Self::Fireflies,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Explosion => "explosion",
+            Self::Sparkle => "sparkle",
+            Self::Dust => "dust",
+            Self::Rain => "rain",
+            Self::Snow => "snow",
+            Self::Fireflies => "fireflies",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "explosion" => Some(Self::Explosion),
+            "sparkle" => Some(Self::Sparkle),
+            "dust" => Some(Self::Dust),
+            "rain" => Some(Self::Rain),
+            "snow" => Some(Self::Snow),
+            "fireflies" => Some(Self::Fireflies),
+            _ => None,
+        }
+    }
+}
+
+fn default_emitter_rate() -> f32 {
+    24.0
+}
+fn default_emitter_lifetime() -> f32 {
+    0.8
+}
+fn default_emitter_speed() -> f32 {
+    120.0
+}
+fn default_emitter_spread() -> f32 {
+    360.0
+}
+fn default_emitter_size() -> f32 {
+    4.0
+}
+fn default_emitter_color() -> String {
+    "#ffd166".to_string()
+}
+
+/// Continuous particle emitter attached to an entity (stage 26).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ParticleEmitter {
+    #[serde(default)]
+    pub preset: ParticlePreset,
+    #[serde(default = "default_emitter_rate")]
+    pub rate: f32,
+    #[serde(default = "default_emitter_lifetime")]
+    pub lifetime: f32,
+    #[serde(default = "default_emitter_speed")]
+    pub speed: f32,
+    #[serde(default = "default_emitter_spread")]
+    pub spread: f32,
+    #[serde(default = "default_emitter_size")]
+    pub size: f32,
+    #[serde(default = "default_emitter_color")]
+    pub color: String,
+    #[serde(default = "default_true")]
+    pub active: bool,
+    #[serde(default = "default_true")]
+    pub visual_only: bool,
+}
+
+impl Default for ParticleEmitter {
+    fn default() -> Self {
+        Self {
+            preset: ParticlePreset::Explosion,
+            rate: default_emitter_rate(),
+            lifetime: default_emitter_lifetime(),
+            speed: default_emitter_speed(),
+            spread: default_emitter_spread(),
+            size: default_emitter_size(),
+            color: default_emitter_color(),
+            active: true,
+            visual_only: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WeatherKind {
+    #[default]
+    None,
+    Rain,
+    Snow,
+    Fireflies,
+}
+
+impl WeatherKind {
+    pub const ALL: [Self; 4] = [Self::None, Self::Rain, Self::Snow, Self::Fireflies];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Rain => "rain",
+            Self::Snow => "snow",
+            Self::Fireflies => "fireflies",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "none" => Some(Self::None),
+            "rain" => Some(Self::Rain),
+            "snow" => Some(Self::Snow),
+            "fireflies" => Some(Self::Fireflies),
+            _ => None,
+        }
+    }
+}
+
+fn default_weather_intensity() -> f32 {
+    0.6
+}
+
+/// Scene-wide weather effect (stage 26). Visual-only, deterministic.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherSettings {
+    #[serde(default)]
+    pub kind: WeatherKind,
+    #[serde(default = "default_weather_intensity")]
+    pub intensity: f32,
+    #[serde(default)]
+    pub wind: f32,
+}
+
+impl Default for WeatherSettings {
+    fn default() -> Self {
+        Self {
+            kind: WeatherKind::None,
+            intensity: default_weather_intensity(),
+            wind: 0.0,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {
@@ -863,10 +1029,11 @@ pub enum ComponentKind {
     SoundEmitter,
     EnemyAi,
     BossPattern,
+    ParticleEmitter,
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
@@ -884,6 +1051,7 @@ impl ComponentKind {
         Self::SoundEmitter,
         Self::EnemyAi,
         Self::BossPattern,
+        Self::ParticleEmitter,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -905,6 +1073,7 @@ impl ComponentKind {
             Self::SoundEmitter => "soundEmitter",
             Self::EnemyAi => "enemyAi",
             Self::BossPattern => "bossPattern",
+            Self::ParticleEmitter => "particleEmitter",
         }
     }
 }
@@ -935,6 +1104,7 @@ pub enum Component {
     SoundEmitter(SoundEmitter),
     EnemyAi(EnemyAi),
     BossPattern(BossPattern),
+    ParticleEmitter(ParticleEmitter),
 }
 
 impl Component {
@@ -957,6 +1127,7 @@ impl Component {
             Self::SoundEmitter(_) => ComponentKind::SoundEmitter,
             Self::EnemyAi(_) => ComponentKind::EnemyAi,
             Self::BossPattern(_) => ComponentKind::BossPattern,
+            Self::ParticleEmitter(_) => ComponentKind::ParticleEmitter,
         }
     }
 }
@@ -1183,7 +1354,7 @@ impl Component {
                 "projectile" => Ok(IdValue(c.projectile)),
                 _ => Err(unknown()),
             },
-            Self::BossPattern(_) | Self::Tag(_) => Err(unknown()),
+            Self::BossPattern(_) | Self::Tag(_) | Self::ParticleEmitter(_) => Err(unknown()),
         }
     }
 
@@ -1453,7 +1624,7 @@ impl Component {
                     })
                 }
             },
-            Self::BossPattern(_) | Self::Tag(_) => {
+            Self::BossPattern(_) | Self::Tag(_) | Self::ParticleEmitter(_) => {
                 return Err(FieldError::UnknownField {
                     kind,
                     field: field.to_string(),
@@ -1682,6 +1853,9 @@ pub struct Scene {
     /// Show the room minimap overlay while playing (stage 20).
     #[serde(default, skip_serializing_if = "is_false")]
     pub show_minimap: bool,
+    /// Weather particle effect for this scene (stage 26).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather: Option<WeatherSettings>,
 }
 
 impl Scene {
@@ -1698,6 +1872,7 @@ impl Scene {
             rooms: Vec::new(),
             y_sort: false,
             show_minimap: false,
+            weather: None,
         }
     }
 }
@@ -2765,6 +2940,38 @@ pub enum BehaviourAction {
         at_least: f32,
         consume: bool,
     },
+    /// Stage 26: burst pooled particles at the owner entity.
+    Burst {
+        preset: ParticlePreset,
+        count: u32,
+        speed: f32,
+        lifetime: f32,
+    },
+    /// Stage 26 juice: freeze gameplay ticks briefly (deterministic).
+    HitStop {
+        ticks: u32,
+    },
+    /// Stage 26 juice: flash entity with a colour for a few ticks.
+    Flash {
+        color: String,
+        duration_ticks: u32,
+    },
+    /// Stage 26 juice: squash/stretch the entity scale and settle back.
+    Squash {
+        amount: f32,
+        duration_ticks: u32,
+    },
+    /// Stage 26 juice: tween entity transform scale to a target.
+    TweenScale {
+        scale_x: f32,
+        scale_y: f32,
+        duration: f32,
+    },
+    /// Stage 26 juice: tween sprite opacity/fade to a target.
+    TweenOpacity {
+        opacity: f32,
+        duration: f32,
+    },
 }
 
 impl BehaviourAction {
@@ -2794,6 +3001,12 @@ impl BehaviourAction {
             Self::Wander { .. } => "wander",
             Self::ShootAtPlayer { .. } => "shootAtPlayer",
             Self::ChangeSceneIf { .. } => "changeSceneIf",
+            Self::Burst { .. } => "burst",
+            Self::HitStop { .. } => "hitStop",
+            Self::Flash { .. } => "flash",
+            Self::Squash { .. } => "squash",
+            Self::TweenScale { .. } => "tweenScale",
+            Self::TweenOpacity { .. } => "tweenOpacity",
         }
     }
 }

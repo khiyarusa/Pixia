@@ -831,7 +831,7 @@ impl Simulation {
             })
     }
 
-    /// Sets an entity's visual scale (pooled runner segments/obstacles).
+    /// Sets an entity's visual scale (pooled runner segments/obstacles, stage 26 juice).
     pub fn set_entity_scale(&mut self, id: Id, scale_x: f32, scale_y: f32) {
         if !scale_x.is_finite() || !scale_y.is_finite() {
             return;
@@ -839,6 +839,7 @@ impl Simulation {
         if let Some(entity) = self.entities.iter_mut().find(|entity| entity.id == id) {
             entity.scale_x = scale_x;
             entity.scale_y = scale_y;
+            self.write_state_buffer();
         }
     }
 
@@ -927,6 +928,14 @@ impl Simulation {
                 topdown.move_speed = speed.max(0.0);
             }
         }
+    }
+
+    /// Current visual transform scale of an entity.
+    pub fn entity_scale(&self, id: Id) -> Option<(f32, f32)> {
+        self.entities
+            .iter()
+            .find(|entity| entity.id == id)
+            .map(|entity| (entity.scale_x, entity.scale_y))
     }
 
     /// Behaviour action: set both velocity components (top-down chase/shoot).

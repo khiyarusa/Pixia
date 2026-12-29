@@ -1,8 +1,8 @@
 use pixia_ir::{
     AiWaypoint, Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
     BossPhase, CameraSettings, Component, ComponentKind, EnemyAi, Entity, FieldError, FieldValue,
-    Id, Project, Scene, StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry,
-    Transform, UiScreen, ValidationError, Variable,
+    Id, ParticleEmitter, Project, Scene, StateMachine, TileCell, TileLayer, TileProperties,
+    TilePropertiesEntry, Transform, UiScreen, ValidationError, Variable, WeatherSettings,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -428,6 +428,16 @@ pub enum Command {
     SetBossPattern {
         entity: Id,
         phases: Vec<BossPhase>,
+    },
+    /// Replaces an entity's particle emitter settings (stage 26).
+    SetParticleEmitter {
+        entity: Id,
+        emitter: ParticleEmitter,
+    },
+    /// Replaces a scene's weather particle settings (stage 26).
+    SetSceneWeather {
+        scene: Id,
+        weather: Option<WeatherSettings>,
     },
     AddUiScreen {
         screen: UiScreen,
@@ -1151,6 +1161,30 @@ impl Command {
                 }
                 ai.waypoints = waypoints.clone();
             }
+            Self::SetParticleEmitter { entity, emitter } => {
+                let target = entity_mut(project, *entity)?;
+                let Some(Component::ParticleEmitter(current)) = target
+                    .components
+                    .iter_mut()
+                    .find(|c| matches!(c, Component::ParticleEmitter(_)))
+                else {
+                    return Err(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::ParticleEmitter,
+                    });
+                };
+                if *current == *emitter {
+                    return Err(CommandError::NoChange);
+                }
+                *current = emitter.clone();
+            }
+            Self::SetSceneWeather { scene, weather } => {
+                let si = scene_idx(project, *scene)?;
+                if project.scenes[si].weather == *weather {
+                    return Err(CommandError::NoChange);
+                }
+                project.scenes[si].weather = weather.clone();
+            }
             Self::SetBossPattern { entity, phases } => {
                 let target = entity_mut(project, *entity)?;
                 let Some(Component::BossPattern(boss)) = target
@@ -1318,6 +1352,8 @@ impl IrCommand for Command {
             Self::SetEnemyAi { .. } => "تنظیم مغز دشمن".to_string(),
             Self::SetAiWaypoints { .. } => "ویرایش مسیر گشت".to_string(),
             Self::SetBossPattern { .. } => "ویرایش مراحل رئیس".to_string(),
+            Self::SetParticleEmitter { .. } => "تنظیم ذره‌ساز".to_string(),
+            Self::SetSceneWeather { .. } => "تنظیم آب‌وهوای صحنه".to_string(),
             Self::AddUiScreen { screen } => format!("ساختن صفحهٔ «{}»", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("برداشتن صفحهٔ «{}»", screen.name),
             Self::SetUiScreen { screen } => format!("ویرایش صفحهٔ «{}»", screen.name),
@@ -1387,6 +1423,8 @@ impl IrCommand for Command {
             Self::SetEnemyAi { .. } => "Tune enemy brain".to_string(),
             Self::SetAiWaypoints { .. } => "Edit patrol path".to_string(),
             Self::SetBossPattern { .. } => "Edit boss phases".to_string(),
+            Self::SetParticleEmitter { .. } => "Tune particle emitter".to_string(),
+            Self::SetSceneWeather { .. } => "Adjust scene weather".to_string(),
             Self::AddUiScreen { screen } => format!("Create screen \"{}\"", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("Remove screen \"{}\"", screen.name),
             Self::SetUiScreen { screen } => format!("Edit screen \"{}\"", screen.name),
@@ -1741,6 +1779,33 @@ impl IrCommand for Command {
                     waypoints: old,
                 })
             }
+            Self::SetParticleEmitter { entity, .. } => {
+                let old = entity_ref(before, *entity)?
+                    .components
+                    .iter()
+                    .find_map(|component| {
+                        if let Component::ParticleEmitter(emitter) = component {
+                            Some(emitter.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .ok_or(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::ParticleEmitter,
+                    })?;
+                Ok(Self::SetParticleEmitter {
+                    entity: *entity,
+                    emitter: old,
+                })
+            }
+            Self::SetSceneWeather { scene, .. } => {
+                let si = scene_idx(before, *scene)?;
+                Ok(Self::SetSceneWeather {
+                    scene: *scene,
+                    weather: before.scenes[si].weather.clone(),
+                })
+            }
             Self::SetBossPattern { entity, .. } => {
                 let old = entity_ref(before, *entity)?
                     .components
@@ -1985,6 +2050,20 @@ impl IrCommand for Command {
                     event = event.in_scene(after.scenes[si].id);
                 }
                 vec![event]
+            }
+            Self::SetParticleEmitter { entity, .. } => {
+                let mut event = ChangeEvent::new(ChangeKind::FieldSet)
+                    .on_entity(*entity)
+                    .at_field("particleEmitter");
+                if let Ok((si, _)) = locate_entity(after, *entity) {
+                    event = event.in_scene(after.scenes[si].id);
+                }
+                vec![event]
+            }
+            Self::SetSceneWeather { scene, .. } => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet)
+                    .in_scene(*scene)
+                    .at_field("weather")]
             }
             Self::SetBossPattern { entity, .. } => {
                 let mut event = ChangeEvent::new(ChangeKind::FieldSet)

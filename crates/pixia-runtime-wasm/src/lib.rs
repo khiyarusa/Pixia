@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 14;
+pub const ABI_VERSION: u32 = 15;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -216,6 +216,54 @@ pub extern "C" fn pixia_runtime_ai_y() -> f32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_boss_phase() -> u32 {
     with_engine(|| 0, |engine| engine.first_boss_phase())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_particle_ptr() -> *const f32 {
+    with_engine(|| std::ptr::null(), |engine| engine.particle_ptr())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_particle_count() -> u32 {
+    with_engine(|| 0, |engine| engine.particle_count())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_particle_stride() -> u32 {
+    7
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_fx_ptr() -> *const f32 {
+    with_engine(|| std::ptr::null(), |engine| engine.fx_ptr())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_fx_count() -> u32 {
+    with_engine(|| 0, |engine| engine.fx_count())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_fx_stride() -> u32 {
+    5
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_set_quality(low: u32) {
+    with_engine(|| (), |engine| engine.set_particle_quality(low != 0));
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_hit_stop_ticks() -> u32 {
+    with_engine(|| 0, |engine| engine.hit_stop_ticks())
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -18,6 +18,7 @@
       | 'assets'
       | 'behaviour'
       | 'enemies'
+      | 'effects'
       | 'sound'
       | 'code'
       | 'ai'
@@ -115,6 +116,12 @@
     <circle cx="9" cy="11" r="1.4" fill="currentColor" stroke="none" />
     <circle cx="15" cy="11" r="1.4" fill="currentColor" stroke="none" />
     <path d="M10 15h4" />
+  {:else if name === 'effects'}
+    <path d="M5 17c1-4 3-7 5-7s3 2 4 5" />
+    <circle cx="7" cy="8" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="13" cy="5.5" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="17.5" cy="9" r="1.6" fill="currentColor" stroke="none" />
+    <path d="M4 20h16" />
   {:else if name === 'sound'}
     <path d="M4 10v4h3.5L12 18V6L7.5 10H4Z" />
     <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />

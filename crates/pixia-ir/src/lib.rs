@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 13;
+pub const SCHEMA_VERSION: u32 = 14;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -319,6 +319,22 @@ impl Project {
                     path: "gridMotor".to_string(),
                     reason: "a puzzle scene can only have one grid actor".to_string(),
                 });
+            }
+            if let Some(weather) = &scene.weather {
+                if !weather.intensity.is_finite() || !(0.0..=1.0).contains(&weather.intensity) {
+                    return Err(ValidationError::InvalidComponent {
+                        entity: Id(0),
+                        path: "weather.intensity".to_string(),
+                        reason: "weather intensity must be between 0 and 1".to_string(),
+                    });
+                }
+                if !weather.wind.is_finite() || weather.wind.abs() > 500.0 {
+                    return Err(ValidationError::InvalidComponent {
+                        entity: Id(0),
+                        path: "weather.wind".to_string(),
+                        reason: "weather wind must be between -500 and 500".to_string(),
+                    });
+                }
             }
             if scene.rooms.len() > 64 {
                 return Err(ValidationError::InvalidRooms {
@@ -1522,6 +1538,91 @@ fn validate_behaviour_card(
                 return Err(fail("door threshold must be finite".to_string()));
             }
         }
+        BehaviourAction::Burst {
+            count,
+            speed,
+            lifetime,
+            ..
+        } => {
+            if !(1..=512).contains(count) {
+                return Err(fail(
+                    "particle burst count must be between 1 and 512".to_string(),
+                ));
+            }
+            if !speed.is_finite() || *speed < 0.0 || *speed > 2000.0 {
+                return Err(fail(
+                    "particle burst speed must be between 0 and 2000".to_string(),
+                ));
+            }
+            if !lifetime.is_finite() || !(0.05..=10.0).contains(lifetime) {
+                return Err(fail(
+                    "particle burst lifetime must be between 0.05 and 10".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::HitStop { ticks } => {
+            if !(1..=60).contains(ticks) {
+                return Err(fail("hit-stop ticks must be between 1 and 60".to_string()));
+            }
+        }
+        BehaviourAction::Flash {
+            color,
+            duration_ticks,
+        } => {
+            if !valid_color(color) {
+                return Err(fail("flash colour must be #rrggbb".to_string()));
+            }
+            if !(1..=120).contains(duration_ticks) {
+                return Err(fail(
+                    "flash duration must be between 1 and 120 ticks".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::Squash {
+            amount,
+            duration_ticks,
+        } => {
+            if !amount.is_finite() || !(0.05..=0.8).contains(amount) {
+                return Err(fail(
+                    "squash amount must be between 0.05 and 0.8".to_string(),
+                ));
+            }
+            if !(2..=120).contains(duration_ticks) {
+                return Err(fail(
+                    "squash duration must be between 2 and 120 ticks".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::TweenScale {
+            scale_x,
+            scale_y,
+            duration,
+        } => {
+            if !scale_x.is_finite()
+                || !scale_y.is_finite()
+                || !(0.05..=10.0).contains(scale_x)
+                || !(0.05..=10.0).contains(scale_y)
+            {
+                return Err(fail(
+                    "tween scale must be finite and between 0.05 and 10".to_string(),
+                ));
+            }
+            if !duration.is_finite() || *duration < 0.0 || *duration > 3600.0 {
+                return Err(fail(
+                    "tween scale duration must be between 0 and 3600".to_string(),
+                ));
+            }
+        }
+        BehaviourAction::TweenOpacity { opacity, duration } => {
+            if !opacity.is_finite() || !(0.0..=1.0).contains(opacity) {
+                return Err(fail("tween opacity must be between 0 and 1".to_string()));
+            }
+            if !duration.is_finite() || *duration < 0.0 || *duration > 3600.0 {
+                return Err(fail(
+                    "tween opacity duration must be between 0 and 3600".to_string(),
+                ));
+            }
+        }
     }
     Ok(())
 }
@@ -1860,6 +1961,55 @@ fn validate_component(
                         entity_ids,
                     )?;
                 }
+            }
+        }
+        Component::ParticleEmitter(c) => {
+            finite(entity, "particleEmitter.rate", c.rate)?;
+            if !(0.0..=500.0).contains(&c.rate) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "particleEmitter.rate".to_string(),
+                    reason: "must be between 0 and 500 particles per second".to_string(),
+                });
+            }
+            finite(entity, "particleEmitter.lifetime", c.lifetime)?;
+            if !(0.05..=10.0).contains(&c.lifetime) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "particleEmitter.lifetime".to_string(),
+                    reason: "must be between 0.05 and 10 seconds".to_string(),
+                });
+            }
+            finite(entity, "particleEmitter.speed", c.speed)?;
+            if !(0.0..=2000.0).contains(&c.speed) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "particleEmitter.speed".to_string(),
+                    reason: "must be between 0 and 2000".to_string(),
+                });
+            }
+            finite(entity, "particleEmitter.spread", c.spread)?;
+            if !(0.0..=360.0).contains(&c.spread) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "particleEmitter.spread".to_string(),
+                    reason: "must be between 0 and 360 degrees".to_string(),
+                });
+            }
+            finite(entity, "particleEmitter.size", c.size)?;
+            if !(0.5..=64.0).contains(&c.size) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "particleEmitter.size".to_string(),
+                    reason: "must be between 0.5 and 64".to_string(),
+                });
+            }
+            if !valid_color(&c.color) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "particleEmitter.color".to_string(),
+                    reason: "must be #rrggbb".to_string(),
+                });
             }
         }
         Component::Tag(c) => {
@@ -2383,6 +2533,123 @@ mod tests {
         assert_eq!(AiPreset::parse("dance"), None);
         for preset in AiPreset::ALL {
             assert_eq!(AiPreset::parse(preset.as_str()), Some(preset));
+        }
+    }
+
+    #[test]
+    fn stage26_particle_weather_and_juice_defaults_validate() {
+        let mut project = sample_project();
+        let ai: Component =
+            serde_json::from_str(r#"{"type":"particleEmitter","preset":"dust"}"#).unwrap();
+        let Component::ParticleEmitter(emitter) = ai else {
+            panic!("particleEmitter component");
+        };
+        assert_eq!(emitter.preset, ParticlePreset::Dust);
+        assert_eq!(emitter.rate, 24.0);
+        assert_eq!(emitter.lifetime, 0.8);
+        assert_eq!(emitter.speed, 120.0);
+        assert_eq!(emitter.spread, 360.0);
+        assert_eq!(emitter.size, 4.0);
+        assert_eq!(emitter.color, "#ffd166");
+        assert!(emitter.active && emitter.visual_only);
+
+        let weather: WeatherSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(weather.kind, WeatherKind::None);
+        assert_eq!(weather.intensity, 0.6);
+        assert_eq!(weather.wind, 0.0);
+
+        project.scenes[0].entities[0]
+            .components
+            .push(Component::ParticleEmitter(emitter));
+        project.scenes[0].weather = Some(WeatherSettings {
+            kind: WeatherKind::Fireflies,
+            intensity: 0.6,
+            wind: 15.0,
+        });
+        project.validate().unwrap();
+        let text = serialize_project(&project).unwrap();
+        assert!(text.contains("\"particleEmitter\""));
+        assert!(text.contains("\"weather\""));
+        assert_eq!(deserialize_project(&text).unwrap(), project);
+
+        // Weather bounds.
+        for weather in [
+            WeatherSettings {
+                kind: WeatherKind::Rain,
+                intensity: 1.5,
+                wind: 0.0,
+            },
+            WeatherSettings {
+                kind: WeatherKind::Rain,
+                intensity: 0.5,
+                wind: -800.0,
+            },
+        ] {
+            let mut bad = project.clone();
+            bad.scenes[0].weather = Some(weather);
+            assert!(bad.validate().is_err());
+        }
+        // Emitter bounds.
+        for mutate in [
+            |e: &mut ParticleEmitter| e.rate = 600.0,
+            |e: &mut ParticleEmitter| e.lifetime = 0.01,
+            |e: &mut ParticleEmitter| e.speed = 2500.0,
+            |e: &mut ParticleEmitter| e.spread = 361.0,
+            |e: &mut ParticleEmitter| e.size = 0.2,
+            |e: &mut ParticleEmitter| e.color = "gold".into(),
+        ] {
+            let mut bad = project.clone();
+            match bad.scenes[0].entities[0]
+                .components
+                .iter_mut()
+                .find(|component| matches!(component, Component::ParticleEmitter(_)))
+                .unwrap()
+            {
+                Component::ParticleEmitter(emitter) => mutate(emitter),
+                _ => unreachable!(),
+            }
+            assert!(bad.validate().is_err(), "invalid emitter must be rejected");
+        }
+        // New juice/burst action bounds inside a global behaviour.
+        for action in [
+            BehaviourAction::Burst {
+                preset: ParticlePreset::Explosion,
+                count: 0,
+                speed: 100.0,
+                lifetime: 0.5,
+            },
+            BehaviourAction::HitStop { ticks: 0 },
+            BehaviourAction::Flash {
+                color: "red".into(),
+                duration_ticks: 5,
+            },
+            BehaviourAction::Squash {
+                amount: 0.9,
+                duration_ticks: 6,
+            },
+            BehaviourAction::TweenScale {
+                scale_x: 0.01,
+                scale_y: 1.0,
+                duration: 0.2,
+            },
+            BehaviourAction::TweenOpacity {
+                opacity: 1.5,
+                duration: 0.2,
+            },
+        ] {
+            let mut bad = project.clone();
+            let id = bad.allocate_id();
+            bad.behaviours.push(Behaviour {
+                id,
+                name: "Bad Juice".into(),
+                owner: None,
+                cards: vec![BehaviourCard {
+                    trigger: BehaviourTrigger::OnStart,
+                    action,
+                }],
+                script: None,
+            });
+            assert!(bad.validate().is_err(), "invalid action must be rejected");
         }
     }
 }

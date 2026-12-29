@@ -136,6 +136,9 @@ pub struct BakedScene {
     /// True when the scene has a `RunnerMotor` player (stage 21).
     #[serde(default, skip_serializing_if = "is_false")]
     pub runner: bool,
+    /// Scene weather particle setting (stage 26).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather: Option<pixia_ir::WeatherSettings>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -283,6 +286,7 @@ fn bake_scene(scene: &Scene) -> BakedScene {
         y_sort: scene.y_sort,
         show_minimap: scene.show_minimap,
         runner,
+        weather: scene.weather.clone(),
         layers: scene
             .layers
             .iter()

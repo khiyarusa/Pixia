@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 13;
+export const IR_SCHEMA_VERSION = 14;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -28,7 +28,8 @@ export type ComponentKindDto =
   | 'cameraTarget'
   | 'soundEmitter'
   | 'enemyAi'
-  | 'bossPattern';
+  | 'bossPattern'
+  | 'particleEmitter';
 
 export interface TransformDto {
   type: 'transform';
@@ -169,6 +170,28 @@ export interface BossPatternDto {
   phases: BossPhaseDto[];
 }
 
+export type ParticlePresetDto = 'explosion' | 'sparkle' | 'dust' | 'rain' | 'snow' | 'fireflies';
+export type WeatherKindDto = 'none' | 'rain' | 'snow' | 'fireflies';
+
+export interface ParticleEmitterDto {
+  type: 'particleEmitter';
+  preset: ParticlePresetDto;
+  rate: number;
+  lifetime: number;
+  speed: number;
+  spread: number;
+  size: number;
+  color: string;
+  active: boolean;
+  visualOnly: boolean;
+}
+
+export interface WeatherSettingsDto {
+  kind: WeatherKindDto;
+  intensity: number;
+  wind: number;
+}
+
 export interface HealthDto {
   type: 'health';
   max: number;
@@ -226,7 +249,8 @@ export type ComponentDto =
   | CameraTargetDto
   | SoundEmitterDto
   | EnemyAiDto
-  | BossPatternDto;
+  | BossPatternDto
+  | ParticleEmitterDto;
 
 export interface EntityDto {
   id: IdDto;
@@ -335,6 +359,7 @@ export interface SceneDto {
   rooms?: RoomDto[];
   ySort?: boolean;
   showMinimap?: boolean;
+  weather?: WeatherSettingsDto | null;
 }
 
 export interface AssetDto {
@@ -415,7 +440,19 @@ export type BehaviourActionDto =
       variable: IdDto;
       atLeast: number;
       consume: boolean;
-    };
+    }
+  | {
+      type: 'burst';
+      preset: ParticlePresetDto;
+      count: number;
+      speed: number;
+      lifetime: number;
+    }
+  | { type: 'hitStop'; ticks: number }
+  | { type: 'flash'; color: string; durationTicks: number }
+  | { type: 'squash'; amount: number; durationTicks: number }
+  | { type: 'tweenScale'; scaleX: number; scaleY: number; duration: number }
+  | { type: 'tweenOpacity'; opacity: number; duration: number };
 
 export interface BehaviourCardDto {
   trigger: BehaviourTriggerDto;
@@ -624,6 +661,8 @@ export type CommandDto =
   | { type: 'setEnemyAi'; entity: IdDto; ai: EnemyAiDto }
   | { type: 'setAiWaypoints'; entity: IdDto; waypoints: AiWaypointDto[] }
   | { type: 'setBossPattern'; entity: IdDto; phases: BossPhaseDto[] }
+  | { type: 'setParticleEmitter'; entity: IdDto; emitter: ParticleEmitterDto }
+  | { type: 'setSceneWeather'; scene: IdDto; weather: WeatherSettingsDto | null }
   | { type: 'createScene'; scene: SceneDto }
   | { type: 'deleteScene'; scene: SceneDto; restoreNextId?: number }
   | { type: 'addLayer'; scene: IdDto; layer: TileLayerDto }
@@ -844,6 +883,7 @@ const COMPONENT_KINDS: readonly string[] = [
   'soundEmitter',
   'enemyAi',
   'bossPattern',
+  'particleEmitter',
 ];
 
 export function isComponentDto(value: unknown): value is ComponentDto {
@@ -991,6 +1031,20 @@ export function isComponentDto(value: unknown): value is ComponentDto {
             phase.cards.every(isBehaviourCardDto),
         )
       );
+    case 'particleEmitter':
+      return (
+        ['explosion', 'sparkle', 'dust', 'rain', 'snow', 'fireflies'].includes(
+          String(value.preset),
+        ) &&
+        isFiniteNumber(value.rate) &&
+        isFiniteNumber(value.lifetime) &&
+        isFiniteNumber(value.speed) &&
+        isFiniteNumber(value.spread) &&
+        isFiniteNumber(value.size) &&
+        isString(value.color) &&
+        isBool(value.active) &&
+        isBool(value.visualOnly)
+      );
     default:
       return false;
   }
@@ -1113,7 +1167,13 @@ export function isSceneDto(value: unknown): value is SceneDto {
     (value.rooms === undefined ||
       (Array.isArray(value.rooms) && value.rooms.every(isRoomDto))) &&
     (value.ySort === undefined || isBool(value.ySort)) &&
-    (value.showMinimap === undefined || isBool(value.showMinimap))
+    (value.showMinimap === undefined || isBool(value.showMinimap)) &&
+    (value.weather === undefined ||
+      value.weather === null ||
+      (isRecord(value.weather) &&
+        ['none', 'rain', 'snow', 'fireflies'].includes(String(value.weather.kind)) &&
+        isFiniteNumber(value.weather.intensity) &&
+        isFiniteNumber(value.weather.wind)))
   );
 }
 
@@ -1245,6 +1305,29 @@ export function isBehaviourActionDto(value: unknown): value is BehaviourActionDt
         isFiniteNumber(value.atLeast) &&
         isBool(value.consume)
       );
+    case 'burst':
+      return (
+        ['explosion', 'sparkle', 'dust', 'rain', 'snow', 'fireflies'].includes(
+          String(value.preset),
+        ) &&
+        isFiniteNumber(value.count) &&
+        isFiniteNumber(value.speed) &&
+        isFiniteNumber(value.lifetime)
+      );
+    case 'hitStop':
+      return isFiniteNumber(value.ticks);
+    case 'flash':
+      return isString(value.color) && isFiniteNumber(value.durationTicks);
+    case 'squash':
+      return isFiniteNumber(value.amount) && isFiniteNumber(value.durationTicks);
+    case 'tweenScale':
+      return (
+        isFiniteNumber(value.scaleX) &&
+        isFiniteNumber(value.scaleY) &&
+        isFiniteNumber(value.duration)
+      );
+    case 'tweenOpacity':
+      return isFiniteNumber(value.opacity) && isFiniteNumber(value.duration);
     default:
       return false;
   }
@@ -1646,6 +1729,21 @@ export function isCommandDto(value: unknown): value is CommandDto {
             Array.isArray(phase.cards) &&
             phase.cards.every(isBehaviourCardDto),
         )
+      );
+    case 'setParticleEmitter':
+      return (
+        isFiniteNumber(value.entity) &&
+        isRecord(value.emitter) &&
+        isComponentDto({ ...value.emitter, type: 'particleEmitter' })
+      );
+    case 'setSceneWeather':
+      return (
+        isFiniteNumber(value.scene) &&
+        (value.weather === null ||
+          (isRecord(value.weather) &&
+            ['none', 'rain', 'snow', 'fireflies'].includes(String(value.weather.kind)) &&
+            isFiniteNumber(value.weather.intensity) &&
+            isFiniteNumber(value.weather.wind)))
       );
     case 'setSceneMusic':
       return (

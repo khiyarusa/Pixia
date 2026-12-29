@@ -5,6 +5,7 @@
     COPY,
     type BehaviourActionId,
     type BehaviourTriggerId,
+    type ParticlePresetId,
     type Lang,
   } from './i18n';
   import type {
@@ -36,6 +37,7 @@
     $props();
 
   const copy = $derived(COPY[lang].editor.behaviourUi);
+  const fxCopy = $derived(COPY[lang].editor.effectsUi);
 
   const TRIGGER_IDS: readonly BehaviourTriggerId[] = [
     'onStart',
@@ -195,6 +197,24 @@
     ],
   };
 
+  const BURST_PRESETS: readonly ParticlePresetId[] = [
+    'explosion',
+    'sparkle',
+    'dust',
+    'rain',
+    'snow',
+    'fireflies',
+  ];
+
+  const JUICE_ACTIONS: readonly BehaviourActionId[] = [
+    'burst',
+    'hitStop',
+    'flash',
+    'squash',
+    'tweenScale',
+    'tweenOpacity',
+  ];
+
   const behaviour = $derived<BehaviourDto | null>(
     project.behaviours.find((item) => item.owner === selectedEntityId) ?? null,
   );
@@ -235,11 +255,23 @@
   let builderSpawnY = $state('400');
   let builderSpawnSpread = $state('0');
   let builderSource = $state<'onUpdate' | 'onTimer' | 'onEvent'>('onUpdate');
+  let builderBurstPreset = $state<ParticlePresetId>('explosion');
+  let builderBurstCount = $state('24');
+  let builderHitStopTicks = $state('6');
+  let builderFlashColor = $state('#ffffff');
+  let builderFlashTicks = $state('8');
+  let builderSquashAmount = $state('0.3');
+  let builderSquashTicks = $state('12');
+  let builderScaleX = $state('1.4');
+  let builderScaleY = $state('1.4');
+  let builderTweenScaleDuration = $state('0.3');
+  let builderOpacity = $state('0.5');
+  let builderTweenOpacityDuration = $state('0.4');
   let errorText = $state('');
   let dragIndex = $state<number | null>(null);
 
   function availableActions(trigger: BehaviourTriggerId): readonly BehaviourActionId[] {
-    return COMPATIBLE[trigger].filter((action) => {
+    return [...COMPATIBLE[trigger], ...(trigger === 'onKeyPressed' ? [] : JUICE_ACTIONS)].filter((action) => {
       if ((action === 'addToVariable' || action === 'changeVariable') && numericVariables.length === 0) return false;
       if (action === 'changeScene' && project.scenes.length === 0) return false;
       return true;
@@ -382,6 +414,41 @@
         };
       case 'broadcastEvent':
         return { type: 'broadcastEvent', name: builderEvent.trim() };
+      case 'burst':
+        return {
+          type: 'burst',
+          preset: builderBurstPreset,
+          count: Math.round(Number(builderBurstCount) || 1),
+          speed: 220,
+          lifetime: 0.8,
+        };
+      case 'hitStop':
+        return { type: 'hitStop', ticks: Math.round(Number(builderHitStopTicks) || 1) };
+      case 'flash':
+        return {
+          type: 'flash',
+          color: builderFlashColor.trim() || '#ffffff',
+          durationTicks: Math.round(Number(builderFlashTicks) || 1),
+        };
+      case 'squash':
+        return {
+          type: 'squash',
+          amount: Number(builderSquashAmount) || 0.3,
+          durationTicks: Math.round(Number(builderSquashTicks) || 2),
+        };
+      case 'tweenScale':
+        return {
+          type: 'tweenScale',
+          scaleX: Number(builderScaleX) || 1,
+          scaleY: Number(builderScaleY) || 1,
+          duration: Number(builderTweenScaleDuration) || 0,
+        };
+      case 'tweenOpacity':
+        return {
+          type: 'tweenOpacity',
+          opacity: Number(builderOpacity) || 0,
+          duration: Number(builderTweenOpacityDuration) || 0,
+        };
     }
   }
 
@@ -510,6 +577,49 @@
         );
       case 'broadcastEvent':
         return action.name.trim() !== '';
+      case 'burst':
+        return (
+          Number.isFinite(action.count) &&
+          action.count >= 1 &&
+          action.count <= 512 &&
+          Number.isFinite(action.speed) &&
+          action.speed >= 0 &&
+          action.speed <= 2000 &&
+          Number.isFinite(action.lifetime) &&
+          action.lifetime >= 0.05 &&
+          action.lifetime <= 10
+        );
+      case 'hitStop':
+        return Number.isFinite(action.ticks) && action.ticks >= 1 && action.ticks <= 60;
+      case 'flash':
+        return /^#[0-9a-fA-F]{6}$/.test(action.color) && action.durationTicks >= 1 && action.durationTicks <= 120;
+      case 'squash':
+        return (
+          Number.isFinite(action.amount) &&
+          action.amount >= 0.05 &&
+          action.amount <= 0.8 &&
+          action.durationTicks >= 2 &&
+          action.durationTicks <= 120
+        );
+      case 'tweenScale':
+        return (
+          Number.isFinite(action.scaleX) &&
+          Number.isFinite(action.scaleY) &&
+          action.scaleX >= 0.05 &&
+          action.scaleX <= 10 &&
+          action.scaleY >= 0.05 &&
+          action.scaleY <= 10 &&
+          Number.isFinite(action.duration) &&
+          action.duration >= 0
+        );
+      case 'tweenOpacity':
+        return (
+          Number.isFinite(action.opacity) &&
+          action.opacity >= 0 &&
+          action.opacity <= 1 &&
+          Number.isFinite(action.duration) &&
+          action.duration >= 0
+        );
       default:
         return true;
     }
@@ -643,6 +753,18 @@
         return { type, entity: resolveSpawnEntity(), x: 640, y: 400, spread: 0 };
       case 'broadcastEvent':
         return { type, name: 'opened' };
+      case 'burst':
+        return { type, preset: 'explosion', count: 24, speed: 220, lifetime: 0.8 };
+      case 'hitStop':
+        return { type, ticks: 6 };
+      case 'flash':
+        return { type, color: '#ffffff', durationTicks: 8 };
+      case 'squash':
+        return { type, amount: 0.3, durationTicks: 12 };
+      case 'tweenScale':
+        return { type, scaleX: 1.4, scaleY: 1.4, duration: 0.3 };
+      case 'tweenOpacity':
+        return { type, opacity: 0.5, duration: 0.4 };
     }
   }
 
@@ -1724,6 +1846,225 @@
                 onchange={(event) =>
                   setCardActionPatch(index, { consume: event.currentTarget.checked })}
               />
+            {:else if card.action.type === 'burst'}
+              <select
+                data-testid="card-{index}-burst-preset"
+                value={card.action.preset}
+                aria-label={fxCopy.emitterPreset}
+                title={fxCopy.emitterPreset}
+                onchange={(event) =>
+                  setCardActionPatch(index, { preset: event.currentTarget.value })}
+              >
+                {#each BURST_PRESETS as preset (preset)}
+                  <option value={preset}>{fxCopy.presets[preset]}</option>
+                {/each}
+              </select>
+              <input
+                type="number"
+                min="1"
+                max="512"
+                step="1"
+                value={card.action.count}
+                data-testid="card-{index}-burst-count"
+                aria-label={fxCopy.particleCount}
+                title={fxCopy.particleCount}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 1 && value <= 512) {
+                    setCardActionPatch(index, { count: Math.round(value) });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                max="2000"
+                step="10"
+                value={card.action.speed}
+                data-testid="card-{index}-speed"
+                aria-label={copy.speed}
+                title={copy.speed}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0 && value <= 2000) {
+                    setCardActionPatch(index, { speed: value });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="0.05"
+                max="10"
+                step="0.05"
+                value={card.action.lifetime}
+                data-testid="card-{index}-burstable"
+                aria-label={fxCopy.lifetime}
+                title={fxCopy.lifetime}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0.05 && value <= 10) {
+                    setCardActionPatch(index, { lifetime: value });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'hitStop'}
+              <input
+                type="number"
+                min="1"
+                max="60"
+                step="1"
+                value={card.action.ticks}
+                data-testid="card-{index}-hitstop-ticks"
+                aria-label={lang === 'fa' ? 'تیک' : 'Ticks'}
+                title={lang === 'fa' ? 'تیک' : 'Ticks'}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 1 && value <= 60) {
+                    setCardActionPatch(index, { ticks: Math.round(value) });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'flash'}
+              <input
+                type="text"
+                value={card.action.color}
+                data-testid="card-{index}-flash-color"
+                aria-label={fxCopy.color}
+                title={fxCopy.color}
+                onchange={(event) => {
+                  const value = event.currentTarget.value.trim();
+                  if (/^#[0-9a-fA-F]{6}$/.test(value)) setCardActionPatch(index, { color: value });
+                }}
+              />
+              <input
+                type="number"
+                min="1"
+                max="120"
+                step="1"
+                value={card.action.durationTicks}
+                data-testid="card-{index}-flash-ticks"
+                aria-label={lang === 'fa' ? 'تیک' : 'Ticks'}
+                title={lang === 'fa' ? 'تیک' : 'Ticks'}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 1 && value <= 120) {
+                    setCardActionPatch(index, { durationTicks: Math.round(value) });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'squash'}
+              <input
+                type="number"
+                min="0.05"
+                max="0.8"
+                step="0.05"
+                value={card.action.amount}
+                data-testid="card-{index}-squash-amount"
+                aria-label={fxCopy.size}
+                title={fxCopy.size}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0.05 && value <= 0.8) {
+                    setCardActionPatch(index, { amount: value });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="2"
+                max="120"
+                step="1"
+                value={card.action.durationTicks}
+                data-testid="card-{index}-squash-ticks"
+                aria-label={lang === 'fa' ? 'تیک' : 'Ticks'}
+                title={lang === 'fa' ? 'تیک' : 'Ticks'}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 2 && value <= 120) {
+                    setCardActionPatch(index, { durationTicks: Math.round(value) });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'tweenScale'}
+              <input
+                type="number"
+                min="0.05"
+                max="10"
+                step="0.05"
+                value={card.action.scaleX}
+                data-testid="card-{index}-scale-x"
+                aria-label="X"
+                title="X"
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0.05 && value <= 10) {
+                    setCardActionPatch(index, { scaleX: value });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="0.05"
+                max="10"
+                step="0.05"
+                value={card.action.scaleY}
+                data-testid="card-{index}-scale-y"
+                aria-label="Y"
+                title="Y"
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0.05 && value <= 10) {
+                    setCardActionPatch(index, { scaleY: value });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.05"
+                value={card.action.duration}
+                data-testid="card-{index}-duration"
+                aria-label={copy.duration}
+                title={copy.duration}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) {
+                    setCardActionPatch(index, { duration: value });
+                  }
+                }}
+              />
+            {:else if card.action.type === 'tweenOpacity'}
+              <input
+                type="number"
+                min="0"
+                max="1"
+                step="0.05"
+                value={card.action.opacity}
+                data-testid="card-{index}-opacity"
+                aria-label={copy.volume}
+                title={copy.volume}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0 && value <= 1) {
+                    setCardActionPatch(index, { opacity: value });
+                  }
+                }}
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.05"
+                value={card.action.duration}
+                data-testid="card-{index}-duration"
+                aria-label={copy.duration}
+                title={copy.duration}
+                onchange={(event) => {
+                  const value = Number(event.currentTarget.value);
+                  if (Number.isFinite(value) && value >= 0) {
+                    setCardActionPatch(index, { duration: value });
+                  }
+                }}
+              />
             {/if}
           </div>
         </article>
@@ -2204,6 +2545,149 @@
               data-testid="builder-amount"
               value={builderAmount}
               oninput={(event) => updateBuilderNumber((v) => (builderAmount = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'burst'}
+          <label class="inline-field">
+            <span>{fxCopy.emitterPreset}</span>
+            <select
+              data-testid="builder-burst-preset"
+              value={builderBurstPreset}
+              onchange={(event) => {
+                builderBurstPreset = event.currentTarget.value as typeof builderBurstPreset;
+              }}
+            >
+              {#each BURST_PRESETS as preset (preset)}
+                <option value={preset}>{fxCopy.presets[preset]}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="inline-field">
+            <span>{fxCopy.particleCount}</span>
+            <input
+              type="number"
+              min="1"
+              max="512"
+              data-testid="builder-burst-count"
+              value={builderBurstCount}
+              oninput={(event) => updateBuilderNumber((v) => (builderBurstCount = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'hitStop'}
+          <label class="inline-field">
+            <span>{lang === 'fa' ? 'تیک' : 'Ticks'}</span>
+            <input
+              type="number"
+              min="1"
+              max="60"
+              data-testid="builder-hitstop-ticks"
+              value={builderHitStopTicks}
+              oninput={(event) => updateBuilderNumber((v) => (builderHitStopTicks = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'flash'}
+          <label class="inline-field">
+            <span>{fxCopy.color}</span>
+            <input
+              type="text"
+              data-testid="builder-flash-color"
+              value={builderFlashColor}
+              oninput={(event) => {
+                builderFlashColor = event.currentTarget.value;
+              }}
+            />
+          </label>
+          <label class="inline-field">
+            <span>{lang === 'fa' ? 'تیک' : 'Ticks'}</span>
+            <input
+              type="number"
+              min="1"
+              max="120"
+              data-testid="builder-flash-ticks"
+              value={builderFlashTicks}
+              oninput={(event) => updateBuilderNumber((v) => (builderFlashTicks = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'squash'}
+          <label class="inline-field">
+            <span>{fxCopy.size}</span>
+            <input
+              type="number"
+              min="0.05"
+              max="0.8"
+              step="0.05"
+              data-testid="builder-squash-amount"
+              value={builderSquashAmount}
+              oninput={(event) => updateBuilderNumber((v) => (builderSquashAmount = v), event)}
+            />
+          </label>
+          <label class="inline-field">
+            <span>{lang === 'fa' ? 'تیک' : 'Ticks'}</span>
+            <input
+              type="number"
+              min="2"
+              max="120"
+              data-testid="builder-squash-ticks"
+              value={builderSquashTicks}
+              oninput={(event) => updateBuilderNumber((v) => (builderSquashTicks = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'tweenScale'}
+          <label class="inline-field">
+            <span>X</span>
+            <input
+              type="number"
+              step="0.05"
+              data-testid="builder-scale-x"
+              value={builderScaleX}
+              oninput={(event) => updateBuilderNumber((v) => (builderScaleX = v), event)}
+            />
+          </label>
+          <label class="inline-field">
+            <span>Y</span>
+            <input
+              type="number"
+              step="0.05"
+              data-testid="builder-scale-y"
+              value={builderScaleY}
+              oninput={(event) => updateBuilderNumber((v) => (builderScaleY = v), event)}
+            />
+          </label>
+          <label class="inline-field">
+            <span>{copy.duration}</span>
+            <input
+              type="number"
+              min="0"
+              step="0.05"
+              data-testid="builder-tween-duration"
+              value={builderTweenScaleDuration}
+              oninput={(event) =>
+                updateBuilderNumber((v) => (builderTweenScaleDuration = v), event)}
+            />
+          </label>
+        {:else if builderAction === 'tweenOpacity'}
+          <label class="inline-field">
+            <span>{copy.volume}</span>
+            <input
+              type="number"
+              min="0"
+              max="1"
+              step="0.05"
+              data-testid="builder-opacity"
+              value={builderOpacity}
+              oninput={(event) => updateBuilderNumber((v) => (builderOpacity = v), event)}
+            />
+          </label>
+          <label class="inline-field">
+            <span>{copy.duration}</span>
+            <input
+              type="number"
+              min="0"
+              step="0.05"
+              data-testid="builder-tween-duration"
+              value={builderTweenOpacityDuration}
+              oninput={(event) =>
+                updateBuilderNumber((v) => (builderTweenOpacityDuration = v), event)}
             />
           </label>
         {/if}

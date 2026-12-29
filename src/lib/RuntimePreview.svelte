@@ -136,7 +136,17 @@
     audioEngine?.unlock();
     stopFreezeResume();
     if (canFreeze()) {
-      runtimeRef.renderStill();
+      const params = new URLSearchParams(window.location.search);
+      const freezeTicks = Number(
+        params.get('freezeTicks') ??
+          (window as Window & { __PIXIA_FREEZE_TICKS__?: number }).__PIXIA_FREEZE_TICKS__ ??
+          0,
+      );
+      if (Number.isFinite(freezeTicks) && freezeTicks > 0) {
+        runtimeRef.stepStill(freezeTicks);
+      } else {
+        runtimeRef.renderStill();
+      }
       freezeResumeTimer = window.setInterval(() => {
         if (!canFreeze()) {
           stopFreezeResume();
@@ -471,6 +481,8 @@
   data-ai-x={stats ? stats.aiX.toFixed(3) : '0'}
   data-ai-y={stats ? stats.aiY.toFixed(3) : '0'}
   data-boss-phase={stats ? String(stats.bossPhase) : '0'}
+  data-particle-count={stats ? String(stats.particleCount) : '0'}
+  data-hit-stop={stats ? String(stats.hitStop) : '0'}
   data-sound-serial={stats ? String(stats.soundSerial) : '0'}
   data-overlay={overlayVisible ? 'true' : 'false'}
   data-script-error={scriptError ? 'true' : 'false'}

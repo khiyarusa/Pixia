@@ -5,10 +5,11 @@ use pixia_ir::{
     default_tile_properties, AiPreset, AiWaypoint, AnimState, AnimTransition, Animation,
     AnimationBlend, AnimationCondition, Asset, AssetKind, AutotileMode, Behaviour, BehaviourAction,
     BehaviourCard, BehaviourTrigger, Body, BodyKind, BossPattern, BossPhase, CameraSettings,
-    Collectible, Component, EnemyAi, Entity, FrameEvent, Health, Id, LoopMode, PlatformerMotor,
-    Project, Room, Scene, Size, SoundEmitter, Sprite, StateMachine, Tag, TileCell, TileLayer,
-    TileLayerKind, TileProperties, TopDownMotor, Transform, UiAction, UiAnchor, UiBinding,
-    UiScreen, UiScreenKind, UiStyle, UiWidget, UiWidgetKind, Variable, VariableValue, ZoomZone,
+    Collectible, Component, EnemyAi, Entity, FrameEvent, Health, Id, LoopMode, ParticleEmitter,
+    ParticlePreset, PlatformerMotor, Project, Room, Scene, Size, SoundEmitter, Sprite,
+    StateMachine, Tag, TileCell, TileLayer, TileLayerKind, TileProperties, TopDownMotor, Transform,
+    UiAction, UiAnchor, UiBinding, UiScreen, UiScreenKind, UiStyle, UiWidget, UiWidgetKind,
+    Variable, VariableValue, WeatherKind, WeatherSettings, ZoomZone,
 };
 
 use crate::bus::CommandBus;
@@ -515,6 +516,14 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                 scene: level1_id,
                 music: Some(music_id),
             },
+            Command::SetSceneWeather {
+                scene: level1_id,
+                weather: Some(WeatherSettings {
+                    kind: WeatherKind::Rain,
+                    intensity: 0.35,
+                    wind: 18.0,
+                }),
+            },
         ],
     )?;
 
@@ -621,6 +630,14 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
             Command::SetSceneMusic {
                 scene: level2_id,
                 music: Some(level2_music_id),
+            },
+            Command::SetSceneWeather {
+                scene: level2_id,
+                weather: Some(WeatherSettings {
+                    kind: WeatherKind::Snow,
+                    intensity: 0.5,
+                    wind: 26.0,
+                }),
             },
         ],
     )?;
@@ -1196,6 +1213,15 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                 },
             ),
             card(
+                BehaviourTrigger::OnCollect,
+                BehaviourAction::Burst {
+                    preset: ParticlePreset::Sparkle,
+                    count: 18,
+                    speed: 190.0,
+                    lifetime: 0.6,
+                },
+            ),
+            card(
                 BehaviourTrigger::OnKeyPressed {
                     action: "jump".to_string(),
                 },
@@ -1280,6 +1306,15 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
                     BehaviourAction::PlaySound {
                         clip: "hurt".to_string(),
                         volume: 0.8,
+                    },
+                ),
+                card(
+                    BehaviourTrigger::OnKeyPressed {
+                        action: "jump".to_string(),
+                    },
+                    BehaviourAction::Squash {
+                        amount: 0.22,
+                        duration_ticks: 8,
                     },
                 ),
             ],
@@ -2223,6 +2258,29 @@ pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError
 
     apply(
         &mut bus,
+        "Stage 26 scene weather",
+        vec![
+            Command::SetSceneWeather {
+                scene: scene_a,
+                weather: Some(WeatherSettings {
+                    kind: WeatherKind::Fireflies,
+                    intensity: 0.6,
+                    wind: 10.0,
+                }),
+            },
+            Command::SetSceneWeather {
+                scene: scene_b,
+                weather: Some(WeatherSettings {
+                    kind: WeatherKind::Snow,
+                    intensity: 0.45,
+                    wind: 20.0,
+                }),
+            },
+        ],
+    )?;
+
+    apply(
+        &mut bus,
         "Configure top-down tiles",
         vec![
             Command::SetTileProperties {
@@ -2471,6 +2529,17 @@ pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError
         vec![
             sprite(treasure_asset),
             trigger_body(32.0, 32.0, 16),
+            Component::ParticleEmitter(ParticleEmitter {
+                preset: ParticlePreset::Sparkle,
+                rate: 14.0,
+                lifetime: 1.0,
+                speed: 70.0,
+                spread: 360.0,
+                size: 3.0,
+                color: "#ffd166".to_string(),
+                active: true,
+                visual_only: true,
+            }),
             tag(&["treasure"]),
         ],
     )?;
@@ -2513,6 +2582,15 @@ pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError
                     op: pixia_ir::VariableOp::Add,
                     value: 1.0,
                     value_max: None,
+                },
+            ),
+            card(
+                BehaviourTrigger::OnCollect,
+                BehaviourAction::Burst {
+                    preset: ParticlePreset::Sparkle,
+                    count: 16,
+                    speed: 170.0,
+                    lifetime: 0.55,
                 },
             ),
             card(

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Top-Down Adventure",
@@ -5426,7 +5426,12 @@
         }
       ],
       "ySort": true,
-      "showMinimap": true
+      "showMinimap": true,
+      "weather": {
+        "kind": "fireflies",
+        "intensity": 0.6,
+        "wind": 10.0
+      }
     },
     {
       "id": 27,
@@ -5693,6 +5698,18 @@
               "tags": [
                 "treasure"
               ]
+            },
+            {
+              "type": "particleEmitter",
+              "preset": "sparkle",
+              "rate": 14.0,
+              "lifetime": 1.0,
+              "speed": 70.0,
+              "spread": 360.0,
+              "size": 3.0,
+              "color": "#ffd166",
+              "active": true,
+              "visualOnly": true
             }
           ]
         },
@@ -8329,7 +8346,12 @@
         }
       ],
       "ySort": true,
-      "showMinimap": true
+      "showMinimap": true,
+      "weather": {
+        "kind": "snow",
+        "intensity": 0.45,
+        "wind": 20.0
+      }
     }
   ],
   "assets": [
@@ -8516,6 +8538,18 @@
             "variable": 10,
             "op": "add",
             "value": 1.0
+          }
+        },
+        {
+          "trigger": {
+            "type": "onCollect"
+          },
+          "action": {
+            "type": "burst",
+            "preset": "sparkle",
+            "count": 16,
+            "speed": 170.0,
+            "lifetime": 0.55
           }
         },
         {

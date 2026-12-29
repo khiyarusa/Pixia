@@ -9,8 +9,8 @@ use pixia_compiler::{
 };
 use pixia_ir::{
     default_tile_properties, AiPreset, Animation, AnimationCondition, BehaviourAction,
-    BehaviourTrigger, BodyKind, BossPhase, Component, Id, LoopMode, Project, TileLayerKind,
-    TileProperties, VariableOp, VariableValue,
+    BehaviourTrigger, BodyKind, BossPhase, Component, Id, LoopMode, ParticlePreset, Project,
+    TileLayerKind, TileProperties, VariableOp, VariableValue, WeatherKind, WeatherSettings,
 };
 use pixia_physics::{
     BodyConfig, BulletHit, BulletPool, CrumbleConfig, MotorConfig, PlatformConfig, PuzzleDef,
@@ -619,6 +619,99 @@ struct PendingAction {
     execute_tick: u64,
 }
 
+const MAX_PARTICLES: usize = 2048;
+const PARTICLE_STRIDE: usize = 7;
+const FX_STRIDE: usize = 5;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct ParticleSlot {
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    age: f32,
+    life: f32,
+    size: f32,
+    r: f32,
+    g: f32,
+    b: f32,
+    gravity: f32,
+    drag: f32,
+}
+
+#[derive(Debug, Clone)]
+struct FxEmitterRuntime {
+    entity: Id,
+    preset: ParticlePreset,
+    rate: f32,
+    lifetime: f32,
+    speed: f32,
+    spread: f32,
+    size: f32,
+    color: [f32; 3],
+    active: bool,
+    accum: f32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct FlashRuntime {
+    entity: Id,
+    color: [f32; 3],
+    remaining: u32,
+    total: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct OpacityTweenRuntime {
+    entity: Id,
+    from: f32,
+    to: f32,
+    elapsed: u32,
+    total: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ScaleTweenRuntime {
+    entity: Id,
+    from_x: f32,
+    from_y: f32,
+    to_x: f32,
+    to_y: f32,
+    elapsed: u32,
+    total: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct SquashRuntime {
+    entity: Id,
+    base_x: f32,
+    base_y: f32,
+    amount: f32,
+    elapsed: u32,
+    total: u32,
+}
+
+fn hex_rgb(value: &str) -> [f32; 3] {
+    if value.len() == 7 && value.starts_with('#') {
+        let parse = |range: std::ops::Range<usize>| {
+            u8::from_str_radix(&value[range], 16).unwrap_or(255) as f32 / 255.0
+        };
+        return [parse(1..3), parse(3..5), parse(5..7)];
+    }
+    [1.0, 1.0, 1.0]
+}
+
+fn preset_rgb(preset: ParticlePreset) -> [f32; 3] {
+    match preset {
+        ParticlePreset::Explosion => [1.0, 0.58, 0.2],
+        ParticlePreset::Sparkle => [1.0, 0.82, 0.36],
+        ParticlePreset::Dust => [0.78, 0.82, 0.9],
+        ParticlePreset::Rain => [0.48, 0.72, 1.0],
+        ParticlePreset::Snow => [0.95, 0.98, 1.0],
+        ParticlePreset::Fireflies => [0.72, 1.0, 0.45],
+    }
+}
+
 const AI_STAGGER: u64 = 4;
 const AI_CELL_SIZE: f32 = 128.0;
 
@@ -989,6 +1082,22 @@ pub struct RuntimeEngine {
     ai_grid_next: Vec<i32>,
     ai_grid_cols: usize,
     ai_grid_rows: usize,
+    particles: Vec<ParticleSlot>,
+    particle_cursor: usize,
+    particle_count: u32,
+    particle_export: Vec<f32>,
+    fx_emitters: Vec<FxEmitterRuntime>,
+    fx_ids: Vec<Id>,
+    entity_fx: Vec<f32>,
+    weather_settings: Option<WeatherSettings>,
+    weather_accum: f32,
+    fx_rng: u64,
+    particle_quality_low: bool,
+    hit_stop_ticks: u32,
+    flash_runtime: Vec<FlashRuntime>,
+    opacity_tweens: Vec<OpacityTweenRuntime>,
+    scale_tweens: Vec<ScaleTweenRuntime>,
+    squash_runtime: Vec<SquashRuntime>,
 }
 
 impl RuntimeEngine {
@@ -1078,11 +1187,28 @@ impl RuntimeEngine {
             ai_grid_next: Vec::new(),
             ai_grid_cols: 1,
             ai_grid_rows: 1,
+            particles: vec![ParticleSlot::default(); MAX_PARTICLES],
+            particle_cursor: 0,
+            particle_count: 0,
+            particle_export: vec![0.0; MAX_PARTICLES * PARTICLE_STRIDE],
+            fx_emitters: Vec::new(),
+            fx_ids: Vec::new(),
+            entity_fx: Vec::new(),
+            weather_settings: None,
+            weather_accum: 0.0,
+            fx_rng: seed ^ 0x5041_5254_4943_4c45,
+            particle_quality_low: false,
+            hit_stop_ticks: 0,
+            flash_runtime: Vec::new(),
+            opacity_tweens: Vec::new(),
+            scale_tweens: Vec::new(),
+            squash_runtime: Vec::new(),
         };
         engine.setup_runner();
         engine.setup_puzzle();
         engine.setup_shooter();
         engine.setup_ai();
+        engine.setup_fx();
         engine.reset_camera();
         engine.reset_emitters();
         engine.machines = engine.build_machines();
@@ -2538,6 +2664,11 @@ impl RuntimeEngine {
         if self.paused {
             return self.sim.tick_hash();
         }
+        if self.hit_stop_ticks > 0 {
+            self.hit_stop_ticks -= 1;
+            self.update_camera();
+            return self.sim.tick_hash();
+        }
         if let Some(shooter) = self.shooter.as_mut() {
             if shooter.hit_stop > 0 {
                 shooter.hit_stop -= 1;
@@ -2590,6 +2721,7 @@ impl RuntimeEngine {
         if let Some(scene_index) = self.pending_scene.take() {
             self.switch_scene(scene_index);
         }
+        self.update_effects();
         self.update_camera();
         self.update_animations();
         self.sim.tick_hash()
@@ -2775,6 +2907,477 @@ impl RuntimeEngine {
 
     pub fn last_animation_event(&self) -> &str {
         &self.last_anim_event
+    }
+
+    fn setup_fx(&mut self) {
+        for slot in &mut self.particles {
+            slot.life = 0.0;
+        }
+        self.particle_cursor = 0;
+        self.particle_count = 0;
+        self.weather_accum = 0.0;
+        self.flash_runtime.clear();
+        self.opacity_tweens.clear();
+        self.scale_tweens.clear();
+        self.squash_runtime.clear();
+        self.fx_emitters.clear();
+        self.fx_ids.clear();
+        self.entity_fx.clear();
+        let Some(scene) = self.data.scenes.get(self.active_scene) else {
+            self.weather_settings = None;
+            return;
+        };
+        self.weather_settings = scene.weather.clone();
+        for entity in &scene.entities {
+            self.fx_ids.push(entity.id);
+            self.entity_fx.extend_from_slice(&[1.0, 0.0, 0.0, 0.0, 0.0]);
+            if let Some(Component::ParticleEmitter(emitter)) = entity
+                .components
+                .iter()
+                .find(|component| matches!(component, Component::ParticleEmitter(_)))
+            {
+                self.fx_emitters.push(FxEmitterRuntime {
+                    entity: entity.id,
+                    preset: emitter.preset,
+                    rate: emitter.rate,
+                    lifetime: emitter.lifetime,
+                    speed: emitter.speed,
+                    spread: emitter.spread,
+                    size: emitter.size,
+                    color: hex_rgb(&emitter.color),
+                    active: emitter.active,
+                    accum: 0.0,
+                });
+            }
+        }
+    }
+
+    fn fx_rand(&mut self) -> f32 {
+        self.fx_rng = self.fx_rng.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.fx_rng;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        ((z >> 40) as f32) / ((1u64 << 24) as f32)
+    }
+
+    fn fx_index(&self, id: Id) -> Option<usize> {
+        self.fx_ids.iter().position(|item| *item == id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_particle(
+        &mut self,
+        preset: ParticlePreset,
+        x: f32,
+        y: f32,
+        vx: f32,
+        vy: f32,
+        life: f32,
+        size: f32,
+        color: [f32; 3],
+        gravity: f32,
+        drag: f32,
+    ) {
+        let index = self.particle_cursor % MAX_PARTICLES;
+        self.particle_cursor = (self.particle_cursor + 1) % MAX_PARTICLES;
+        let slot = &mut self.particles[index];
+        let _ = preset;
+        slot.x = x;
+        slot.y = y;
+        slot.vx = vx;
+        slot.vy = vy;
+        slot.age = 0.0;
+        slot.life = life.max(0.05);
+        slot.size = size.clamp(0.5, 64.0);
+        slot.r = color[0];
+        slot.g = color[1];
+        slot.b = color[2];
+        slot.gravity = gravity;
+        slot.drag = drag;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn spawn_preset_particle(
+        &mut self,
+        preset: ParticlePreset,
+        x: f32,
+        y: f32,
+        speed: f32,
+        spread_deg: f32,
+        lifetime: f32,
+        size: f32,
+        color: [f32; 3],
+    ) {
+        let spread = spread_deg.clamp(0.0, 360.0).to_radians();
+        let base = match preset {
+            ParticlePreset::Explosion | ParticlePreset::Fireflies => 0.0,
+            ParticlePreset::Sparkle => -std::f32::consts::FRAC_PI_2,
+            ParticlePreset::Dust => -std::f32::consts::FRAC_PI_2,
+            ParticlePreset::Rain | ParticlePreset::Snow => std::f32::consts::FRAC_PI_2,
+        };
+        let r = self.fx_rand();
+        let angle = if matches!(
+            preset,
+            ParticlePreset::Explosion | ParticlePreset::Fireflies
+        ) {
+            r * std::f32::consts::TAU
+        } else {
+            base + (r - 0.5) * spread
+        };
+        let v = speed * (0.35 + 0.65 * self.fx_rand());
+        let life = (lifetime * (0.6 + 0.4 * self.fx_rand())).clamp(0.05, 10.0);
+        let shade = 0.8 + 0.35 * self.fx_rand();
+        let c = [
+            (color[0] * shade).min(1.0),
+            (color[1] * shade).min(1.0),
+            (color[2] * shade).min(1.0),
+        ];
+        let (gravity, drag) = match preset {
+            ParticlePreset::Explosion => (240.0, 0.8),
+            ParticlePreset::Sparkle => (90.0, 0.4),
+            ParticlePreset::Dust => (-18.0, 1.6),
+            ParticlePreset::Rain => (0.0, 0.0),
+            ParticlePreset::Snow => (0.0, 0.2),
+            ParticlePreset::Fireflies => (0.0, 1.4),
+        };
+        self.spawn_particle(
+            preset,
+            x,
+            y,
+            angle.cos() * v,
+            angle.sin() * v,
+            life,
+            size,
+            c,
+            gravity,
+            drag,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn burst_at(
+        &mut self,
+        preset: ParticlePreset,
+        x: f32,
+        y: f32,
+        count: u32,
+        speed: f32,
+        lifetime: f32,
+        spread_deg: f32,
+    ) {
+        let base = if self.particle_quality_low {
+            (count / 2).max(1)
+        } else {
+            count
+        };
+        let color = preset_rgb(preset);
+        let size = match preset {
+            ParticlePreset::Explosion => 4.5,
+            ParticlePreset::Sparkle => 3.0,
+            ParticlePreset::Dust => 3.5,
+            ParticlePreset::Rain => 2.0,
+            ParticlePreset::Snow => 3.0,
+            ParticlePreset::Fireflies => 3.0,
+        };
+        for _ in 0..base {
+            self.spawn_preset_particle(preset, x, y, speed, spread_deg, lifetime, size, color);
+        }
+    }
+
+    fn spawn_weather_particle(&mut self, kind: WeatherKind, wind: f32, width: f32, height: f32) {
+        match kind {
+            WeatherKind::Rain => {
+                let x = self.fx_rand() * width;
+                let vx = wind + (self.fx_rand() - 0.5) * 40.0;
+                let vy = 520.0 + self.fx_rand() * 180.0;
+                let life = ((height + 24.0) / vy.max(1.0)).clamp(0.2, 4.0);
+                let c = preset_rgb(ParticlePreset::Rain);
+                self.spawn_particle(
+                    ParticlePreset::Rain,
+                    x,
+                    -8.0,
+                    vx,
+                    vy,
+                    life,
+                    2.0,
+                    c,
+                    0.0,
+                    0.0,
+                );
+            }
+            WeatherKind::Snow => {
+                let x = self.fx_rand() * width;
+                let vx = wind * 0.5 + (self.fx_rand() - 0.5) * 32.0;
+                let vy = 46.0 + self.fx_rand() * 38.0;
+                let life = ((height + 24.0) / vy.max(1.0)).clamp(1.0, 10.0);
+                let c = preset_rgb(ParticlePreset::Snow);
+                self.spawn_particle(
+                    ParticlePreset::Snow,
+                    x,
+                    -8.0,
+                    vx,
+                    vy,
+                    life,
+                    3.0,
+                    c,
+                    0.0,
+                    0.1,
+                );
+            }
+            WeatherKind::Fireflies => {
+                let x = self.fx_rand() * width;
+                let y = 40.0 + self.fx_rand() * (height - 60.0).max(1.0);
+                let vx = wind * 0.2 + (self.fx_rand() - 0.5) * 34.0;
+                let vy = (self.fx_rand() - 0.5) * 24.0;
+                let life = 2.0 + self.fx_rand() * 3.0;
+                let c = preset_rgb(ParticlePreset::Fireflies);
+                self.spawn_particle(
+                    ParticlePreset::Fireflies,
+                    x,
+                    y,
+                    vx,
+                    vy,
+                    life,
+                    3.0,
+                    c,
+                    0.0,
+                    1.2,
+                );
+            }
+            WeatherKind::None => {}
+        }
+    }
+
+    fn update_juice_fx(&mut self, dt: f32) {
+        let _ = dt;
+        let mut flashes = std::mem::take(&mut self.flash_runtime);
+        for flash in &mut flashes {
+            flash.remaining = flash.remaining.saturating_sub(1);
+        }
+        flashes.retain(|flash| flash.remaining > 0);
+        self.flash_runtime = flashes;
+
+        let mut opacity = std::mem::take(&mut self.opacity_tweens);
+        for tween in &mut opacity {
+            tween.elapsed = tween.elapsed.saturating_add(1);
+            let t = (tween.elapsed as f32 / tween.total.max(1) as f32).clamp(0.0, 1.0);
+            let smooth = t * t * (3.0 - 2.0 * t);
+            let value = tween.from + (tween.to - tween.from) * smooth;
+            if let Some(index) = self.fx_index(tween.entity) {
+                self.entity_fx[index * FX_STRIDE] = value.clamp(0.0, 1.0);
+            }
+        }
+        opacity.retain(|tween| tween.elapsed < tween.total.max(1));
+        self.opacity_tweens = opacity;
+
+        let mut scales = std::mem::take(&mut self.scale_tweens);
+        for tween in &mut scales {
+            tween.elapsed = tween.elapsed.saturating_add(1);
+            let t = (tween.elapsed as f32 / tween.total.max(1) as f32).clamp(0.0, 1.0);
+            let smooth = t * t * (3.0 - 2.0 * t);
+            let sx = tween.from_x + (tween.to_x - tween.from_x) * smooth;
+            let sy = tween.from_y + (tween.to_y - tween.from_y) * smooth;
+            self.sim.set_entity_scale(tween.entity, sx, sy);
+        }
+        scales.retain(|tween| tween.elapsed < tween.total.max(1));
+        self.scale_tweens = scales;
+
+        let mut squashes = std::mem::take(&mut self.squash_runtime);
+        for squash in &mut squashes {
+            squash.elapsed = squash.elapsed.saturating_add(1);
+            let total = squash.total.max(1);
+            let t = (squash.elapsed as f32 / total as f32).clamp(0.0, 1.0);
+            if squash.elapsed >= total {
+                self.sim
+                    .set_entity_scale(squash.entity, squash.base_x, squash.base_y);
+            } else {
+                let wave = (t * std::f32::consts::PI).sin();
+                let sx = squash.base_x * (1.0 + squash.amount * wave);
+                let sy = squash.base_y * (1.0 - squash.amount * wave);
+                self.sim.set_entity_scale(squash.entity, sx, sy);
+            }
+        }
+        squashes.retain(|squash| squash.elapsed < squash.total.max(1));
+        self.squash_runtime = squashes;
+
+        for index in 0..self.fx_ids.len() {
+            let o = index * FX_STRIDE;
+            self.entity_fx[o + 1] = 0.0;
+            self.entity_fx[o + 2] = 0.0;
+            self.entity_fx[o + 3] = 0.0;
+            self.entity_fx[o + 4] = 0.0;
+        }
+        for flash in &self.flash_runtime {
+            if let Some(index) = self.fx_index(flash.entity) {
+                let alpha =
+                    0.85 * (flash.remaining as f32 / flash.total.max(1) as f32).clamp(0.0, 1.0);
+                let o = index * FX_STRIDE;
+                self.entity_fx[o + 1] = flash.color[0];
+                self.entity_fx[o + 2] = flash.color[1];
+                self.entity_fx[o + 3] = flash.color[2];
+                self.entity_fx[o + 4] = alpha;
+            }
+        }
+    }
+
+    fn update_effects(&mut self) {
+        const DT: f32 = 1.0 / 60.0;
+        for slot in &mut self.particles {
+            if slot.life <= 0.0 {
+                continue;
+            }
+            slot.age += DT;
+            if slot.age >= slot.life {
+                slot.life = 0.0;
+                continue;
+            }
+            slot.vy += slot.gravity * DT;
+            let drag = (1.0 - slot.drag * DT).clamp(0.0, 1.0);
+            slot.vx *= drag;
+            slot.vy *= drag;
+            slot.x += slot.vx * DT;
+            slot.y += slot.vy * DT;
+        }
+        self.update_juice_fx(DT);
+
+        let quality = if self.particle_quality_low { 0.5 } else { 1.0 };
+        let emitter_count = self.fx_emitters.len();
+        for index in 0..emitter_count {
+            let (entity, active, rate, accum) = {
+                let emitter = &mut self.fx_emitters[index];
+                if !emitter.active || emitter.rate <= 0.0 {
+                    (emitter.entity, false, 0.0, 0.0)
+                } else {
+                    emitter.accum += emitter.rate * quality * DT;
+                    let spawned = emitter.accum.floor().min(64.0) as u32;
+                    emitter.accum -= spawned as f32;
+                    (emitter.entity, spawned > 0, spawned as f32, 0.0)
+                }
+            };
+            let _ = (rate, accum);
+            if !active {
+                continue;
+            }
+            let count = rate as u32;
+            let Some((x, y, w, h)) = self.sim.entity_bounds(entity) else {
+                continue;
+            };
+            let (preset, speed, spread, lifetime, size, color) = {
+                let emitter = &self.fx_emitters[index];
+                (
+                    emitter.preset,
+                    emitter.speed,
+                    emitter.spread,
+                    emitter.lifetime,
+                    emitter.size,
+                    emitter.color,
+                )
+            };
+            for _ in 0..count {
+                self.spawn_preset_particle(
+                    preset,
+                    x + w * 0.5,
+                    y + h * 0.5,
+                    speed,
+                    spread,
+                    lifetime,
+                    size,
+                    color,
+                );
+            }
+        }
+
+        if let Some(weather) = self.weather_settings.clone() {
+            if weather.kind != WeatherKind::None && weather.intensity > 0.0 {
+                let base_rate = match weather.kind {
+                    WeatherKind::Rain => 70.0,
+                    WeatherKind::Snow => 26.0,
+                    WeatherKind::Fireflies => 11.0,
+                    WeatherKind::None => 0.0,
+                };
+                self.weather_accum += base_rate * weather.intensity * quality * DT;
+                let spawned = self.weather_accum.floor().min(64.0) as u32;
+                self.weather_accum -= spawned as f32;
+                let (width, height) = self
+                    .data
+                    .scenes
+                    .get(self.active_scene)
+                    .map(|scene| (scene.width.max(1.0), scene.height.max(1.0)))
+                    .unwrap_or((960.0, 540.0));
+                for _ in 0..spawned {
+                    self.spawn_weather_particle(weather.kind, weather.wind, width, height);
+                }
+            }
+        }
+
+        let mut count = 0usize;
+        for slot in &self.particles {
+            if slot.life <= 0.0 || count >= MAX_PARTICLES {
+                continue;
+            }
+            let t = (slot.age / slot.life).clamp(0.0, 1.0);
+            let fade = (1.0 - t).clamp(0.0, 1.0);
+            let size = if t < 0.25 {
+                slot.size * (0.6 + 1.6 * t)
+            } else {
+                slot.size * (1.0 - 0.55 * (t - 0.25))
+            };
+            let o = count * PARTICLE_STRIDE;
+            self.particle_export[o] = slot.x;
+            self.particle_export[o + 1] = slot.y;
+            self.particle_export[o + 2] = size.max(0.5);
+            self.particle_export[o + 3] = slot.r;
+            self.particle_export[o + 4] = slot.g;
+            self.particle_export[o + 5] = slot.b;
+            self.particle_export[o + 6] = fade;
+            count += 1;
+        }
+        self.particle_count = count as u32;
+    }
+
+    pub fn particle_ptr(&self) -> *const f32 {
+        self.particle_export.as_ptr()
+    }
+
+    pub fn particle_count(&self) -> u32 {
+        self.particle_count
+    }
+
+    pub fn particle_export(&self) -> &[f32] {
+        &self.particle_export[..self.particle_count as usize * PARTICLE_STRIDE]
+    }
+
+    pub fn fx_ptr(&self) -> *const f32 {
+        self.entity_fx.as_ptr()
+    }
+
+    pub fn fx_count(&self) -> u32 {
+        (self.entity_fx.len() / FX_STRIDE) as u32
+    }
+
+    pub fn fx_values(&self, id: Id) -> Option<[f32; FX_STRIDE]> {
+        let index = self.fx_index(id)?;
+        let o = index * FX_STRIDE;
+        Some([
+            self.entity_fx[o],
+            self.entity_fx[o + 1],
+            self.entity_fx[o + 2],
+            self.entity_fx[o + 3],
+            self.entity_fx[o + 4],
+        ])
+    }
+
+    pub fn set_particle_quality(&mut self, low: bool) {
+        self.particle_quality_low = low;
+    }
+
+    pub fn hit_stop_ticks(&self) -> u32 {
+        self.hit_stop_ticks
+    }
+
+    pub fn spawn_preview_burst(&mut self, preset: ParticlePreset, x: f32, y: f32, count: u32) {
+        self.burst_at(preset, x, y, count, 220.0, 1.2, 360.0);
     }
 
     fn setup_ai(&mut self) {
@@ -3359,6 +3962,8 @@ impl RuntimeEngine {
         self.setup_puzzle();
         self.setup_shooter();
         self.setup_ai();
+        self.setup_fx();
+        self.hit_stop_ticks = 0;
         self.firing = false;
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
@@ -3735,6 +4340,21 @@ impl RuntimeEngine {
                 self.reverse_patrol(event.entity);
                 self.reverse_ai_direction(event.entity);
             }
+            SimEventKind::Grounded => {
+                if Some(event.entity) == self.player_id {
+                    if let Some((x, y, w, h)) = self.sim.entity_bounds(event.entity) {
+                        self.burst_at(
+                            ParticlePreset::Dust,
+                            x + w * 0.5,
+                            y + h,
+                            6,
+                            55.0,
+                            0.4,
+                            180.0,
+                        );
+                    }
+                }
+            }
             SimEventKind::Hazard => {
                 self.run_rules(
                     &BehaviourTrigger::OnCollide {
@@ -3767,6 +4387,17 @@ impl RuntimeEngine {
                     for id in pair {
                         if self.collectibles.contains(&id) && !self.collected.contains(&id) {
                             self.collected.push(id);
+                            if let Some((x, y, w, h)) = self.sim.entity_bounds(id) {
+                                self.burst_at(
+                                    ParticlePreset::Sparkle,
+                                    x + w * 0.5,
+                                    y + h * 0.5,
+                                    12,
+                                    180.0,
+                                    0.55,
+                                    360.0,
+                                );
+                            }
                             let other = if id == event.entity {
                                 event.other
                             } else {
@@ -4415,6 +5046,118 @@ impl RuntimeEngine {
                 } else if self.pending_triggers.len() < 256 {
                     self.pending_triggers.push_back(BehaviourTrigger::OnEvent {
                         name: "doorLocked".to_string(),
+                    });
+                }
+            }
+            BehaviourAction::Burst {
+                preset,
+                count,
+                speed,
+                lifetime,
+            } => {
+                let Some(id) = owner.or(event_entity).or(self.player_id) else {
+                    return;
+                };
+                if let Some((x, y, w, h)) = self.sim.entity_bounds(id) {
+                    self.burst_at(
+                        *preset,
+                        x + w * 0.5,
+                        y + h * 0.5,
+                        *count,
+                        *speed,
+                        *lifetime,
+                        360.0,
+                    );
+                }
+            }
+            BehaviourAction::HitStop { ticks } => {
+                self.hit_stop_ticks = self.hit_stop_ticks.max((*ticks).min(60));
+            }
+            BehaviourAction::Flash {
+                color,
+                duration_ticks,
+            } => {
+                let Some(id) = owner.or(event_entity) else {
+                    return;
+                };
+                if self.fx_index(id).is_none() {
+                    return;
+                }
+                let rgb = hex_rgb(color);
+                let total = (*duration_ticks).max(1);
+                self.flash_runtime.retain(|flash| flash.entity != id);
+                self.flash_runtime.push(FlashRuntime {
+                    entity: id,
+                    color: rgb,
+                    remaining: total,
+                    total,
+                });
+            }
+            BehaviourAction::Squash {
+                amount,
+                duration_ticks,
+            } => {
+                let Some(id) = owner.or(event_entity) else {
+                    return;
+                };
+                let Some((base_x, base_y)) = self.sim.entity_scale(id) else {
+                    return;
+                };
+                self.squash_runtime.retain(|squash| squash.entity != id);
+                self.squash_runtime.push(SquashRuntime {
+                    entity: id,
+                    base_x,
+                    base_y,
+                    amount: amount.clamp(0.05, 0.8),
+                    elapsed: 0,
+                    total: (*duration_ticks).max(2),
+                });
+            }
+            BehaviourAction::TweenScale {
+                scale_x,
+                scale_y,
+                duration,
+            } => {
+                let Some(id) = owner.or(event_entity) else {
+                    return;
+                };
+                let Some((from_x, from_y)) = self.sim.entity_scale(id) else {
+                    return;
+                };
+                let total = (*duration * 60.0).round().max(1.0) as u32;
+                self.scale_tweens.retain(|tween| tween.entity != id);
+                if *duration <= 0.0 {
+                    self.sim.set_entity_scale(id, *scale_x, *scale_y);
+                } else {
+                    self.scale_tweens.push(ScaleTweenRuntime {
+                        entity: id,
+                        from_x,
+                        from_y,
+                        to_x: *scale_x,
+                        to_y: *scale_y,
+                        elapsed: 0,
+                        total,
+                    });
+                }
+            }
+            BehaviourAction::TweenOpacity { opacity, duration } => {
+                let Some(id) = owner.or(event_entity).or(self.player_id) else {
+                    return;
+                };
+                let from = self.fx_values(id).map(|values| values[0]).unwrap_or(1.0);
+                let total = (*duration * 60.0).round().max(1.0) as u32;
+                self.opacity_tweens.retain(|tween| tween.entity != id);
+                if *duration <= 0.0 {
+                    if let Some(index) = self.fx_index(id) {
+                        self.entity_fx[index * FX_STRIDE] = opacity.clamp(0.0, 1.0);
+                    }
+                } else {
+                    self.opacity_tweens.push(OpacityTweenRuntime {
+                        entity: id,
+                        from,
+                        to: opacity.clamp(0.0, 1.0),
+                        elapsed: 0,
+                        total,
                     });
                 }
             }

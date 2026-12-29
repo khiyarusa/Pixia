@@ -31,7 +31,7 @@ export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ACTION_DASH = 1 << 6;
 export const ALL_ACTIONS = 127;
-export const RUNTIME_ABI_VERSION = 14;
+export const RUNTIME_ABI_VERSION = 15;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -191,6 +191,14 @@ interface RuntimeWasmExports {
   pixia_runtime_ai_x?: () => number;
   pixia_runtime_ai_y?: () => number;
   pixia_runtime_boss_phase?: () => number;
+  pixia_runtime_particle_ptr?: () => number;
+  pixia_runtime_particle_count?: () => number;
+  pixia_runtime_particle_stride?: () => number;
+  pixia_runtime_fx_ptr?: () => number;
+  pixia_runtime_fx_count?: () => number;
+  pixia_runtime_fx_stride?: () => number;
+  pixia_runtime_set_quality?: (low: number) => void;
+  pixia_runtime_hit_stop_ticks?: () => number;
   pixia_runtime_goal_reached: () => number;
   pixia_runtime_sound_serial: () => number;
   pixia_runtime_player_health: () => number;
@@ -313,6 +321,12 @@ export interface RuntimeEngine {
   aiX(): number;
   aiY(): number;
   bossPhase(): number;
+  particleCount(): number;
+  particleFloats(): Float32Array;
+  fxCount(): number;
+  fxFloats(): Float32Array;
+  setQuality(low: boolean): void;
+  hitStopTicks(): number;
   step(): number;
   tickCount(): number;
   tickHash(): number;
@@ -397,6 +411,35 @@ export async function compileRuntime(
     }
     return cachedStateView;
   };
+  let cachedParticlePtr = -1;
+  let cachedParticleView = new Float32Array(0);
+  let cachedFxPtr = -1;
+  let cachedFxCount = -1;
+  let cachedFxView = new Float32Array(0);
+  const particleFloats = (): Float32Array => {
+    const ptr = wasm.pixia_runtime_particle_ptr ? wasm.pixia_runtime_particle_ptr() : 0;
+    if (ptr === 0) return cachedParticleView;
+    if (ptr !== cachedParticlePtr || cachedParticleView.buffer !== wasm.memory.buffer) {
+      cachedParticlePtr = ptr;
+      cachedParticleView = new Float32Array(wasm.memory.buffer, ptr, 2048 * 7);
+    }
+    return cachedParticleView;
+  };
+  const fxFloats = (): Float32Array => {
+    const ptr = wasm.pixia_runtime_fx_ptr ? wasm.pixia_runtime_fx_ptr() : 0;
+    const count = wasm.pixia_runtime_fx_count ? wasm.pixia_runtime_fx_count() : 0;
+    if (ptr === 0 || count === 0) return cachedFxView;
+    if (
+      ptr !== cachedFxPtr ||
+      count !== cachedFxCount ||
+      cachedFxView.buffer !== wasm.memory.buffer
+    ) {
+      cachedFxPtr = ptr;
+      cachedFxCount = count;
+      cachedFxView = new Float32Array(wasm.memory.buffer, ptr, count * 5);
+    }
+    return cachedFxView;
+  };
   return {
     data,
     atlas,
@@ -421,6 +464,16 @@ export async function compileRuntime(
     aiX: () => (wasm.pixia_runtime_ai_x ? wasm.pixia_runtime_ai_x() : 0),
     aiY: () => (wasm.pixia_runtime_ai_y ? wasm.pixia_runtime_ai_y() : 0),
     bossPhase: () => (wasm.pixia_runtime_boss_phase ? wasm.pixia_runtime_boss_phase() : 0),
+    particleCount: () =>
+      wasm.pixia_runtime_particle_count ? wasm.pixia_runtime_particle_count() : 0,
+    particleFloats,
+    fxCount: () => (wasm.pixia_runtime_fx_count ? wasm.pixia_runtime_fx_count() : 0),
+    fxFloats,
+    setQuality: (low: boolean) => {
+      if (wasm.pixia_runtime_set_quality) wasm.pixia_runtime_set_quality(low ? 1 : 0);
+    },
+    hitStopTicks: () =>
+      wasm.pixia_runtime_hit_stop_ticks ? wasm.pixia_runtime_hit_stop_ticks() : 0,
     step: () => wasm.pixia_runtime_step(),
     tickCount: () => wasm.pixia_runtime_tick_count(),
     tickHash: () => wasm.pixia_runtime_tick_hash(),
@@ -612,6 +665,8 @@ export interface RuntimeStats {
   aiX: number;
   aiY: number;
   bossPhase: number;
+  particleCount: number;
+  hitStop: number;
 }
 
 interface EntityVisual {
@@ -709,6 +764,9 @@ export class RuntimeRenderer {
   private cameraZoom = 1;
   private cameraShakeX = 0;
   private cameraShakeY = 0;
+  private engineParticles: Float32Array = new Float32Array(0);
+  private engineParticleCount = 0;
+  private engineFx: Float32Array = new Float32Array(0);
   private lastPlayerVy = 0;
   private readonly particles = Array.from({ length: 64 }, () => ({
     active: false,
@@ -1035,7 +1093,9 @@ export class RuntimeRenderer {
     const o = this.playerStateIndex * 8;
     const x = current[o + 1] ?? prev[o + 1] ?? 0;
     const y = current[o + 2] ?? prev[o + 2] ?? 0;
-    this.spawnBurst(x + 20, y + 14, tick, 9, true);
+    void x;
+    void y;
+    void tick;
   }
 
   private updateParticles(
@@ -1052,7 +1112,9 @@ export class RuntimeRenderer {
       if (this.lastPlayerVy > 140 && Math.abs(vy) < 12) {
         const px = (prev[o + 1] ?? 0) + ((current[o + 1] ?? 0) - (prev[o + 1] ?? 0)) * alpha;
         const py = (prev[o + 2] ?? 0) + ((current[o + 2] ?? 0) - (prev[o + 2] ?? 0)) * alpha;
-        this.spawnBurst(px + 20, py + 44, tick, 6, false);
+        void px;
+        void py;
+        void tick;
       }
       this.lastPlayerVy = vy;
       const pvx = prev[o + 3] ?? 0;
@@ -1114,6 +1176,12 @@ export class RuntimeRenderer {
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  setFrameEffects(particles: Float32Array, count: number, fx: Float32Array): void {
+    this.engineParticles = particles;
+    this.engineParticleCount = Math.min(2048, Math.max(0, count));
+    this.engineFx = fx;
   }
 
   render(
@@ -1273,6 +1341,9 @@ export class RuntimeRenderer {
       const width = (visual.rect.width / visual.frames) * sx;
       const height = visual.rect.height * sy;
       if (vertexCount + 6 > MAX_VERTICES) break;
+      const fxOff = visual.stateIndex * 5;
+      const fxOpacity = this.engineFx[fxOff] ?? 1;
+      const fxAlpha = this.engineFx[fxOff + 4] ?? 0;
       const frame = this.entityFrame(visual, prev, current, alpha, tick);
       const frameWidth = visual.rect.width / visual.frames;
       const srcX = visual.rect.x + frame * frameWidth;
@@ -1301,18 +1372,38 @@ export class RuntimeRenderer {
         data[vo + 4] = visual.tint[0];
         data[vo + 5] = visual.tint[1];
         data[vo + 6] = visual.tint[2];
-        data[vo + 7] = visual.opacity;
+        data[vo + 7] = visual.opacity * fxOpacity;
         vertexCount += 1;
+      }
+      if (fxAlpha > 0.001 && vertexCount + 6 <= MAX_VERTICES) {
+        for (const [ux, uy] of QUAD_ORDER) {
+          const wx = ux === 0 ? x : x + width;
+          const wy = uy === 0 ? y : y + height;
+          const dx = wx - centerX;
+          const dy = wy - centerY;
+          const rx = rotation === 0 ? wx : centerX + dx * cos - dy * sin;
+          const ry = rotation === 0 ? wy : centerY + dx * sin + dy * cos;
+          const vo = vertexCount * VERTEX_FLOATS;
+          data[vo] = this.toClipX(rx, worldScale, offsetX);
+          data[vo + 1] = this.toClipY(ry, worldScale, offsetY);
+          data[vo + 2] = 0;
+          data[vo + 3] = 0;
+          data[vo + 4] = this.engineFx[fxOff + 1] ?? 1;
+          data[vo + 5] = this.engineFx[fxOff + 2] ?? 1;
+          data[vo + 6] = this.engineFx[fxOff + 3] ?? 1;
+          data[vo + 7] = -fxAlpha;
+          vertexCount += 1;
+        }
       }
     }
     emitTiles(true);
-    for (const particle of this.particles) {
-      if (!particle.active) continue;
-      const age = tick - particle.born;
-      if (age < 0 || age > particle.life || vertexCount + 6 > MAX_VERTICES) continue;
-      const px = particle.x + particle.vx * age;
-      const py = particle.y + particle.vy * age + 0.045 * age * age;
-      const size = Math.max(1, particle.size * (1 - age / particle.life));
+    for (let pi = 0; pi < this.engineParticleCount; pi += 1) {
+      if (vertexCount + 6 > MAX_VERTICES) break;
+      const po = pi * 7;
+      const p = this.engineParticles;
+      const px = p[po] ?? 0;
+      const py = p[po + 1] ?? 0;
+      const size = Math.max(0.5, p[po + 2] ?? 2);
       const x1 = this.toClipX(px - size / 2, worldScale, offsetX);
       const x2 = this.toClipX(px + size / 2, worldScale, offsetX);
       const y1 = this.toClipY(py - size / 2, worldScale, offsetY);
@@ -1323,10 +1414,10 @@ export class RuntimeRenderer {
         data[vo + 1] = uy === 0 ? y1 : y2;
         data[vo + 2] = 0;
         data[vo + 3] = 0;
-        data[vo + 4] = particle.color[0];
-        data[vo + 5] = particle.color[1];
-        data[vo + 6] = particle.color[2];
-        data[vo + 7] = -1;
+        data[vo + 4] = p[po + 3] ?? 1;
+        data[vo + 5] = p[po + 4] ?? 1;
+        data[vo + 6] = p[po + 5] ?? 1;
+        data[vo + 7] = -(p[po + 6] ?? 1);
         vertexCount += 1;
       }
     }
@@ -1440,8 +1531,11 @@ export class RuntimeRenderer {
         width: frameWidth,
         height: visual.rect.height,
       };
+      const fxOff = visual.stateIndex * 5;
+      const fxOpacity = this.engineFx[fxOff] ?? 1;
+      const fxAlpha = this.engineFx[fxOff + 4] ?? 0;
       ctx.save();
-      ctx.globalAlpha = visual.opacity;
+      ctx.globalAlpha = visual.opacity * fxOpacity;
       ctx.translate((x + width / 2) * worldScale, (y + height / 2) * worldScale);
       if (rotation !== 0) ctx.rotate((rotation * Math.PI) / 180);
       ctx.drawImage(
@@ -1455,20 +1549,32 @@ export class RuntimeRenderer {
         width * worldScale,
         height * worldScale,
       );
+      if (fxAlpha > 0.001) {
+        ctx.globalAlpha = fxAlpha;
+        ctx.fillStyle = `rgb(${Math.round((this.engineFx[fxOff + 1] ?? 1) * 255)}, ${Math.round(
+          (this.engineFx[fxOff + 2] ?? 1) * 255,
+        )}, ${Math.round((this.engineFx[fxOff + 3] ?? 1) * 255)})`;
+        ctx.fillRect(
+          (-width * worldScale) / 2,
+          (-height * worldScale) / 2,
+          width * worldScale,
+          height * worldScale,
+        );
+      }
       ctx.restore();
       calls += 1;
     }
     drawTiles(true);
-    for (const particle of this.particles) {
-      if (!particle.active) continue;
-      const age = tick - particle.born;
-      if (age < 0 || age > particle.life) continue;
-      const px = particle.x + particle.vx * age;
-      const py = particle.y + particle.vy * age + 0.045 * age * age;
-      const size = Math.max(1, particle.size * (1 - age / particle.life));
-      ctx.fillStyle = `rgb(${Math.round(particle.color[0] * 255)}, ${Math.round(
-        particle.color[1] * 255,
-      )}, ${Math.round(particle.color[2] * 255)})`;
+    for (let pi = 0; pi < this.engineParticleCount; pi += 1) {
+      const po = pi * 7;
+      const p = this.engineParticles;
+      const px = p[po] ?? 0;
+      const py = p[po + 1] ?? 0;
+      const size = Math.max(0.5, p[po + 2] ?? 2);
+      ctx.globalAlpha = Math.max(0, Math.min(1, p[po + 6] ?? 1));
+      ctx.fillStyle = `rgb(${Math.round((p[po + 3] ?? 1) * 255)}, ${Math.round(
+        (p[po + 4] ?? 1) * 255,
+      )}, ${Math.round((p[po + 5] ?? 1) * 255)})`;
       ctx.fillRect(
         (px - size / 2) * worldScale,
         (py - size / 2) * worldScale,
@@ -1476,6 +1582,7 @@ export class RuntimeRenderer {
         size * worldScale,
       );
     }
+    ctx.globalAlpha = 1;
     this.drawSpeedLines2D(ctx, tick);
     this.lastDrawCalls = calls;
   }
@@ -1853,6 +1960,14 @@ export class RuntimeShell {
     this.renderer.setAnimationFrames(frames);
   }
 
+  private syncFrameEffects(): void {
+    this.renderer.setFrameEffects(
+      this.engine.particleFloats(),
+      this.engine.particleCount(),
+      this.engine.fxFloats(),
+    );
+  }
+
   private collectStats(fps: number, frameMs: number, tickMs: number): RuntimeStats {
     const count = this.engine.variableCount();
     const variables: number[] = [];
@@ -1888,6 +2003,8 @@ export class RuntimeShell {
       aiX: this.engine.aiX(),
       aiY: this.engine.aiY(),
       bossPhase: this.engine.bossPhase(),
+      particleCount: this.engine.particleCount(),
+      hitStop: this.engine.hitStopTicks(),
     };
   }
 
@@ -1956,6 +2073,25 @@ export class RuntimeShell {
     audio.syncEmitters(this.emitterScratch);
   }
 
+  stepStill(steps: number): void {
+    if (this.disposed) return;
+    const count = Math.max(0, Math.min(600, Math.floor(steps)));
+    for (let i = 0; i < count; i += 1) {
+      this.prev.set(this.current);
+      this.engine.setInput(runtimeControlMask(this.keys));
+      this.engine.step();
+      this.readState(this.current);
+      const sceneIndex = this.engine.activeScene();
+      if (sceneIndex !== this.lastScene) {
+        this.lastScene = sceneIndex;
+        this.renderer.setScene(this.engine.data, sceneIndex);
+        this.readState(this.current);
+        this.prev.set(this.current);
+      }
+    }
+    this.renderStill();
+  }
+
   renderStill(): void {
     if (this.disposed) return;
     const sceneIndex = this.engine.activeScene();
@@ -1969,6 +2105,7 @@ export class RuntimeShell {
     this.syncAnimationFrames();
     this.resetCameraInterpolation();
     this.syncCameraToRenderer(0);
+    this.syncFrameEffects();
     this.renderer.render(this.prev, this.current, 0, 0);
     this.syncAudio();
     this.onStats(this.collectStats(0, 0, 0));
@@ -2053,15 +2190,13 @@ export class RuntimeShell {
       }
       if (steps > 0 && this.engine.variableCount() > 0) {
         const coins = this.engine.variableValue(0);
-        if (coins > this.lastCoinValue + 0.001) {
-          this.renderer.spawnCollectBurst(this.prev, this.current, this.engine.tickCount());
-        }
         this.lastCoinValue = coins;
       }
       const alpha = Math.min(1, Math.max(0, this.accumulator / FIXED_DT));
       this.syncAnimationFrames();
       this.syncCameraToRenderer(alpha);
       this.syncAudio();
+      this.syncFrameEffects();
       this.renderer.render(this.prev, this.current, alpha, this.engine.tickCount());
 
       this.fpsFrames += 1;

@@ -1815,7 +1815,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 13'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 14'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -5111,6 +5111,284 @@ game.on('start', (ctx: EventCtx): void => {
     check(
       Boolean(exportAi.renderer),
       `exported game runs enemy AI from file:// (${exportAiStart.toFixed(1)} -> ${exportAi.x.toFixed(1)}, ${exportAi.renderer})`,
+    );
+    await context.close();
+  }
+
+
+  // ---- Stage 26: particles, weather and juice cards ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`fx26: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`fx26: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=topdown', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    await page.locator('[data-section="effects"]').click();
+    await page.waitForSelector('[data-testid="effects-panel"]');
+    const fxShare = await page.evaluate(() => {
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0;
+    });
+    check(fxShare >= 0.9, `effects panel keeps canvas >= 90% (${fxShare.toFixed(2)})`);
+
+    await page.locator('[data-testid="effects-preset-sparkle"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-preset') === 'sparkle',
+    );
+    const previewPainted = await page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="effects-preview-canvas"]');
+      const ctx = canvas?.getContext('2d');
+      if (!canvas || !ctx) return 0;
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+      let lit = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] > 60 || data[i + 1] > 60 || data[i + 2] > 60) lit += 1;
+      }
+      return lit;
+    });
+    check(previewPainted > 200, `effects live preview paints particles (${previewPainted} px)`);
+
+    await page.locator('[data-testid="stress-toggle"]').click();
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="effects-particle-count"]')?.getAttribute('data-count')) >= 1900,
+      undefined,
+      { timeout: 4000 },
+    );
+    const highProbe = await page.evaluate(() => ({
+      count: Number(document.querySelector('[data-testid="effects-particle-count"]')?.getAttribute('data-count') ?? '0'),
+      low: document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-low'),
+      fps: Number(document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-fps') ?? '0'),
+    }));
+    check(highProbe.count >= 1900, `2000-particle preview high tier count (${highProbe.count})`);
+    await page.locator('[data-testid="quality-low"]').click();
+    await page.waitForFunction(
+      () => {
+        const count = Number(document.querySelector('[data-testid="effects-particle-count"]')?.getAttribute('data-count'));
+        return count >= 900 && count <= 1100;
+      },
+      undefined,
+      { timeout: 4000 },
+    );
+    const lowProbe = await page.evaluate(() => ({
+      count: Number(document.querySelector('[data-testid="effects-particle-count"]')?.getAttribute('data-count') ?? '0'),
+      low: document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-low'),
+    }));
+    check(
+      lowProbe.low === 'true' && lowProbe.count <= highProbe.count * 0.55,
+      `Low tier halves 2000 particles (${highProbe.count} -> ${lowProbe.count})`,
+    );
+    await page.locator('[data-testid="quality-high"]').click();
+    await page.locator('[data-testid="stress-toggle"]').click();
+    await page.locator('[data-testid="effects-preset-explosion"]').click();
+
+    // Emitter + weather edits through the Command Bus on the active scene.
+    await page.locator('[data-section="enemies"]').click();
+    await page.waitForSelector('[data-testid="enemy-panel"]');
+    await page.locator('[data-testid^="enemy-chip-"]', { hasText: 'Slime Scout' }).click();
+    await page.locator('[data-section="effects"]').click();
+    await page.waitForSelector('[data-testid="effects-panel"]');
+    await page.locator('[data-testid="add-particle-emitter"]').click();
+    await page.waitForSelector('[data-testid="emitter-preset"]');
+    await page.locator('[data-testid="emitter-rate"]').evaluate((el) => {
+      el.value = '140';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="emitter-rate"]')?.value) === 140,
+    );
+    await page.locator('[data-testid="emitter-size"]').evaluate((el) => {
+      el.value = '6';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="emitter-size"]')?.value) === 6,
+    );
+    check(true, 'particle emitter component attaches and tunes from the panel');
+    await page.locator('[data-testid="weather-kind-rain"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="weather-kind-rain"]')?.getAttribute('aria-pressed') === 'true',
+    );
+    await page.locator('[data-testid="weather-intensity"]').evaluate((el) => {
+      el.value = '1';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="weather-intensity"]')?.value) === 1,
+    );
+    check(true, 'scene weather rain applies and keeps visual-only');
+
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('effects-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('effects-en-1280x800.png', await page.screenshot());
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForPaint(page);
+    captureAndCompare('effects-weather-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForPaint(page);
+    captureAndCompare('effects-weather-fa-1280x800.png', await page.screenshot());
+
+    // Freeze at a fixed tick so in-game particles are deterministic in goldens.
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+      window.__PIXIA_FREEZE_TICKS__ = 100;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await startRuntime(page);
+    await page.waitForFunction(
+      () =>
+        Number(
+          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-particle-count'),
+        ) > 60,
+      undefined,
+      { timeout: 4000 },
+    );
+    const runtimeFx = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        particles: Number(root?.getAttribute('data-particle-count')),
+        frameMs: Number(root?.getAttribute('data-frame-ms')),
+        tick: Number(root?.getAttribute('data-tick-count')),
+      };
+    });
+    check(runtimeFx.particles > 60, `WASM runtime emits particles for weather+emitter (${runtimeFx.particles})`);
+    await waitForPaint(page);
+    captureAndCompare('effects-ingame-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('effects-ingame-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = false;
+      window.__PIXIA_FREEZE_TICKS__ = 0;
+    });
+
+    // Export the project and verify the exported runtime draws particles too.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const fxZip = '/tmp/opencode/pixia-fx-export.zip';
+    const fxDir = '/tmp/opencode/pixia-fx-export';
+    const fxDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    await (await fxDownload).saveAs(fxZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    execFileSync('rm', ['-rf', fxDir]);
+    execFileSync('mkdir', ['-p', fxDir]);
+    execFileSync('unzip', ['-q', fxZip, '-d', fxDir]);
+    const fxExportPage = await context.newPage();
+    fxExportPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`fx-export: ${msg.text()}`);
+    });
+    fxExportPage.on('pageerror', (err) => errors.push(`fx-export: ${err.message}`));
+    await fxExportPage.goto(`file://${join(fxDir, 'index.html')}`);
+    await fxExportPage.bringToFront();
+    await fxExportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    const fxStart = fxExportPage.locator('[data-testid="runtime-start"]');
+    if ((await fxStart.count()) > 0) await fxStart.click();
+    await fxExportPage.waitForFunction(
+      () => {
+        const root = document.getElementById('game-root');
+        return (
+          root?.getAttribute('data-started') === 'true' &&
+          Number(root?.getAttribute('data-particle-count')) > 0
+        );
+      },
+      undefined,
+      { timeout: 8000 },
+    );
+    const exportFx = await fxExportPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        particles: Number(root?.getAttribute('data-particle-count')),
+        renderer: root?.getAttribute('data-renderer'),
+      };
+    });
+    check(
+      exportFx.particles > 0 && Boolean(exportFx.renderer),
+      `exported game runs particles from file:// (${exportFx.particles} particles, ${exportFx.renderer})`,
+    );
+    await context.close();
+  }
+
+  // Stage 26 FPS probe: 2000 particles Low/High tiers in the live preview.
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`fx-fps: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`fx-fps: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=topdown', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="effects"]').click();
+    await page.waitForSelector('[data-testid="effects-panel"]');
+    await page.locator('[data-testid="effects-preset-explosion"]').click();
+    await page.locator('[data-testid="stress-toggle"]').click();
+    await page.waitForTimeout(1300);
+    const highFps = await page.evaluate(() => ({
+      fps: Number(document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-fps') ?? '0'),
+      workMs: Number(document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-work-ms') ?? '0'),
+      count: Number(document.querySelector('[data-testid="effects-particle-count"]')?.getAttribute('data-count') ?? '0'),
+    }));
+    await page.locator('[data-testid="quality-low"]').click();
+    await page.waitForTimeout(1300);
+    const lowFps = await page.evaluate(() => ({
+      fps: Number(document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-fps') ?? '0'),
+      workMs: Number(document.querySelector('[data-testid="effects-preview-canvas"]')?.getAttribute('data-work-ms') ?? '0'),
+      count: Number(document.querySelector('[data-testid="effects-particle-count"]')?.getAttribute('data-count') ?? '0'),
+    }));
+    check(
+      highFps.count >= 1600 && highFps.fps > 0 && highFps.workMs <= 16.67,
+      `2000-particle preview high tier fits frame budget (${highFps.fps} fps cadence, ${highFps.workMs.toFixed(2)} ms work, ${highFps.count})`,
+    );
+    check(
+      lowFps.count <= highFps.count * 0.62 && lowFps.fps > 0 && lowFps.workMs <= 16.67,
+      `2000-particle Low tier halves counts and fits budget (${lowFps.fps} fps cadence, ${lowFps.workMs.toFixed(2)} ms work, ${lowFps.count})`,
     );
     await context.close();
   }

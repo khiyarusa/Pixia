@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 13,
+  "schemaVersion": 14,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Tiny Platformer",
@@ -1317,7 +1317,12 @@
           }
         ]
       },
-      "music": 29
+      "music": 29,
+      "weather": {
+        "kind": "rain",
+        "intensity": 0.35,
+        "wind": 18.0
+      }
     },
     {
       "id": 32,
@@ -2626,7 +2631,12 @@
           }
         ]
       },
-      "music": 30
+      "music": 30,
+      "weather": {
+        "kind": "snow",
+        "intensity": 0.5,
+        "wind": 26.0
+      }
     },
     {
       "id": 37,
@@ -4326,6 +4336,18 @@
         },
         {
           "trigger": {
+            "type": "onCollect"
+          },
+          "action": {
+            "type": "burst",
+            "preset": "sparkle",
+            "count": 18,
+            "speed": 190.0,
+            "lifetime": 0.6
+          }
+        },
+        {
+          "trigger": {
             "type": "onKeyPressed",
             "action": "jump"
           },
@@ -4434,6 +4456,17 @@
             "clip": "hurt",
             "volume": 0.8
           }
+        },
+        {
+          "trigger": {
+            "type": "onKeyPressed",
+            "action": "jump"
+          },
+          "action": {
+            "type": "squash",
+            "amount": 0.22,
+            "durationTicks": 8
+          }
         }
       ]
     },
@@ -4460,6 +4493,17 @@
             "clip": "hurt",
             "volume": 0.8
           }
+        },
+        {
+          "trigger": {
+            "type": "onKeyPressed",
+            "action": "jump"
+          },
+          "action": {
+            "type": "squash",
+            "amount": 0.22,
+            "durationTicks": 8
+          }
         }
       ]
     },
@@ -4485,6 +4529,17 @@
             "type": "playSound",
             "clip": "hurt",
             "volume": 0.8
+          }
+        },
+        {
+          "trigger": {
+            "type": "onKeyPressed",
+            "action": "jump"
+          },
+          "action": {
+            "type": "squash",
+            "amount": 0.22,
+            "durationTicks": 8
           }
         }
       ]

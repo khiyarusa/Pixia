@@ -1,8 +1,10 @@
 export type Lang = 'fa' | 'en';
 export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
-export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'enemies' | 'ai';
+export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'ai';
 export type AiPresetId = 'patrol' | 'chase' | 'flee' | 'guard' | 'shoot' | 'leap';
+export type ParticlePresetId = 'explosion' | 'sparkle' | 'dust' | 'rain' | 'snow' | 'fireflies';
+export type WeatherKindId = 'none' | 'rain' | 'snow' | 'fireflies';
 export type SynthPresetId = 'jump' | 'coin' | 'hit' | 'explosion' | 'powerup' | 'laser' | 'click' | 'step' | 'checkpoint' | 'select';
 export type ToolId = 'select' | 'brush' | 'fill' | 'rect' | 'eraser' | 'eyedropper';
 export type BehaviourTriggerId =
@@ -42,7 +44,13 @@ export type BehaviourActionId =
   | 'chasePlayer'
   | 'wander'
   | 'shootAtPlayer'
-  | 'changeSceneIf';
+  | 'changeSceneIf'
+  | 'burst'
+  | 'hitStop'
+  | 'flash'
+  | 'squash'
+  | 'tweenScale'
+  | 'tweenOpacity';
 
 export interface BehaviourUiCopy {
   targetGlobal: string;
@@ -109,6 +117,42 @@ export interface BehaviourUiCopy {
   codeNoScript: string;
   triggers: Record<BehaviourTriggerId, string>;
   actions: Record<BehaviourActionId, string>;
+}
+
+export interface EffectsUiCopy {
+  title: string;
+  subtitle: string;
+  qualityTitle: string;
+  qualityHigh: string;
+  qualityLow: string;
+  qualityHint: string;
+  stress: string;
+  stressHint: string;
+  fps: string;
+  particleCount: string;
+  presetsTitle: string;
+  presetsHint: string;
+  presets: Record<ParticlePresetId, string>;
+  previewTitle: string;
+  previewHint: string;
+  emitterTitle: string;
+  emitterHint: string;
+  addEmitter: string;
+  emitterPreset: string;
+  rate: string;
+  lifetime: string;
+  speed: string;
+  spread: string;
+  size: string;
+  color: string;
+  active: string;
+  visualOnly: string;
+  weatherTitle: string;
+  weatherHint: string;
+  weatherKind: string;
+  weatherIntensity: string;
+  weatherWind: string;
+  weatherKinds: Record<WeatherKindId, string>;
 }
 
 export interface EnemyUiCopy {
@@ -641,6 +685,7 @@ export interface EditorCopy {
   motorPresets: Record<'snappy' | 'floaty' | 'heavy', string>;
   behaviourUi: BehaviourUiCopy;
   enemyUi: EnemyUiCopy;
+  effectsUi: EffectsUiCopy;
 }
 
 export interface Copy {
@@ -758,6 +803,7 @@ export const COPY: Record<Lang, Copy> = {
         ui: 'چیدمان',
         behaviour: 'رفتار',
         sound: 'صدا',
+        effects: 'افکت',
         enemies: 'دشمن',
         ai: 'دستیار',
       },
@@ -768,6 +814,7 @@ export const COPY: Record<Lang, Copy> = {
         behaviour: 'با کارت‌های «وقتی … آن‌وقت» بدون کد به بازی‌ت منطق بده.',
         sound: 'صدا، موسیقی و افکت‌های بازی رو تنظیم کن و افکت تازه بساز.',
         ui: 'منوها و نوار بازی رو بدون کد بچین: متن، دکمه، نوار و متغیر.',
+        effects: 'ذرات، آب‌وهوا و کارت‌های جان‌بخشی مثل لرزش، توقف ضربه، فلش و کشیدگی رو این‌جا تنظیم کن.',
         enemies: 'به هر دشمن یک مغز بده: گشت، تعقیب، فرار، نگهبانی، تیراندازی یا جهش؛ مسیر گشت و مراحل رئیس رو هم همین‌جا بچین.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
       },
@@ -1231,6 +1278,53 @@ export const COPY: Record<Lang, Copy> = {
       emitterVolume: 'بلندی صدا',
       emitterLoop: 'حلقه‌ای',
       emitterSpatial: 'جهت‌دار نسبت به دوربین',
+      effectsUi: {
+        title: 'ذرات و جان‌بخشی',
+        subtitle: 'ذره‌ها، آب‌وهوا و افکت‌های جان‌بخشی بازی رو زنده و سبک نگه دار.',
+        qualityTitle: 'کیفیت ذرات',
+        qualityHigh: 'بالا',
+        qualityLow: 'پایین (نصف تعداد)',
+        qualityHint: 'کیفیت پایین تعداد ذره‌ها رو نصف می‌کنه تا روی سیستم ضعیف روان بمونه.',
+        stress: 'تست ۲۰۰۰ ذره',
+        stressHint: 'برای سنجش بار روی سیستم، انفجار ۲۰۰۰ ذره‌ای رو روشن می‌کنه.',
+        fps: 'فریم بر ثانیه',
+        particleCount: 'تعداد ذره‌ها',
+        presetsTitle: 'کتابخانهٔ پیش‌تنظیم‌ها',
+        presetsHint: 'یکی رو انتخاب کن تا پیش‌نمایش زنده‌اش رو ببینی.',
+        presets: {
+          explosion: 'انفجار',
+          sparkle: 'برق‌و‌جرقه',
+          dust: 'گرد و خاک',
+          rain: 'باران',
+          snow: 'برف',
+          fireflies: 'کرم شب‌تاب',
+        },
+        previewTitle: 'پیش‌نمایش زنده',
+        previewHint: 'همین ذره‌ها توی بازی و خروجی هم با موتور Rust اجرا می‌شن.',
+        emitterTitle: 'ذره‌ساز موجودیت',
+        emitterHint: 'به موجودیت انتخاب‌شده یک ذره‌ساز پیوسته بده.',
+        addEmitter: 'افزودن ذره‌ساز',
+        emitterPreset: 'نوع ذره',
+        rate: 'سرعت پخش (در ثانیه)',
+        lifetime: 'عمر (ثانیه)',
+        speed: 'سرعت',
+        spread: 'پراکندگی (درجه)',
+        size: 'اندازه',
+        color: 'رنگ',
+        active: 'فعال',
+        visualOnly: 'فقط تصویری (روی گیم‌پلی اثر نداره)',
+        weatherTitle: 'آب‌وهوای صحنه',
+        weatherHint: 'باران، برف یا کرم شب‌تاب رو روی کل صحنه پخش می‌کنه؛ فقط تصویری و قطعی.',
+        weatherKind: 'نوع آب‌وهوا',
+        weatherIntensity: 'شدت',
+        weatherWind: 'باد',
+        weatherKinds: {
+          none: 'بدون آب‌وهوا',
+          rain: 'باران',
+          snow: 'برف',
+          fireflies: 'کرم شب‌تاب',
+        },
+      },
       enemyUi: {
         title: 'مغز دشمن‌ها',
         subtitle: 'به هر دشمن یک الگوی رفتاری بده، عددها رو تنظیم کن و مسیر گشتش رو روی صحنه بکش.',
@@ -1462,6 +1556,12 @@ export const COPY: Record<Lang, Copy> = {
           wander: 'این‌ور و اون‌ور بگرده',
           shootAtPlayer: 'به طرف بازیکن شلیک کنه',
           changeSceneIf: 'اگه متغیر کافی بود بره صحنهٔ بعد',
+          burst: 'ذره‌ها بترکن',
+          hitStop: 'لحظه‌ای زمان بایسته',
+          flash: 'فلش رنگی بزنه',
+          squash: 'له و کشیده بشه',
+          tweenScale: 'اندازه‌اش نرم عوض بشه',
+          tweenOpacity: 'شفافیتش نرم عوض بشه',
         },
       },
     },
@@ -1541,6 +1641,7 @@ export const COPY: Record<Lang, Copy> = {
         ui: 'Layout',
         behaviour: 'Behaviour',
         sound: 'Sound',
+        effects: 'Effects',
         enemies: 'Enemies',
         ai: 'Assistant',
       },
@@ -1551,6 +1652,7 @@ export const COPY: Record<Lang, Copy> = {
         behaviour: 'Give your game logic with When/Then cards — no code.',
         sound: 'Tune game audio and craft new sound effects.',
         ui: 'Lay out menus and HUD without code: text, buttons, bars and variables.',
+        effects: 'Tune particles, weather and juice cards: shake, hit-stop, flash, squash and tweens.',
         enemies: 'Give each enemy a brain — patrol, chase, flee, guard, shoot or leap — plus patrol path hints and boss phases.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
       },
@@ -2014,6 +2116,53 @@ export const COPY: Record<Lang, Copy> = {
       emitterVolume: 'Volume',
       emitterLoop: 'Looping',
       emitterSpatial: 'Spatial (pans with camera)',
+      effectsUi: {
+        title: 'Particles & juice',
+        subtitle: 'Keep particles, weather and juice effects alive and light.',
+        qualityTitle: 'Particle quality',
+        qualityHigh: 'High',
+        qualityLow: 'Low (half counts)',
+        qualityHint: 'Low tier halves particle counts so weak PCs stay smooth.',
+        stress: '2000-particle stress test',
+        stressHint: 'Turns on a 2000-particle burst to measure frame cost.',
+        fps: 'FPS',
+        particleCount: 'Particles',
+        presetsTitle: 'Preset library',
+        presetsHint: 'Pick one to see its live preview.',
+        presets: {
+          explosion: 'Explosion',
+          sparkle: 'Sparkle',
+          dust: 'Dust',
+          rain: 'Rain',
+          snow: 'Snow',
+          fireflies: 'Fireflies',
+        },
+        previewTitle: 'Live preview',
+        previewHint: 'The same particles run in-game and in exports through the Rust runtime.',
+        emitterTitle: 'Entity emitter',
+        emitterHint: 'Attach a continuous emitter to the selected entity.',
+        addEmitter: 'Add emitter',
+        emitterPreset: 'Particle preset',
+        rate: 'Rate (per second)',
+        lifetime: 'Lifetime (s)',
+        speed: 'Speed',
+        spread: 'Spread (deg)',
+        size: 'Size',
+        color: 'Colour',
+        active: 'Active',
+        visualOnly: 'Visual only (never affects gameplay)',
+        weatherTitle: 'Scene weather',
+        weatherHint: 'Rain, snow or fireflies across the whole scene; visual-only and deterministic.',
+        weatherKind: 'Weather kind',
+        weatherIntensity: 'Intensity',
+        weatherWind: 'Wind',
+        weatherKinds: {
+          none: 'No weather',
+          rain: 'Rain',
+          snow: 'Snow',
+          fireflies: 'Fireflies',
+        },
+      },
       enemyUi: {
         title: 'Enemy brains',
         subtitle: 'Give each enemy a behaviour recipe, tune the numbers and draw its patrol path on the canvas.',
@@ -2245,6 +2394,12 @@ export const COPY: Record<Lang, Copy> = {
           wander: 'wander around',
           shootAtPlayer: 'shoot at the player',
           changeSceneIf: 'go to a scene if a variable is enough',
+          burst: 'burst particles',
+          hitStop: 'freeze time for a beat',
+          flash: 'flash a colour',
+          squash: 'squash and stretch',
+          tweenScale: 'tween scale',
+          tweenOpacity: 'tween opacity',
         },
       },
     },

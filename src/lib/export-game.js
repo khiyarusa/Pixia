@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 14;
+  var ABI = 15;
   var SCRIPT_WORKER_SOURCE = /*__PIXIA_SCRIPT_WORKER__*/ '';
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
@@ -383,11 +383,9 @@
     this.lastPlayerVy = 0;
     this.drawCalls = 0;
     this.vertexData = new Float32Array(MAX_VERTICES * VERTEX_FLOATS);
-    this.particles = [];
-    for (var i = 0; i < 64; i += 1) {
-      this.particles.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, born: 0, life: 24, color: [1, 1, 1], size: 4 });
-    }
-    this.nextParticle = 0;
+    this.engineParticles = new Float32Array(0);
+    this.engineParticleCount = 0;
+    this.engineFx = new Float32Array(0);
     var gl = null;
     try {
       gl = canvasEl.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'low-power' });
@@ -476,7 +474,6 @@
     this.playerStateIndex = null;
     this.cameraX = 0;
     this.lastPlayerVy = 0;
-    for (var p = 0; p < this.particles.length; p += 1) this.particles[p].active = false;
     var rectByAsset = {};
     var framesByAsset = {};
     for (var i = 0; i < data.assets.length; i += 1) {
@@ -566,25 +563,10 @@
     if (visual.isEnemy && visual.frames >= 2) return Math.floor(tick / 10) % 2;
     return 0;
   };
-  GameRenderer.prototype.emitParticle = function (x, y, vx, vy, tick, life, size, color) {
-    var p = this.particles[this.nextParticle];
-    this.nextParticle = (this.nextParticle + 1) % this.particles.length;
-    p.active = true; p.x = x; p.y = y; p.vx = vx; p.vy = vy; p.born = tick; p.life = life; p.size = size; p.color = color;
-  };
-  GameRenderer.prototype.burst = function (x, y, tick, count, gold) {
-    for (var i = 0; i < count; i += 1) {
-      var angle = ((-0.5 + (i + 0.5) / count) * Math.PI) / 1.4;
-      var speed = gold ? 1.6 + (i % 3) * 0.35 : 0.9 + (i % 2) * 0.3;
-      var color = gold ? (i % 2 === 0 ? [1, 0.78, 0.25] : [1, 0.93, 0.62]) : [0.78, 0.85, 0.98];
-      this.emitParticle(x, y, Math.sin(angle) * speed, -Math.cos(angle) * speed, tick, gold ? 26 : 18, gold ? 4 : 3, color);
-    }
-  };
-  GameRenderer.prototype.spawnCollectBurst = function (prev, cur, tick) {
-    if (this.playerStateIndex === null) return;
-    var o = this.playerStateIndex * 8;
-    this.burst((cur[o + 1] || 0) + 20, (cur[o + 2] || 0) + 14, tick, 9, true);
-  };
+  GameRenderer.prototype.burst = function () {};
+  GameRenderer.prototype.spawnCollectBurst = function () {};
   GameRenderer.prototype.render = function (prev, cur, alpha, tick) {
+    if (typeof syncFrameEffects === 'function') syncFrameEffects();
     var scale, offsetX, offsetY;
     var cam = this.externalCamera;
     var camActive = !!cam && (this.sceneWidth > 960 || cam.x !== 0 || cam.y !== 0 || Math.abs(cam.zoom - 1) > 0.001 || cam.shakeX !== 0 || cam.shakeY !== 0);
@@ -606,11 +588,6 @@
     if (this.playerStateIndex !== null) {
       var po = this.playerStateIndex * 8;
       var pvy = (prev[po + 4] || 0) + ((cur[po + 4] || 0) - (prev[po + 4] || 0)) * alpha;
-      if (this.lastPlayerVy > 140 && Math.abs(pvy) < 12) {
-        var lx = (prev[po + 1] || 0) + ((cur[po + 1] || 0) - (prev[po + 1] || 0)) * alpha;
-        var ly = (prev[po + 2] || 0) + ((cur[po + 2] || 0) - (prev[po + 2] || 0)) * alpha;
-        this.burst(lx + 20, ly + 44, tick, 6, false);
-      }
       this.lastPlayerVy = pvy;
       var pvxEx = (prev[po + 3] || 0) + ((cur[po + 3] || 0) - (prev[po + 3] || 0)) * alpha;
       this.lastPlayerVx = pvxEx;
@@ -707,6 +684,9 @@
       var su1 = rx / aw, sv1 = visual.rect.y / ah, su2 = (rx + fw) / aw, sv2 = (visual.rect.y + visual.rect.height) / ah;
       var cenX = x + w / 2, cenY = y + h / 2;
       var cos = Math.cos((rot * Math.PI) / 180), sin = Math.sin((rot * Math.PI) / 180);
+      var fxOff = visual.stateIndex * 5;
+      var fxOpacity = this.engineFx[fxOff] !== undefined ? this.engineFx[fxOff] : 1;
+      var fxAlpha = this.engineFx[fxOff + 4] || 0;
       for (var q3 = 0; q3 < 6; q3 += 1) {
         var ux3 = QUAD[q3][0], uy3 = QUAD[q3][1];
         var wx = ux3 === 0 ? x : x + w, wy = uy3 === 0 ? y : y + h;
@@ -716,25 +696,41 @@
         var o3 = vc * VERTEX_FLOATS;
         arr[o3] = this.toClipX(rpx, scale, offsetX); arr[o3 + 1] = this.toClipY(rpy, scale, offsetY);
         arr[o3 + 2] = ux3 === 0 ? su1 : su2; arr[o3 + 3] = uy3 === 0 ? sv1 : sv2;
-        arr[o3 + 4] = visual.tint[0]; arr[o3 + 5] = visual.tint[1]; arr[o3 + 6] = visual.tint[2]; arr[o3 + 7] = visual.opacity;
+        arr[o3 + 4] = visual.tint[0]; arr[o3 + 5] = visual.tint[1]; arr[o3 + 6] = visual.tint[2]; arr[o3 + 7] = visual.opacity * fxOpacity;
         vc += 1;
+      }
+      if (fxAlpha > 0.001 && vc + 6 <= MAX_VERTICES) {
+        for (var q3b = 0; q3b < 6; q3b += 1) {
+          var uxb = QUAD[q3b][0], uyb = QUAD[q3b][1];
+          var wxb = uxb === 0 ? x : x + w, wyb = uyb === 0 ? y : y + h;
+          var dxb = wxb - cenX, dyb = wyb - cenY;
+          var rxpb = rot === 0 ? wxb : cenX + dxb * cos - dyb * sin;
+          var rypb = rot === 0 ? wyb : cenY + dxb * sin + dyb * cos;
+          var ob = vc * VERTEX_FLOATS;
+          arr[ob] = this.toClipX(rxpb, scale, offsetX); arr[ob + 1] = this.toClipY(rypb, scale, offsetY);
+          arr[ob + 2] = 0; arr[ob + 3] = 0;
+          arr[ob + 4] = this.engineFx[fxOff + 1] || 1; arr[ob + 5] = this.engineFx[fxOff + 2] || 1; arr[ob + 6] = this.engineFx[fxOff + 3] || 1;
+          arr[ob + 7] = -fxAlpha;
+          vc += 1;
+        }
       }
     }
     emitTiles(true);
-    for (var pi = 0; pi < this.particles.length && vc + 6 <= MAX_VERTICES; pi += 1) {
-      var p = this.particles[pi];
-      if (!p.active) continue;
-      var age = tick - p.born;
-      if (age < 0 || age > p.life) continue;
-      var ppx = p.x + p.vx * age, ppy = p.y + p.vy * age + 0.045 * age * age;
-      var size = Math.max(1, p.size * (1 - age / p.life));
+    var pdata = this.engineParticles;
+    for (var pi = 0; pi < this.engineParticleCount && vc + 6 <= MAX_VERTICES; pi += 1) {
+      var po = pi * 7;
+      var ppx = pdata[po] || 0, ppy = pdata[po + 1] || 0;
+      var size = Math.max(0.5, pdata[po + 2] || 2);
       var x1 = this.toClipX(ppx - size / 2, scale, offsetX), x2 = this.toClipX(ppx + size / 2, scale, offsetX);
       var y1 = this.toClipY(ppy - size / 2, scale, offsetY), y2 = this.toClipY(ppy + size / 2, scale, offsetY);
       for (var q4 = 0; q4 < 6; q4 += 1) {
         var ux4 = QUAD[q4][0], uy4 = QUAD[q4][1], o4 = vc * VERTEX_FLOATS;
         arr[o4] = ux4 === 0 ? x1 : x2; arr[o4 + 1] = uy4 === 0 ? y1 : y2;
         arr[o4 + 2] = 0; arr[o4 + 3] = 0;
-        arr[o4 + 4] = p.color[0]; arr[o4 + 5] = p.color[1]; arr[o4 + 6] = p.color[2]; arr[o4 + 7] = -1;
+        arr[o4 + 4] = pdata[po + 3] !== undefined ? pdata[po + 3] : 1;
+        arr[o4 + 5] = pdata[po + 4] !== undefined ? pdata[po + 4] : 1;
+        arr[o4 + 6] = pdata[po + 5] !== undefined ? pdata[po + 5] : 1;
+        arr[o4 + 7] = -(pdata[po + 6] !== undefined ? pdata[po + 6] : 1);
         vc += 1;
       }
     }
@@ -819,25 +815,33 @@
       var w = (v.rect.width / v.frames) * sx, h = v.rect.height * sy;
       var frame = this.frameFor(v, prev, cur, alpha, tick);
       var fw = v.rect.width / v.frames, rx = v.rect.x + frame * fw;
+      var fxOff2 = v.stateIndex * 5;
+      var fxOpacity2 = this.engineFx[fxOff2] !== undefined ? this.engineFx[fxOff2] : 1;
+      var fxAlpha2 = this.engineFx[fxOff2 + 4] || 0;
       ctx.save();
-      ctx.globalAlpha = v.opacity;
+      ctx.globalAlpha = v.opacity * fxOpacity2;
       ctx.translate((x + w / 2) * scale, (y + h / 2) * scale);
       if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
       ctx.drawImage(this.atlas, rx, v.rect.y, fw, v.rect.height, (-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
+      if (fxAlpha2 > 0.001) {
+        ctx.globalAlpha = fxAlpha2;
+        ctx.fillStyle = 'rgb(' + Math.round((this.engineFx[fxOff2 + 1] || 1) * 255) + ',' + Math.round((this.engineFx[fxOff2 + 2] || 1) * 255) + ',' + Math.round((this.engineFx[fxOff2 + 3] || 1) * 255) + ')';
+        ctx.fillRect((-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
+      }
       ctx.restore();
       calls += 1;
     }
     drawTiles(true);
-    for (var pi = 0; pi < this.particles.length; pi += 1) {
-      var p = this.particles[pi];
-      if (!p.active) continue;
-      var age = tick - p.born;
-      if (age < 0 || age > p.life) continue;
-      var ppx = p.x + p.vx * age, ppy = p.y + p.vy * age + 0.045 * age * age;
-      var size = Math.max(1, p.size * (1 - age / p.life));
-      ctx.fillStyle = 'rgb(' + Math.round(p.color[0] * 255) + ',' + Math.round(p.color[1] * 255) + ',' + Math.round(p.color[2] * 255) + ')';
-      ctx.fillRect((ppx - size / 2) * scale, (ppy - size / 2) * scale, size * scale, size * scale);
+    var pdata2 = this.engineParticles;
+    for (var pi2 = 0; pi2 < this.engineParticleCount; pi2 += 1) {
+      var po2 = pi2 * 7;
+      var ppx2 = pdata2[po2] || 0, ppy2 = pdata2[po2 + 1] || 0;
+      var size2 = Math.max(0.5, pdata2[po2 + 2] || 2);
+      ctx.globalAlpha = Math.max(0, Math.min(1, pdata2[po2 + 6] !== undefined ? pdata2[po2 + 6] : 1));
+      ctx.fillStyle = 'rgb(' + Math.round((pdata2[po2 + 3] !== undefined ? pdata2[po2 + 3] : 1) * 255) + ',' + Math.round((pdata2[po2 + 4] !== undefined ? pdata2[po2 + 4] : 1) * 255) + ',' + Math.round((pdata2[po2 + 5] !== undefined ? pdata2[po2 + 5] : 1) * 255) + ')';
+      ctx.fillRect((ppx2 - size2 / 2) * scale, (ppy2 - size2 / 2) * scale, size2 * scale, size2 * scale);
     }
+    ctx.globalAlpha = 1;
     if (this.runnerMode && Math.abs(this.lastPlayerVx) > 180) {
       var sRatio = Math.min(1, (Math.abs(this.lastPlayerVx) - 180) / 160);
       ctx.save();
@@ -861,6 +865,23 @@
   /* ---------------- Runtime bridge ---------------- */
   var wasm = null;
   var statePtr = 0, stateLen = 0, stateView = null;
+  var particleView = null, fxView = null;
+  function syncFrameEffects() {
+    if (!renderer || !wasm) return;
+    var pPtr = wasm.pixia_runtime_particle_ptr ? wasm.pixia_runtime_particle_ptr() : 0;
+    var pCount = wasm.pixia_runtime_particle_count ? wasm.pixia_runtime_particle_count() : 0;
+    if (pPtr && (!particleView || particleView.buffer !== wasm.memory.buffer || particleView.byteOffset !== pPtr)) {
+      particleView = new Float32Array(wasm.memory.buffer, pPtr, 2048 * 7);
+    }
+    var fPtr = wasm.pixia_runtime_fx_ptr ? wasm.pixia_runtime_fx_ptr() : 0;
+    var fCount = wasm.pixia_runtime_fx_count ? wasm.pixia_runtime_fx_count() : 0;
+    if (fPtr && fCount && (!fxView || fxView.buffer !== wasm.memory.buffer || fxView.byteOffset !== fPtr || fxView.length !== fCount * 5)) {
+      fxView = new Float32Array(wasm.memory.buffer, fPtr, fCount * 5);
+    }
+    renderer.engineParticles = particleView || new Float32Array(0);
+    renderer.engineParticleCount = pCount;
+    renderer.engineFx = fxView || new Float32Array(0);
+  }
   var prev = null, current = null;
   var renderer = null;
   var state = 'loading';
@@ -919,6 +940,10 @@
           wasm.pixia_runtime_set_variable(bestVarIndex, storedBest);
         }
       } catch (e) { lastBest = 0; }
+    }
+    if (wasm.pixia_runtime_set_quality) {
+      var qLow = new URLSearchParams(window.location.search).get('quality') === 'low';
+      wasm.pixia_runtime_set_quality(qLow ? 1 : 0);
     }
     statePtr = wasm.pixia_runtime_state_ptr();
     stateLen = wasm.pixia_runtime_state_len();
@@ -1463,6 +1488,8 @@
     root.setAttribute('data-ai-x', (wasm.pixia_runtime_ai_x ? wasm.pixia_runtime_ai_x() : 0).toFixed(3));
     root.setAttribute('data-ai-y', (wasm.pixia_runtime_ai_y ? wasm.pixia_runtime_ai_y() : 0).toFixed(3));
     root.setAttribute('data-boss-phase', String(wasm.pixia_runtime_boss_phase ? wasm.pixia_runtime_boss_phase() : 0));
+    root.setAttribute('data-particle-count', String(wasm.pixia_runtime_particle_count ? wasm.pixia_runtime_particle_count() : 0));
+    root.setAttribute('data-hit-stop', String(wasm.pixia_runtime_hit_stop_ticks ? wasm.pixia_runtime_hit_stop_ticks() : 0));
     root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
     updateAudioDebug();
     updateHud();
@@ -1987,7 +2014,6 @@
     pumpScripts(tick);
     if (steps > 0 && wasm.pixia_runtime_variable_count() > 0) {
       var coins = wasm.pixia_runtime_variable_value(0);
-      if (coins > lastCoin + 0.001) renderer.spawnCollectBurst(prev, current, tick);
       lastCoin = coins;
     }
     if (steps > 0 && bestVarIndex >= 0 && bestVarIndex < wasm.pixia_runtime_variable_count()) {

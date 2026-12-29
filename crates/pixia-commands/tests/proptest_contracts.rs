@@ -183,6 +183,9 @@ fn default_component(kind: ComponentKind) -> Option<Component> {
         ComponentKind::BossPattern => {
             Some(Component::BossPattern(pixia_ir::BossPattern::default()))
         }
+        ComponentKind::ParticleEmitter => Some(Component::ParticleEmitter(
+            pixia_ir::ParticleEmitter::default(),
+        )),
         ComponentKind::SoundEmitter => Some(Component::SoundEmitter(pixia_ir::SoundEmitter {
             clip: "coin".into(),
             ..pixia_ir::SoundEmitter::default()
