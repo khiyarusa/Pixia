@@ -3,6 +3,64 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 25 — Enemy AI behaviours (2026-12-29)
+
+- Code commit `9e0ddd9`; CI run `52454418275` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v13: new `AiPreset` (patrol/chase/flee/guard/shoot/leap),
+  `AiWaypoint`, `EnemyAi` brain (perception radius, speed, per-enemy
+  difficulty, attack range, cooldown ticks, projectile speed, line-of-sight
+  toggle, projectile entity reference, waypoint list), `BossPhase` /
+  `BossPattern` phase card stacks and global `Project.difficulty` (0.25–3.0
+  default 1.0); validation bounds, sitting 1–6 phases with strictly
+  descending HP caps, waypoint/projectile referential integrity; migration
+  12→13 in `pixia-store` with fixtures updated; typed commands
+  `SetEnemyAi`, `SetAiWaypoints`, `SetBossPattern`, `SetDifficulty` with
+  inverse, undo/redo, labels and change events; shared bridge DTOs and
+  validators updated to schema 13.
+- Runtime: deterministic Rust/WASM simulation adds tick-staggered
+  spatial-hash perception (128px grid, player node, stagger 4), optional
+  line-of-sight ray sweep against solid tiles, all six behaviour presets,
+  projectile respawn/aim toward the player, boss phase selection from health
+  fraction running ordered card stacks on interval ticks, and global ×
+  per-enemy difficulty scaling speed and cooldown; preview/stats and
+  exported HTML5 shell expose ABI 14 `ai_count/ai_x/ai_y/boss_phase` via
+  `data-ai-*` / `data-boss-phase` attributes.
+- Templates: complete playable `Top-Down Adventure` upgraded with Slime
+  Scout `EnemyAi` chase (replacing its behaviour card) and Vault Warden
+  `EnemyAi` guard + Health + two-phase `BossPattern` card stacks (Volley /
+  Rage) plus opening shot; `Tiny Platformer` slimes converged to `EnemyAi`
+  patrol with waypoint hints; all five templates regenerated at schema v13
+  through the Command Bus and validate.
+- Editor/i18n: new «دشمن» / Enemies rail panel with real SVG skull icon;
+  global difficulty slider, enemy selector across scenes, six preset cards
+  with readable fa/en sentences, tuning sliders/inputs (perception, speed,
+  per-enemy difficulty, range, cooldown, projectile speed, projectile,
+  line-of-sight), waypoint path editor toggle + canvas click-to-add +
+  clear, and boss phase sequencer card stacks (phase name/HP cap/interval,
+  add/remove phases and action cards with fa/en sentences); selection now
+  retains entities outside the active scene for brain/boss edits; human
+  Persian/English copy added without vertical-letter issues.
+- Tests/evidence: new `ai_playtest.rs` (7 tests: patrol waypoint→chase via
+  positions, chase/flee/guard/leap deterministic replay hash, line-of-sight
+  wall block, shoot projectile speed/cooldown, boss phase switch/card
+  cycling/determinism, global+per-enemy difficulty scaling, 100-enemy tick
+  budget under 4 ms/tick debug), new `stage25_commands.rs` (3 tests:
+  SetEnemyAi/waypoints/boss undo-redo events, serialization schema 13,
+  difficulty bounds, validation rejects bad input), IR validation/default
+  tests, updated topdown playtest; workspace `cargo test --workspace` all
+  green, clippy `-D warnings`, fmt, `build_wasm.sh --check` fresh;
+  svelte-check 0 errors/0 warnings, Vitest 40 passed, build + budgets OK
+  (JS 110.4 KB gzip largest lazy chunk < 120, CSS 21.2 KB, dist 3.37 MB);
+  full Playwright suite PASS including enemy panel canvas share 1.00,
+  canvas click adds a waypoint, Persian preset sentence, boss phase
+  add/undo, runtime Slime Scout chase x 621.5→599.1 at 0.62 ms/frame,
+  exported `file://` game AI runs x 640.0→621.5 (webgl2), zero
+  console/page errors; new fa/en goldens `enemies-{fa,en}-1280x800.png`
+  and `boss-phases-{fa,en}-1280x800.png` plus refreshed editor goldens.
+  No new dependencies or assets (no licence records changed).
+
 ## Stage 24 — Platformer depth: moving platforms, slopes, dash (2026-12-29)
 
 - Code commit `a65fee7`; CI run `52433405326` green (docs, Rust
@@ -1087,7 +1145,7 @@ here (+ screenshots for visual stages). Newest first.
 | 22 Puzzle genre template | done | commit 752c111, CI 52398177838 green; IR v10 GridMotor + puzzle UI actions + OnBlockOnTarget, deterministic grid push/switch/door/undo/stars + bounded BFS solver and warnings, complete Crate Puzzle template (10 handcrafted levels, level select + per-level stars, CC0 sprites), Rust playtest levels 1–3 + Playwright/export file:// puzzle suite, puzzle fa/en editor+template+win goldens |
 | 23 2D shooter template | done | commit 57f28cb, CI 52411483554 green; IR v11 ShooterWave/ShooterBoss + SetShooterWaves, fixed-capacity BulletPool + swept no-tunnel + team friendly-fire matrix + zero-alloc test, arena director waves/pickups/two-phase boss/hit-stop/shake/knockback/i-frames, ABI 13 aim+fire mouse/touch/gamepad, complete Arena Shooter template + fa/en UI, Rust playtests + Playwright/export file:// suite, shooter fa/en editor+template goldens |
 | 24 Platformer depth: moving platforms, slopes, dash | done | commit a65fee7, CI 52433405326 green; IR v12 wall jump/slide + dash motor fields, MovingPlatform/Crumble components, spring/water tile properties, migration 11→12, deterministic tick-based horizontal/vertical/path platforms + rider carry + crush push-out, crumble respawn, slope slide/climb, dash cooldown + no wall tunnel, ladders/water/springs, complete Tiny Platformer Level 3 Movement Lab + fa/en IR menu, inspector حس حرکت presets, 6 CC0 original sprites, 8 physics + WASM Level 3 playtest/determinism tests, 663 Playwright PASS, platformer-level3 fa/en goldens |
-| 25 Enemy AI behaviours | not started | — |
+| 25 Enemy AI behaviours | done | commit 9e0ddd9, CI 52454418275 green; IR v13 EnemyAi presets/waypoints/BossPattern/global difficulty + SetEnemyAi/SetAiWaypoints/SetBossPattern/SetDifficulty, migration 12→13, staggered spatial-hash perception + LOS + deterministic boss phases + difficulty scaling, ABI 14 preview+export stats, Top-Down Adventure & Tiny Platformer upgraded, Enemies panel with canvas waypoint editor and boss card stacks fa/en, 7 AI playtests + command/IR tests + Playwright/export file:// checks, enemies/boss-phases fa/en goldens |
 | 26 Particles and juice | not started | — |
 | 27 Dialogue, quests, inventory | not started | — |
 | 28 Save system, checkpoints, level map | not started | — |
