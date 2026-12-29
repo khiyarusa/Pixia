@@ -3,6 +3,55 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 24 — Platformer depth: moving platforms, slopes, dash (2026-12-29)
+
+- Code commit `a65fee7`; CI run `52433405326` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v12: `PlatformerMotor` gains `wallJumpPower`, `wallSlideSpeed`,
+  `dashSpeed`, `dashTicks`, `dashCooldown`; new `MovingPlatform`
+  (tick-based amplitude/period/phase path) and `Crumble` (delay/respawn)
+  components; tile properties gain `spring`/`springPower` (50–2000) and
+  `water`; validation bounds dash ticks 1–60, cooldown ≤ 600, finite
+  non-negative speeds and platform path fields; migration 11→12 in
+  `pixia-store` with fixtures updated; new fields/components editable through
+  typed `SetComponentField` with inverse/undo and property-test coverage.
+- Physics/runtime: deterministic Rust simulation adds riding/carry on
+  horizontal, vertical and two-axis path moving platforms (tick sample with
+  phase, replay hash stable), crush push-out/detach so riders are never stuck
+  or jittered, crumbling platforms that break under a rider and respawn,
+  slope tiles (idle downhill slide, uphill climb, no seam snag), wall slide
+  and wall jump, dash with cooldown that sweeps against solids and never
+  tunnels through walls, ladders, water (slow fall + hold jump to swim) and
+  springs; compiler/engine arena support, runtime input bit 64 (`ACTION_DASH`)
+  wired to KeyX/KeyC in preview and exported HTML5 shell; `RuntimePreview`
+  resumes its loop when the deterministic screenshot freeze flag is cleared.
+- Template: complete playable `Tiny Platformer` upgraded with a third scene
+  `Level 3` (Movement Lab) built through the Command Bus: horizontal bridge,
+  vertical lift and path platform, crumble platform, spring/water/ladder/slope
+  depth tiles (tiles 10–14), coins, checkpoint and goal, fa/en IR menu button
+  `Level 3: Movement Lab`; committed `templates/platformer/project.json`
+  equals the Command Bus build and validates.
+- Editor/i18n/assets: inspector «حس حرکت» presets (چابک/شناور/سنگین —
+  Snappy/Floaty/Heavy) apply tuned motor profiles as one undoable transaction;
+  tile palette exposes the 5 new depth tiles with fa/en labels and human copy;
+  6 new original sprites (`platform.png`, `crumble.png`, `tile-spring.png`,
+  `tile-water.png`, `tile-ladder.png`, `tile-slope.png`) generated in-repo and
+  recorded CC0-1.0 in `assets-cc0/SOURCE.md`; all five templates regenerated at
+  schema v12.
+- Tests/evidence: new `platformer_depth.rs` suite (8 tests: horizontal/
+  vertical/path rider carry + determinism, crumble break/respawn, crush
+  push-out no jitter/stuck, slope slide/climb, wall slide/jump, dash cooldown
+  and no wall tunnelling, spring/water swim, ladder climb); WASM
+  `platformer_playtest.rs` proves Level 3 completable with ≥3 coins and
+  moving platforms deterministic tick-driven; workspace `cargo test` all
+  green, clippy `-D warnings`, fmt, `build_wasm.sh --check` fresh; svelte-check
+  0 errors/0 warnings, Vitest 40 passed, build + budgets OK; Playwright suite
+  663 PASS / 0 FAIL including platformer template title, 13-tile palette,
+  Level 3 IR menu launch, live move+dash (x=219.7), new goldens
+  `platformer-level3-{fa,en}-1280x800.png` plus refreshed fa/en goldens for
+  the depth tile palette on editor screens.
+
 ## Stage 23 — 2D shooter template (2026-12-29)
 
 - Code commit `57f28cb`; CI run `52411483554` green (docs, Rust
@@ -1037,7 +1086,7 @@ here (+ screenshots for visual stages). Newest first.
 | 21 Endless runner template + procedural chunks | done | commit 1e0b780, CI 52187796694 green; IR v9 RunnerMotor preset + validated runnerChunks + SetRunnerChunks command, reachability from real jump physics + 10k-seed property test, seeded Rust spawner with difficulty curve and pooled ground/hazards/beams/coins, score/best persistence (localStorage) + near-miss bonus + pooled dust/speed lines, complete Endless Runner template with menu/run/game-over/restart <1s, 60s bot playtest + determinism, runner fa/en editor+template goldens, exported file:// runner playtest |
 | 22 Puzzle genre template | done | commit 752c111, CI 52398177838 green; IR v10 GridMotor + puzzle UI actions + OnBlockOnTarget, deterministic grid push/switch/door/undo/stars + bounded BFS solver and warnings, complete Crate Puzzle template (10 handcrafted levels, level select + per-level stars, CC0 sprites), Rust playtest levels 1–3 + Playwright/export file:// puzzle suite, puzzle fa/en editor+template+win goldens |
 | 23 2D shooter template | done | commit 57f28cb, CI 52411483554 green; IR v11 ShooterWave/ShooterBoss + SetShooterWaves, fixed-capacity BulletPool + swept no-tunnel + team friendly-fire matrix + zero-alloc test, arena director waves/pickups/two-phase boss/hit-stop/shake/knockback/i-frames, ABI 13 aim+fire mouse/touch/gamepad, complete Arena Shooter template + fa/en UI, Rust playtests + Playwright/export file:// suite, shooter fa/en editor+template goldens |
-| 24 Platformer depth: moving platforms, slopes, dash | not started | — |
+| 24 Platformer depth: moving platforms, slopes, dash | done | commit a65fee7, CI 52433405326 green; IR v12 wall jump/slide + dash motor fields, MovingPlatform/Crumble components, spring/water tile properties, migration 11→12, deterministic tick-based horizontal/vertical/path platforms + rider carry + crush push-out, crumble respawn, slope slide/climb, dash cooldown + no wall tunnel, ladders/water/springs, complete Tiny Platformer Level 3 Movement Lab + fa/en IR menu, inspector حس حرکت presets, 6 CC0 original sprites, 8 physics + WASM Level 3 playtest/determinism tests, 663 Playwright PASS, platformer-level3 fa/en goldens |
 | 25 Enemy AI behaviours | not started | — |
 | 26 Particles and juice | not started | — |
 | 27 Dialogue, quests, inventory | not started | — |
