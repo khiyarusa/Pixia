@@ -3,6 +3,62 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 27 — Dialogue, quests, inventory (2026-12-29)
+
+- Code commit `ddbf749`; CI run `52512637245` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v15: new `Dialogue` trees with stable node/choice ids, fa/en
+  typewriter text, `DialogueCondition` (variable threshold / has item) and
+  typed `DialogueEffect` (add/set variable, give item, start/complete quest),
+  `Quest` definitions with steps/reward variable + optional reward item,
+  `ItemDef` (consumable/equip/key, stack max, use variable/amount), and `Npc`
+  component (dialogue ref, fa/en prompt, facing range); validation bounds +
+  referential integrity, `Dialogue::analyze` / `dialogue_warnings` list dead
+  ends and unreachable nodes and session warnings expose them; migration
+  14→15 in `pixia-store`; typed commands `SetNpc`, `AddDialogue`/`RemoveDialogue`/
+  `SetDialogue`, `AddQuest`/`RemoveQuest`/`SetQuest`, `AddItem`/`RemoveItem`/
+  `SetItem` with inverse, undo/redo, change events, fa/en labels and bridge
+  DTO/validators updated to schema 15.
+- Runtime: deterministic Rust/WASM story state owns active dialogue node,
+  facing NPC interaction (cone + range prompt, E key/touch), conditional
+  choices, typed effects, quest activation/progress/auto-complete with
+  one-time variable/item rewards, inventory stacks, item use/equip (single
+  equip slot) and `StorySaveState` export/import for the stage 28 save
+  contract; ABI 16 exposes story JSON, interact, dialogue advance/choose/close,
+  item use/equip and story save/load; simulation freezes while dialogue is
+  open; exported HTML5 shell renders the same RTL dialogue, quest tracker,
+  interact prompt and inventory grid from `file://`.
+- Template: complete playable `Top-Down Adventure` gained variables
+  `rewards`/`charge`, three items (Energy Potion, Village Blade, Vault Seal),
+  quest «کلید دره» / The Grove Key with variable + potion reward, branching
+  Village Elder dialogue with conditional key choice, and a tinted facing NPC;
+  all five templates regenerated at schema v15 through the Command Bus and
+  validate.
+- Editor/i18n: new «داستان» / Story rail panel (lazy chunk, real SVG book
+  icon) with Dialogue / Quests / Inventory tabs; NPC attach/edit on selected
+  entity, dialogue list + node/choice editors, conditions, effects, live
+  typewriter preview fa/en, dead-end/unreachable warnings, quest editor
+  (steps/reward variable+item) and inventory item editor with grid template
+  preview; human Persian/English copy added without vertical-letter issues.
+- Tests/evidence: new `stage27_commands.rs` (2 tests: item/quest/dialogue
+  add/set/undo/redo/events/schema-15 round-trip, dead-end/unreachable
+  warnings, NPC component/SetNpc boundary validation, quest bounds), new
+  `story_playtest.rs` (3 tests: facing prompt hides behind, talk/choose,
+  quest active→complete rewards via variables, item granted/used/equipped,
+  condition-gated choice, deterministic replay, StorySaveState round-trip);
+  IR/store/bridge tests and fixtures updated; workspace
+  `cargo test --workspace --all-targets` green, clippy `-D warnings`, fmt,
+  `build_wasm.sh --check` fresh; svelte-check 0 errors/0 warnings, Vitest 40
+  passed, build + budgets OK (largest JS chunk 117.1 KB gzip < 120);
+  full Playwright suite PASS including Story panel canvas share 1.00,
+  typewriter preview fa/en, node add/undo via Command Bus, inventory grid,
+  facing NPC prompt, RTL in-game dialogue, quest tracker + item use/equip,
+  exported `file://` dialogue/quest/inventory (webgl2), zero console/page
+  errors; new fa/en goldens `story-dialogue-*`, `story-inventory-*`,
+  `dialogue-*`, `inventory-*` plus refreshed goldens. No new dependencies or
+  assets (no licence records changed).
+
 ## Stage 26 — Particles and juice (2026-12-29)
 
 - Code commit `5a7b0a7`; CI run `52479364594` green (docs, Rust
@@ -1198,7 +1254,7 @@ here (+ screenshots for visual stages). Newest first.
 | 24 Platformer depth: moving platforms, slopes, dash | done | commit a65fee7, CI 52433405326 green; IR v12 wall jump/slide + dash motor fields, MovingPlatform/Crumble components, spring/water tile properties, migration 11→12, deterministic tick-based horizontal/vertical/path platforms + rider carry + crush push-out, crumble respawn, slope slide/climb, dash cooldown + no wall tunnel, ladders/water/springs, complete Tiny Platformer Level 3 Movement Lab + fa/en IR menu, inspector حس حرکت presets, 6 CC0 original sprites, 8 physics + WASM Level 3 playtest/determinism tests, 663 Playwright PASS, platformer-level3 fa/en goldens |
 | 25 Enemy AI behaviours | done | commit 9e0ddd9, CI 52454418275 green; IR v13 EnemyAi presets/waypoints/BossPattern/global difficulty + SetEnemyAi/SetAiWaypoints/SetBossPattern/SetDifficulty, migration 12→13, staggered spatial-hash perception + LOS + deterministic boss phases + difficulty scaling, ABI 14 preview+export stats, Top-Down Adventure & Tiny Platformer upgraded, Enemies panel with canvas waypoint editor and boss card stacks fa/en, 7 AI playtests + command/IR tests + Playwright/export file:// checks, enemies/boss-phases fa/en goldens |
 | 26 Particles and juice | done | commit 5a7b0a7, CI 52479364594 green; IR v14 ParticleEmitter/WeatherSettings/juice actions + SetParticleEmitter/SetSceneWeather with undo, pooled capped deterministic visual-only particles + Low tier halving + ABI 15 preview/export FX, hit-stop/shake/flash/squash/tweens, Effects panel live preview/2000-particle stress + fa/en copy, Top-Down Adventure & Tiny Platformer upgraded, 2 command + 5 effects playtests + Playwright/export file:// checks, effects/effects-weather/effects-ingame fa/en goldens |
-| 27 Dialogue, quests, inventory | not started | — |
+| 27 Dialogue, quests, inventory | done | commit ddbf749, CI 52512637245 green; IR v15 Dialogue/Quest/ItemDef/Npc + SetNpc/Add/Set/Remove story commands + warnings, ABI 16 deterministic story state (facing prompt, conditional choices, typewriter payload, quest tracker+variable rewards, inventory stacks use/equip, save contract export/import), Top-Down Adventure upgraded with Elder dialogue/quest/items, Story panel fa/en with live preview + grid, 2 command + 3 story playtests + Playwright/export file:// checks, story dialogue/inventory + in-game dialogue/inventory fa/en goldens |
 | 28 Save system, checkpoints, level map | not started | — |
 | 29 Template gallery polish + sample games pack | not started | — |
 | 30 Agent tools: full catalogue | not started | — |
