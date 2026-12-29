@@ -3,6 +3,57 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 26 — Particles and juice (2026-12-29)
+
+- Code commit `5a7b0a7`; CI run `52479364594` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v14: new `ParticlePreset` (explosion/sparkle/dust/rain/snow/
+  fireflies), `ParticleEmitter` component (preset, rate, lifetime, speed,
+  spread, size, color, gravity, low-tier-safe fields), `WeatherKind` +
+  `WeatherSettings` per scene (rain/snow/fireflies, intensity, wind,
+  visual-only flag) and juice behaviour actions `TweenTo`, `CameraShake`,
+  `HitStop`, `Flash`, `Squash`, `TweenScale`, `TweenOpacity` with bounds
+  validation; migration 13→14 in `pixia-store` and fixtures updated; typed
+  commands `SetParticleEmitter` + `SetSceneWeather` with inverse, undo/redo,
+  fa/en labels, change events and bridge DTO validation.
+- Runtime: deterministic Rust/WASM simulation adds pooled/capped particle
+  system (burst card emitter + emitter component + weather), explicit
+  visual-only flagging so gameplay hash stays unaffected, Low quality tier
+  halves particle counts, pooled entity FX (flash/squash/tween scale/opacity/
+  position), hit-stop tick freeze and camera shake; ABI 15 exposes particle
+  and FX buffers/counts plus quality and hit-stop to preview and exported
+  HTML5 shell (`data-particle-count`, `data-fx-*`, `data-frame-ms`), with
+  cost shown in the runtime overlay.
+- Templates: complete playable `Top-Down Adventure` gained a Slime Scout
+  burst emitter, sparkle pickups and rain/snow scene weather; `Tiny
+  Platformer` gained sparkle/dust burst juice, squash hit feel and snow/rain
+  scenes; all five templates migrated to schema v14 through the Command Bus
+  and validate.
+- Editor/i18n: new «افکت‌ها» / Effects rail panel with real SVG sparkle
+  icon; live canvas particle preview with preset cards, 2000-particle stress
+  toggle, High/Low quality tier switch and live cost/FPS readout, emitter
+  component add/tune on the selected entity, scene weather kind/intensity/
+  wind controls, juice cards and fa/en human copy; behaviour sentence
+  builder offers the new shake/hit-stop/flash/squash/tween action cards.
+- Tests/evidence: new stage26 command tests (2 tests: SetParticleEmitter
+  inverse/undo/redo/events/validation, SetSceneWeather schema-14 round-trip/
+  bounds/referential checks), new `effects_playtest.rs` (5 tests: burst card
+  deterministic visual-only particles, emitter+weather pooled counts and Low
+  tier halving, hit-stop freeze/resume determinism, flash/squash/tween entity
+  FX + transform, 2000-particle Low/High tick budget), IR validation/default
+  tests and prop tests updated; workspace `cargo test --workspace` green,
+  clippy `-D warnings`, fmt, `build_wasm.sh --check` fresh; svelte-check
+  0 errors/0 warnings, Vitest 40 passed, build + budgets OK; full Playwright
+  suite PASS including effects panel canvas share >= 90%, live preview paint,
+  2000-particle High/Low count + per-frame work-ms budget, emitter/weather
+  edits through the Command Bus, WASM runtime and exported `file://` game
+  particles (WebGL2), zero console/page errors; new fa/en goldens
+  `effects-{fa,en}-1280x800.png`,
+  `effects-weather-{fa,en}-1280x800.png` and
+  `effects-ingame-{fa,en}-1280x800.png`. No new dependencies or assets (no
+  licence records changed).
+
 ## Stage 25 — Enemy AI behaviours (2026-12-29)
 
 - Code commit `9e0ddd9`; CI run `52454418275` green (docs, Rust
@@ -1146,7 +1197,7 @@ here (+ screenshots for visual stages). Newest first.
 | 23 2D shooter template | done | commit 57f28cb, CI 52411483554 green; IR v11 ShooterWave/ShooterBoss + SetShooterWaves, fixed-capacity BulletPool + swept no-tunnel + team friendly-fire matrix + zero-alloc test, arena director waves/pickups/two-phase boss/hit-stop/shake/knockback/i-frames, ABI 13 aim+fire mouse/touch/gamepad, complete Arena Shooter template + fa/en UI, Rust playtests + Playwright/export file:// suite, shooter fa/en editor+template goldens |
 | 24 Platformer depth: moving platforms, slopes, dash | done | commit a65fee7, CI 52433405326 green; IR v12 wall jump/slide + dash motor fields, MovingPlatform/Crumble components, spring/water tile properties, migration 11→12, deterministic tick-based horizontal/vertical/path platforms + rider carry + crush push-out, crumble respawn, slope slide/climb, dash cooldown + no wall tunnel, ladders/water/springs, complete Tiny Platformer Level 3 Movement Lab + fa/en IR menu, inspector حس حرکت presets, 6 CC0 original sprites, 8 physics + WASM Level 3 playtest/determinism tests, 663 Playwright PASS, platformer-level3 fa/en goldens |
 | 25 Enemy AI behaviours | done | commit 9e0ddd9, CI 52454418275 green; IR v13 EnemyAi presets/waypoints/BossPattern/global difficulty + SetEnemyAi/SetAiWaypoints/SetBossPattern/SetDifficulty, migration 12→13, staggered spatial-hash perception + LOS + deterministic boss phases + difficulty scaling, ABI 14 preview+export stats, Top-Down Adventure & Tiny Platformer upgraded, Enemies panel with canvas waypoint editor and boss card stacks fa/en, 7 AI playtests + command/IR tests + Playwright/export file:// checks, enemies/boss-phases fa/en goldens |
-| 26 Particles and juice | not started | — |
+| 26 Particles and juice | done | commit 5a7b0a7, CI 52479364594 green; IR v14 ParticleEmitter/WeatherSettings/juice actions + SetParticleEmitter/SetSceneWeather with undo, pooled capped deterministic visual-only particles + Low tier halving + ABI 15 preview/export FX, hit-stop/shake/flash/squash/tweens, Effects panel live preview/2000-particle stress + fa/en copy, Top-Down Adventure & Tiny Platformer upgraded, 2 command + 5 effects playtests + Playwright/export file:// checks, effects/effects-weather/effects-ingame fa/en goldens |
 | 27 Dialogue, quests, inventory | not started | — |
 | 28 Save system, checkpoints, level map | not started | — |
 | 29 Template gallery polish + sample games pack | not started | — |
