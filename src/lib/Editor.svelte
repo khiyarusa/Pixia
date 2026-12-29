@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
   import BehaviourPanel from './BehaviourPanel.svelte';
+  import EnemyPanel from './EnemyPanel.svelte';
 
   type LazyComp = Component<Record<string, unknown>>;
   import {
@@ -83,10 +84,11 @@
     { id: 'ui', icon: 'ui' },
     { id: 'behaviour', icon: 'behaviour' },
     { id: 'sound', icon: 'sound' },
+    { id: 'enemies', icon: 'enemies' },
     { id: 'ai', icon: 'ai' },
   ] as const satisfies ReadonlyArray<{
     id: RailSection;
-    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'ai';
+    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'enemies' | 'ai';
   }>;
 
   type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
@@ -161,6 +163,7 @@
 
   let canvasApi = $state<EditorCanvasApi | null>(null);
   let activePanel = $state<RailSection | null>(null);
+  let waypointEditing = $state(false);
   let lastPanel = $state<RailSection>('scene');
   let zoom = $state(1);
   let gridVisible = $state(true);
@@ -586,6 +589,13 @@
       ? (activeScene.entities.find((entity) => entity.id === selection[0]) ?? null)
       : null,
   );
+  const selectedEntityAny = $derived<EntityDto | null>(
+    selection.length === 1 && project
+      ? (project.scenes
+          .flatMap((scene) => scene.entities)
+          .find((entity) => entity.id === selection[0]) ?? null)
+      : null,
+  );
   const selectedTransform = $derived<TransformDto | null>(
     selectedEntity
       ? (selectedEntity.components.find(
@@ -706,7 +716,9 @@
     projectReady = true;
 
     const scene = snap.project.scenes[0];
-    const entityIds = new Set(scene?.entities.map((entity) => entity.id) ?? []);
+    const entityIds = new Set(
+      snap.project.scenes.flatMap((item) => item.entities.map((entity) => entity.id)),
+    );
     selection = selection.filter((id) => entityIds.has(id));
     if (
       activeLayerId === null ||
@@ -1629,6 +1641,7 @@
     {agentCursor}
     {animationPreview}
     showCameraFrame={activePanel === 'scene'}
+    waypointEditing={activePanel === 'enemies' && waypointEditing}
     onChangeSelection={(ids) => {
       selection = ids;
     }}
@@ -2686,6 +2699,23 @@
             onApply={applyCommands}
           ></SoundPanelComp>
         {/if}
+      {:else if lastPanel === 'enemies'}
+        {#if project}
+          <EnemyPanel
+            {lang}
+            {project}
+            selectedEntityId={selectedEntityAny?.id ?? null}
+            activeSceneId={activeScene?.id ?? null}
+            {waypointEditing}
+            onWaypointEditing={(value: boolean) => {
+              waypointEditing = value;
+            }}
+            onSelectEntity={(id: number) => {
+              selection = [id];
+            }}
+            onApply={applyCommands}
+          />
+        {/if}
       {:else if lastPanel === 'ai'}
         {#if project}
           {#if AgentPanelComp}
@@ -3157,6 +3187,18 @@
     width: 2px;
     border-radius: var(--pill);
     background: var(--info);
+  }
+
+  .rail-btn[data-section='enemies'] {
+    color: #ffd9a0;
+  }
+
+  .rail-btn[data-section='enemies'].active {
+    color: #ffd166;
+  }
+
+  .rail-btn[data-section='enemies'].active::before {
+    background: #ffd166;
   }
 
   .rail-btn[data-section='ai'] {

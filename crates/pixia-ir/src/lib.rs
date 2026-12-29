@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 12;
+pub const SCHEMA_VERSION: u32 = 13;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -131,6 +131,16 @@ pub struct Project {
     pub shooter_waves: Vec<ShooterWave>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shooter_boss: Option<ShooterBoss>,
+    /// Global template difficulty multiplier (stage 25, 0.25..=3.0).
+    #[serde(
+        default = "default_difficulty",
+        skip_serializing_if = "is_default_difficulty"
+    )]
+    pub difficulty: f32,
+}
+
+fn is_default_difficulty(value: &f32) -> bool {
+    *value == 1.0
 }
 
 impl Default for Project {
@@ -160,6 +170,7 @@ impl Project {
             runner_chunks: Vec::new(),
             shooter_waves: Vec::new(),
             shooter_boss: None,
+            difficulty: 1.0,
         }
     }
 
@@ -190,6 +201,13 @@ impl Project {
         }
         if self.name.trim().is_empty() {
             return Err(ValidationError::EmptyProjectName);
+        }
+        if !self.difficulty.is_finite() || !(0.25..=3.0).contains(&self.difficulty) {
+            return Err(ValidationError::InvalidComponent {
+                entity: Id(0),
+                path: "difficulty".to_string(),
+                reason: "global difficulty must be between 0.25 and 3".to_string(),
+            });
         }
         let audio = &self.audio;
         let audio_ok = [
@@ -1172,7 +1190,15 @@ impl Project {
                         }
                     }
                     last_kind = Some(kind);
-                    validate_component(entity.id, component, &asset_ids, &variable_ids)?;
+                    validate_component(
+                        entity.id,
+                        component,
+                        &asset_ids,
+                        &variable_ids,
+                        &scene_ids,
+                        &numeric_variables,
+                        &entity_ids,
+                    )?;
                 }
                 if !kinds.contains(&ComponentKind::Transform) {
                     return Err(ValidationError::MissingTransform(entity.id));
@@ -1509,6 +1535,9 @@ fn validate_component(
     component: &Component,
     asset_ids: &BTreeSet<Id>,
     variable_ids: &BTreeSet<Id>,
+    scene_ids: &BTreeSet<Id>,
+    numeric_variables: &BTreeSet<Id>,
+    entity_ids: &BTreeSet<Id>,
 ) -> Result<(), ValidationError> {
     match component {
         Component::Transform(c) => {
@@ -1712,6 +1741,125 @@ fn validate_component(
                     path: "soundEmitter.volume".to_string(),
                     reason: "must be between 0 and 1".to_string(),
                 });
+            }
+        }
+        Component::EnemyAi(c) => {
+            finite(entity, "enemyAi.perceptionRadius", c.perception_radius)?;
+            if !(0.0..=1600.0).contains(&c.perception_radius) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "enemyAi.perceptionRadius".to_string(),
+                    reason: "must be between 0 and 1600".to_string(),
+                });
+            }
+            finite(entity, "enemyAi.speed", c.speed)?;
+            if !(0.0..=2000.0).contains(&c.speed) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "enemyAi.speed".to_string(),
+                    reason: "must be between 0 and 2000".to_string(),
+                });
+            }
+            finite(entity, "enemyAi.difficulty", c.difficulty)?;
+            if !(0.25..=3.0).contains(&c.difficulty) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "enemyAi.difficulty".to_string(),
+                    reason: "must be between 0.25 and 3".to_string(),
+                });
+            }
+            finite(entity, "enemyAi.attackRange", c.attack_range)?;
+            if !(0.0..=800.0).contains(&c.attack_range) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "enemyAi.attackRange".to_string(),
+                    reason: "must be between 0 and 800".to_string(),
+                });
+            }
+            if !(1..=600).contains(&c.attack_cooldown_ticks) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "enemyAi.attackCooldownTicks".to_string(),
+                    reason: "must be between 1 and 600".to_string(),
+                });
+            }
+            finite(entity, "enemyAi.projectileSpeed", c.projectile_speed)?;
+            if !(0.0..=4000.0).contains(&c.projectile_speed) {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "enemyAi.projectileSpeed".to_string(),
+                    reason: "must be between 0 and 4000".to_string(),
+                });
+            }
+            if let Some(projectile) = c.projectile {
+                if !entity_ids.contains(&projectile) {
+                    return Err(ValidationError::InvalidComponent {
+                        entity,
+                        path: "enemyAi.projectile".to_string(),
+                        reason: format!("projectile entity {projectile} does not exist"),
+                    });
+                }
+            }
+            if c.waypoints.len() > 16 {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "enemyAi.waypoints".to_string(),
+                    reason: "at most 16 waypoints are allowed".to_string(),
+                });
+            }
+            for waypoint in &c.waypoints {
+                finite(entity, "enemyAi.waypoints.x", waypoint.x)?;
+                finite(entity, "enemyAi.waypoints.y", waypoint.y)?;
+            }
+        }
+        Component::BossPattern(c) => {
+            if c.phases.is_empty() || c.phases.len() > 6 {
+                return Err(ValidationError::InvalidComponent {
+                    entity,
+                    path: "bossPattern.phases".to_string(),
+                    reason: "boss needs between 1 and 6 phases".to_string(),
+                });
+            }
+            let mut previous = 1.01_f32;
+            for phase in &c.phases {
+                if phase.name.trim().is_empty() || phase.name.len() > 60 {
+                    return Err(ValidationError::InvalidComponent {
+                        entity,
+                        path: "bossPattern.phases.name".to_string(),
+                        reason: "phase name must not be empty or too long".to_string(),
+                    });
+                }
+                if !phase.hp_ratio.is_finite()
+                    || phase.hp_ratio <= 0.0
+                    || phase.hp_ratio > 1.0
+                    || phase.hp_ratio >= previous
+                {
+                    return Err(ValidationError::InvalidComponent {
+                        entity,
+                        path: "bossPattern.phases.hpRatio".to_string(),
+                        reason: "phase thresholds must be finite, descending and in (0, 1]"
+                            .to_string(),
+                    });
+                }
+                previous = phase.hp_ratio;
+                if !(1..=600).contains(&phase.interval_ticks) {
+                    return Err(ValidationError::InvalidComponent {
+                        entity,
+                        path: "bossPattern.phases.intervalTicks".to_string(),
+                        reason: "phase interval must be between 1 and 600".to_string(),
+                    });
+                }
+                for (index, card) in phase.cards.iter().enumerate() {
+                    validate_behaviour_card(
+                        entity,
+                        index,
+                        card,
+                        scene_ids,
+                        variable_ids,
+                        numeric_variables,
+                        entity_ids,
+                    )?;
+                }
             }
         }
         Component::Tag(c) => {
@@ -2071,5 +2219,170 @@ mod tests {
             component.set_field("x", &FieldValue::Bool(true)),
             Err(FieldError::TypeMismatch { .. })
         ));
+    }
+
+    #[test]
+    fn stage25_enemy_ai_and_boss_validation_bounds() {
+        let mut project = sample_project();
+        let entity_id = project.scenes[0].entities[0].id;
+        let projectile_id = project.allocate_id();
+        let mut projectile = Entity::new(projectile_id, "Bolt", Transform::default());
+        projectile.components.push(Component::Body(Body::default()));
+        project.scenes[0].entities.push(projectile);
+        let entity = &mut project.scenes[0].entities[0];
+        entity.components.push(Component::EnemyAi(EnemyAi {
+            preset: AiPreset::Chase,
+            projectile: Some(projectile_id),
+            waypoints: vec![AiWaypoint { x: 10.0, y: 20.0 }],
+            ..EnemyAi::default()
+        }));
+        entity.components.push(Component::BossPattern(BossPattern {
+            phases: vec![
+                BossPhase {
+                    name: "One".into(),
+                    hp_ratio: 1.0,
+                    interval_ticks: 30,
+                    cards: Vec::new(),
+                },
+                BossPhase {
+                    name: "Two".into(),
+                    hp_ratio: 0.5,
+                    interval_ticks: 20,
+                    cards: Vec::new(),
+                },
+            ],
+        }));
+        project.validate().unwrap();
+
+        // Global difficulty bounds.
+        let mut bad = project.clone();
+        bad.difficulty = 3.5;
+        assert!(matches!(
+            bad.validate(),
+            Err(ValidationError::InvalidComponent { .. })
+        ));
+        let mut bad = project.clone();
+        bad.difficulty = f32::NAN;
+        assert!(bad.validate().is_err());
+
+        // EnemyAi bounds and referential integrity.
+        let mutations: [fn(&mut EnemyAi); 9] = [
+            |ai: &mut EnemyAi| ai.perception_radius = -1.0,
+            |ai: &mut EnemyAi| ai.speed = 5000.0,
+            |ai: &mut EnemyAi| ai.difficulty = 0.1,
+            |ai: &mut EnemyAi| ai.attack_range = 900.0,
+            |ai: &mut EnemyAi| ai.attack_cooldown_ticks = 0,
+            |ai: &mut EnemyAi| ai.projectile_speed = 5000.0,
+            |ai: &mut EnemyAi| ai.projectile = Some(Id(9999)),
+            |ai: &mut EnemyAi| ai.waypoints = vec![AiWaypoint { x: 0.0, y: 0.0 }; 17],
+            |ai: &mut EnemyAi| {
+                ai.waypoints = vec![AiWaypoint {
+                    x: f32::INFINITY,
+                    y: 0.0,
+                }]
+            },
+        ];
+        for mutate in mutations {
+            let mut bad = project.clone();
+            match bad.scenes[0].entities[0]
+                .components
+                .iter_mut()
+                .find(|component| matches!(component, Component::EnemyAi(_)))
+                .unwrap()
+            {
+                Component::EnemyAi(ai) => mutate(ai),
+                _ => unreachable!(),
+            }
+            assert!(bad.validate().is_err(), "invalid EnemyAi must be rejected");
+        }
+
+        // BossPattern needs 1..=6 phases with strictly descending hp ratios.
+        for phases in [
+            Vec::new(),
+            vec![BossPhase::default(); 7],
+            vec![
+                BossPhase {
+                    name: "Low".into(),
+                    hp_ratio: 0.4,
+                    ..BossPhase::default()
+                },
+                BossPhase {
+                    name: "High".into(),
+                    hp_ratio: 0.8,
+                    ..BossPhase::default()
+                },
+            ],
+            vec![BossPhase {
+                name: "  ".into(),
+                hp_ratio: 1.0,
+                ..BossPhase::default()
+            }],
+            vec![BossPhase {
+                name: "Bad".into(),
+                hp_ratio: 1.5,
+                ..BossPhase::default()
+            }],
+        ] {
+            let mut bad = project.clone();
+            match bad.scenes[0].entities[0]
+                .components
+                .iter_mut()
+                .find(|component| matches!(component, Component::BossPattern(_)))
+                .unwrap()
+            {
+                Component::BossPattern(pattern) => pattern.phases = phases,
+                _ => unreachable!(),
+            }
+            assert!(
+                bad.validate().is_err(),
+                "invalid BossPattern must be rejected"
+            );
+        }
+        let _ = entity_id;
+    }
+
+    #[test]
+    fn stage25_enemy_ai_and_boss_defaults_are_backwards_compatible() {
+        let project = sample_project();
+        let mut value = serde_json::to_value(&project).unwrap();
+        // Global difficulty defaults to 1.0 when omitted.
+        value.as_object_mut().unwrap().remove("difficulty");
+        let parsed: Project = serde_json::from_value(value).unwrap();
+        assert_eq!(parsed.difficulty, 1.0);
+        assert!(!serde_json::to_string(&project)
+            .unwrap()
+            .contains("\"difficulty\""));
+
+        // New components accept missing optional/tuning fields with defaults.
+        let ai: Component = serde_json::from_str(r#"{"type":"enemyAi","preset":"shoot"}"#).unwrap();
+        let Component::EnemyAi(ai) = ai else {
+            panic!("enemyAi component");
+        };
+        assert_eq!(ai.preset, AiPreset::Shoot);
+        assert_eq!(ai.perception_radius, 180.0);
+        assert_eq!(ai.speed, 60.0);
+        assert_eq!(ai.difficulty, 1.0);
+        assert_eq!(ai.attack_range, 32.0);
+        assert_eq!(ai.attack_cooldown_ticks, 60);
+        assert_eq!(ai.projectile_speed, 220.0);
+        assert!(ai.line_of_sight);
+        assert!(ai.waypoints.is_empty());
+
+        let boss: Component = serde_json::from_str(
+            r#"{"type":"bossPattern","phases":[{"name":"Start","hpRatio":1.0}]}"#,
+        )
+        .unwrap();
+        let Component::BossPattern(boss) = boss else {
+            panic!("bossPattern component");
+        };
+        assert_eq!(boss.phases.len(), 1);
+        assert_eq!(boss.phases[0].interval_ticks, 45);
+        assert!(boss.phases[0].cards.is_empty());
+
+        assert_eq!(AiPreset::parse("flee"), Some(AiPreset::Flee));
+        assert_eq!(AiPreset::parse("dance"), None);
+        for preset in AiPreset::ALL {
+            assert_eq!(AiPreset::parse(preset.as_str()), Some(preset));
+        }
     }
 }

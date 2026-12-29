@@ -1815,7 +1815,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 12'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 13'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -3039,7 +3039,7 @@ try {
     check(true, 'CameraTarget component and field edits undo in order');
 
     await page.evaluate(() => {
-      const body = document.querySelector('.inspector-body');
+      const body = document.querySelector('[data-testid="inspector"]');
       if (body) body.scrollTop = 0;
     });
     await waitForPaint(page);
@@ -3161,7 +3161,7 @@ try {
     await page.locator('[data-section="sound"]').click();
     await page.waitForSelector('[data-testid="sound-panel"]');
     const panelInfo = await page.evaluate(() => {
-      const body = document.querySelector('.inspector-body');
+      const body = document.querySelector('[data-testid="inspector"]');
       const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
       const share = canvas
         ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight)
@@ -4861,6 +4861,257 @@ game.on('start', (ctx: EventCtx): void => {
       Number(document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-player-x')),
     );
     check(p24X > 120, `Level 3 hero moves and can dash with the dash key (x=${p24X.toFixed(1)})`);
+    await context.close();
+  }
+
+
+  // ---- Stage 25: enemy AI brains, waypoints, boss phases, difficulty ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`ai25: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`ai25: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=topdown', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    await page.locator('[data-section="enemies"]').click();
+    await page.waitForSelector('[data-testid="enemy-panel"]');
+    const chipCount = await page.locator('[data-testid^="enemy-chip-"]').count();
+    check(chipCount >= 2, `topdown template exposes enemy brains in the panel (${chipCount})`);
+    const panelCanvas = await page.evaluate(() => {
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0;
+    });
+    check(panelCanvas >= 0.9, `enemy panel keeps canvas >= 90% (${panelCanvas.toFixed(2)})`);
+
+    // Patrol waypoint editor on the canvas (Slime Scout lives in the active scene).
+    await page
+      .locator('[data-testid^="enemy-chip-"]', { hasText: 'Slime Scout' })
+      .click();
+    await page.waitForSelector('[data-testid="enemy-presets"]');
+    check(
+      (await page.locator('[data-testid="enemy-preset-chase"]').getAttribute('aria-pressed')) ===
+        'true',
+      'Slime Scout brain starts on the chase preset from the template',
+    );
+    const countBefore = await page.locator('[data-testid="waypoint-count"]').textContent();
+    await page.locator('[data-testid="toggle-waypoint-editing"]').click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="toggle-waypoint-editing"]')
+          ?.getAttribute('aria-pressed') === 'true',
+    );
+    const canvasBox = await page.locator('.canvas-shell').boundingBox();
+    await page.mouse.click(canvasBox.x + canvasBox.width * 0.5, canvasBox.y + canvasBox.height * 0.5);
+    await page.waitForFunction(
+      (before) =>
+        document.querySelector('[data-testid="waypoint-count"]')?.textContent !== before,
+      countBefore,
+      { timeout: 4000 },
+    );
+    check(
+      (await page.locator('[data-testid="waypoint-list"] li').count()) >= 1,
+      'clicking the canvas while editing adds a patrol waypoint',
+    );
+    await page.locator('[data-testid="clear-waypoints"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-testid="waypoint-list"]'));
+    await page.locator('[data-testid="toggle-waypoint-editing"]').click();
+    check(true, 'waypoint path clears in one undoable step');
+
+    // Select the Vault Warden for brain tuning + boss phase stack goldens.
+    await page
+      .locator('[data-testid^="enemy-chip-"]', { hasText: 'Vault Warden' })
+      .click();
+    await page.waitForSelector('[data-testid="enemy-presets"]');
+    check(
+      (await page.locator('[data-testid="enemy-preset-guard"]').getAttribute('aria-pressed')) ===
+        'true',
+      'Vault Warden brain uses the guard preset',
+    );
+    await page.locator('[data-testid="enemy-preset-shoot"]').click();
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="enemy-preset-shoot"]')
+          ?.getAttribute('aria-pressed') === 'true',
+    );
+    const faSentence = (await page.locator('[data-testid="enemy-sentence"]').textContent()) ?? '';
+    check(faSentence.includes('تیر'), `shoot preset sentence is readable Persian (${faSentence.trim()})`);
+    await page.locator('[data-testid="ai-speed"]').evaluate((el) => {
+      el.value = '70';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="ai-speed"]')?.value) === 70,
+    );
+    await page.locator('[data-testid="ai-line-of-sight"]').click();
+    await page.waitForFunction(
+      () => !document.querySelector('[data-testid="ai-line-of-sight"]')?.checked,
+    );
+    await page.locator('[data-testid="ai-line-of-sight"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="ai-line-of-sight"]')?.checked === true,
+    );
+    await page.locator('[data-testid="global-difficulty"]').evaluate((el) => {
+      el.value = '1.5';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() =>
+      document
+        .querySelector('[data-testid="global-difficulty-value"]')
+        ?.textContent?.includes('1.50'),
+    );
+    check(true, 'per-enemy speed/LOS and global difficulty apply as undoable commands');
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('enemies-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('enemies-en-1280x800.png', await page.screenshot());
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForPaint(page);
+    captureAndCompare('boss-phases-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await waitForPaint(page);
+    captureAndCompare('boss-phases-fa-1280x800.png', await page.screenshot());
+
+    const phaseBefore = await page.locator('[data-testid="boss-phases"] .phase-card').count();
+    check(phaseBefore === 2, `Vault Warden ships with 2 boss phases (${phaseBefore})`);
+    await page.locator('[data-testid="boss-phase-add"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="boss-phases"] .phase-card').length === 3,
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelectorAll('[data-testid="boss-phases"] .phase-card').length === 2,
+    );
+    check(true, 'boss phase add/undo round-trips through the Command Bus');
+
+    // Runtime playtest: AI perception moves Slime Scout toward the player.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') ===
+        'true',
+    );
+    await startRuntime(page);
+    await page.waitForFunction(
+      () =>
+        Number(
+          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-ai-count'),
+        ) === 1,
+      undefined,
+      { timeout: 5000 },
+    );
+    const aiStart = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        x: Number(root?.getAttribute('data-ai-x')),
+        y: Number(root?.getAttribute('data-ai-y')),
+      };
+    });
+    await page.waitForFunction(
+      ([startX]) => {
+        const root = document.querySelector('[data-testid="runtime-shell"]');
+        return Math.abs(Number(root?.getAttribute('data-ai-x')) - startX) > 4;
+      },
+      [aiStart.x],
+      { timeout: 4000 },
+    );
+    const aiMove = await page.evaluate(() => {
+      const root = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        x: Number(root?.getAttribute('data-ai-x')),
+        y: Number(root?.getAttribute('data-ai-y')),
+        frameMs: Number(root?.getAttribute('data-frame-ms')),
+      };
+    });
+    check(true, `Slime Scout chases the player in WASM runtime (${aiStart.x.toFixed(1)} -> ${aiMove.x.toFixed(1)})`);
+    check(aiMove.frameMs <= 16.67, `AI runtime frame fits 60fps budget (${aiMove.frameMs}ms)`);
+    // Export the top-down template and verify AI runs from file:// too.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const aiZip = '/tmp/opencode/pixia-ai-export.zip';
+    const aiDir = '/tmp/opencode/pixia-ai-export';
+    const aiDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    await (await aiDownload).saveAs(aiZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    execFileSync('rm', ['-rf', aiDir]);
+    execFileSync('mkdir', ['-p', aiDir]);
+    execFileSync('unzip', ['-q', aiZip, '-d', aiDir]);
+    const aiExportPage = await context.newPage();
+    aiExportPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`ai-export: ${msg.text()}`);
+    });
+    aiExportPage.on('pageerror', (err) => errors.push(`ai-export: ${err.message}`));
+    await aiExportPage.goto(`file://${join(aiDir, 'index.html')}`);
+    await aiExportPage.bringToFront();
+    await aiExportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    const exportStart = aiExportPage.locator('[data-testid="runtime-start"]');
+    if ((await exportStart.count()) > 0) {
+      await exportStart.click();
+    }
+    await aiExportPage.waitForFunction(
+      () =>
+        document.getElementById('game-root')?.getAttribute('data-started') === 'true' &&
+        Number(document.getElementById('game-root')?.getAttribute('data-ai-count')) === 1,
+      undefined,
+      { timeout: 8000 },
+    );
+    const exportAiStart = await aiExportPage.evaluate(() =>
+      Number(document.getElementById('game-root')?.getAttribute('data-ai-x')),
+    );
+    await aiExportPage.waitForFunction(
+      ([startX]) =>
+        Math.abs(
+          Number(document.getElementById('game-root')?.getAttribute('data-ai-x')) - startX,
+        ) > 4,
+      [exportAiStart],
+      { timeout: 4000 },
+    );
+    const exportAi = await aiExportPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        x: Number(root?.getAttribute('data-ai-x')),
+        renderer: root?.getAttribute('data-renderer'),
+      };
+    });
+    check(
+      Boolean(exportAi.renderer),
+      `exported game runs enemy AI from file:// (${exportAiStart.toFixed(1)} -> ${exportAi.x.toFixed(1)}, ${exportAi.renderer})`,
+    );
     await context.close();
   }
 

@@ -1,7 +1,8 @@
 export type Lang = 'fa' | 'en';
 export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
-export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'ai';
+export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'enemies' | 'ai';
+export type AiPresetId = 'patrol' | 'chase' | 'flee' | 'guard' | 'shoot' | 'leap';
 export type SynthPresetId = 'jump' | 'coin' | 'hit' | 'explosion' | 'powerup' | 'laser' | 'click' | 'step' | 'checkpoint' | 'select';
 export type ToolId = 'select' | 'brush' | 'fill' | 'rect' | 'eraser' | 'eyedropper';
 export type BehaviourTriggerId =
@@ -108,6 +109,63 @@ export interface BehaviourUiCopy {
   codeNoScript: string;
   triggers: Record<BehaviourTriggerId, string>;
   actions: Record<BehaviourActionId, string>;
+}
+
+export interface EnemyUiCopy {
+  title: string;
+  subtitle: string;
+  globalDifficulty: string;
+  difficultyHint: string;
+  brainsTitle: string;
+  noEnemy: string;
+  addBrain: string;
+  addBoss: string;
+  selectedHint: string;
+  presetTitle: string;
+  presetHint: string;
+  presets: Record<AiPresetId, string>;
+  sentences: Record<AiPresetId, string>;
+  tuningTitle: string;
+  perception: string;
+  speed: string;
+  enemyDifficulty: string;
+  attackRange: string;
+  cooldown: string;
+  projectileSpeed: string;
+  lineOfSight: string;
+  projectile: string;
+  none: string;
+  waypointsTitle: string;
+  waypointsHint: string;
+  waypointEdit: string;
+  waypointDone: string;
+  waypointClear: string;
+  waypointCount: string;
+  bossTitle: string;
+  bossHint: string;
+  phaseName: string;
+  phaseHp: string;
+  phaseInterval: string;
+  addPhase: string;
+  removePhase: string;
+  addBossCard: string;
+  removeCard: string;
+  action: string;
+  targetEntity: string;
+  seconds: string;
+  speedValue: string;
+  strength: string;
+  duration: string;
+  spread: string;
+  clip: string;
+  volume: string;
+  actions: Record<
+    'shootAtPlayer' | 'spawn' | 'playSound' | 'wait' | 'patrol' | 'chasePlayer' | 'cameraShake',
+    string
+  >;
+  applyFailed: string;
+  difficultyLabel: string;
+  waypointHintCanvas: string;
 }
 
 export interface ChoiceCopy {
@@ -582,6 +640,7 @@ export interface EditorCopy {
   motorFeel: string;
   motorPresets: Record<'snappy' | 'floaty' | 'heavy', string>;
   behaviourUi: BehaviourUiCopy;
+  enemyUi: EnemyUiCopy;
 }
 
 export interface Copy {
@@ -699,6 +758,7 @@ export const COPY: Record<Lang, Copy> = {
         ui: 'چیدمان',
         behaviour: 'رفتار',
         sound: 'صدا',
+        enemies: 'دشمن',
         ai: 'دستیار',
       },
       panels: {
@@ -708,6 +768,7 @@ export const COPY: Record<Lang, Copy> = {
         behaviour: 'با کارت‌های «وقتی … آن‌وقت» بدون کد به بازی‌ت منطق بده.',
         sound: 'صدا، موسیقی و افکت‌های بازی رو تنظیم کن و افکت تازه بساز.',
         ui: 'منوها و نوار بازی رو بدون کد بچین: متن، دکمه، نوار و متغیر.',
+        enemies: 'به هر دشمن یک مغز بده: گشت، تعقیب، فرار، نگهبانی، تیراندازی یا جهش؛ مسیر گشت و مراحل رئیس رو هم همین‌جا بچین.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
       },
       uiUi: {
@@ -1170,6 +1231,81 @@ export const COPY: Record<Lang, Copy> = {
       emitterVolume: 'بلندی صدا',
       emitterLoop: 'حلقه‌ای',
       emitterSpatial: 'جهت‌دار نسبت به دوربین',
+      enemyUi: {
+        title: 'مغز دشمن‌ها',
+        subtitle: 'به هر دشمن یک الگوی رفتاری بده، عددها رو تنظیم کن و مسیر گشتش رو روی صحنه بکش.',
+        globalDifficulty: 'سختی کل بازی',
+        difficultyHint: 'روی سرعت و فاصلهٔ حملهٔ همهٔ دشمن‌ها ضرب می‌شه.',
+        brainsTitle: 'دشمن‌های صحنه',
+        noEnemy: 'یکی از دشمن‌های صحنه رو انتخاب کن تا مغزش رو تنظیم کنی.',
+        addBrain: 'افزودن مغز به انتخاب',
+        addBoss: 'افزودن الگوی رئیس',
+        selectedHint: 'انتخاب فعلی: {name}',
+        presetTitle: 'الگوی رفتاری',
+        presetHint: 'یکی رو انتخاب کن؛ جملهٔ زیرش رفتارش رو توضیح می‌ده.',
+        presets: {
+          patrol: 'گشت',
+          chase: 'تعقیب',
+          flee: 'فرار',
+          guard: 'نگهبانی',
+          shoot: 'تیراندازی',
+          leap: 'جهش',
+        },
+        sentences: {
+          patrol: 'بین نقطه‌های مسیر گشت می‌زنه؛ تا شعاع {radius} بازیکن رو دید، دنبالش می‌ره.',
+          chase: 'بازیکن رو تا شعاع {radius} می‌بینه و با سرعت {speed} دنبالش می‌کنه.',
+          flee: 'از بازیکن توی شعاع {radius} فرار می‌کنه.',
+          guard: 'دور خونه‌اش نگهبانی می‌ده و تا بازیکن نزدیک نشده برمی‌گرده.',
+          shoot: 'توی شعاع {radius} و برد {range} تیر می‌زنه؛ هر {cooldown} تیک یک تیر.',
+          leap: 'با دیدن بازیکن توی شعاع {radius} می‌پره و حمله می‌کنه.',
+        },
+        tuningTitle: 'عددها',
+        perception: 'شعاع دید',
+        speed: 'سرعت',
+        enemyDifficulty: 'سختی این دشمن',
+        attackRange: 'برد حمله',
+        cooldown: 'فاصلهٔ تیرها (تیک)',
+        projectileSpeed: 'سرعت تیر',
+        lineOfSight: 'دیوار جلوی دید رو بگیره',
+        projectile: 'تیر',
+        none: 'بدون تیر',
+        waypointsTitle: 'مسیر گشت',
+        waypointsHint: 'روی دکمهٔ ویرایش بزن و روی صحنه کلیک کن تا نقطه‌های مسیر اضافه بشن.',
+        waypointEdit: 'ویرایش مسیر روی صحنه',
+        waypointDone: 'تمام شد',
+        waypointClear: 'پاک کردن مسیر',
+        waypointCount: '{n} نقطه',
+        bossTitle: 'مراحل رئیس',
+        bossHint: 'هر مرحله یک دسته کارت داره که با پایین اومدن جان رئیس عوض می‌شه؛ کارت‌ها به‌ترتیب اجرا می‌شن.',
+        phaseName: 'نام مرحله',
+        phaseHp: 'سقف جان',
+        phaseInterval: 'فاصلهٔ کارت‌ها (تیک)',
+        addPhase: 'افزودن مرحله',
+        removePhase: 'برداشتن مرحله',
+        addBossCard: 'افزودن کارت',
+        removeCard: 'برداشتن',
+        action: 'کار',
+        targetEntity: 'هدف',
+        seconds: 'ثانیه',
+        speedValue: 'سرعت',
+        strength: 'شدت',
+        duration: 'مدت',
+        spread: 'پراکندگی',
+        clip: 'نام صدا',
+        volume: 'بلندی',
+        actions: {
+          shootAtPlayer: 'شلیک به بازیکن',
+          spawn: 'ساختن موجودیت',
+          playSound: 'پخش صدا',
+          wait: 'صبر',
+          patrol: 'گشت',
+          chasePlayer: 'تعقیب بازیکن',
+          cameraShake: 'لرزش دوربین',
+        },
+        applyFailed: 'این تغییر اعمال نشد.',
+        difficultyLabel: 'سختی',
+        waypointHintCanvas: 'با کلیک روی صحنه نقطه اضافه کن.',
+      },
       soundUi: {
         title: 'صدا و موسیقی',
         subtitle: 'صدای بازی رو همین‌جا تنظیم کن؛ هر تغییر با یک واگرد برمی‌گرده.',
@@ -1405,6 +1541,7 @@ export const COPY: Record<Lang, Copy> = {
         ui: 'Layout',
         behaviour: 'Behaviour',
         sound: 'Sound',
+        enemies: 'Enemies',
         ai: 'Assistant',
       },
       panels: {
@@ -1414,6 +1551,7 @@ export const COPY: Record<Lang, Copy> = {
         behaviour: 'Give your game logic with When/Then cards — no code.',
         sound: 'Tune game audio and craft new sound effects.',
         ui: 'Lay out menus and HUD without code: text, buttons, bars and variables.',
+        enemies: 'Give each enemy a brain — patrol, chase, flee, guard, shoot or leap — plus patrol path hints and boss phases.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
       },
       comingSoon: 'Coming soon',
@@ -1876,6 +2014,81 @@ export const COPY: Record<Lang, Copy> = {
       emitterVolume: 'Volume',
       emitterLoop: 'Looping',
       emitterSpatial: 'Spatial (pans with camera)',
+      enemyUi: {
+        title: 'Enemy brains',
+        subtitle: 'Give each enemy a behaviour recipe, tune the numbers and draw its patrol path on the canvas.',
+        globalDifficulty: 'Whole-game difficulty',
+        difficultyHint: 'Multiplies speed and attack timing for every enemy.',
+        brainsTitle: 'Scene enemies',
+        noEnemy: 'Pick an enemy on the canvas to tune its brain.',
+        addBrain: 'Add brain to selection',
+        addBoss: 'Add boss pattern',
+        selectedHint: 'Selected: {name}',
+        presetTitle: 'Behaviour recipe',
+        presetHint: 'Pick one — the sentence explains what it does.',
+        presets: {
+          patrol: 'Patrol',
+          chase: 'Chase',
+          flee: 'Flee',
+          guard: 'Guard',
+          shoot: 'Shoot',
+          leap: 'Leap',
+        },
+        sentences: {
+          patrol: 'Walks between waypoints; when the player enters radius {radius} it gives chase.',
+          chase: 'Sees the player within radius {radius} and chases at speed {speed}.',
+          flee: 'Runs away from the player inside radius {radius}.',
+          guard: 'Guards its home spot and returns after the player leaves.',
+          shoot: 'Fires at the player within radius {radius} and range {range}, one shot every {cooldown} ticks.',
+          leap: 'Leaps at the player inside radius {radius} for a fast strike.',
+        },
+        tuningTitle: 'Tuning',
+        perception: 'Perception radius',
+        speed: 'Speed',
+        enemyDifficulty: 'This enemy difficulty',
+        attackRange: 'Attack range',
+        cooldown: 'Shot interval (ticks)',
+        projectileSpeed: 'Projectile speed',
+        lineOfSight: 'Walls block sight',
+        projectile: 'Projectile',
+        none: 'No projectile',
+        waypointsTitle: 'Patrol path',
+        waypointsHint: 'Turn on canvas editing, then click the scene to add waypoints.',
+        waypointEdit: 'Edit path on canvas',
+        waypointDone: 'Done',
+        waypointClear: 'Clear path',
+        waypointCount: '{n} points',
+        bossTitle: 'Boss phases',
+        bossHint: 'Each phase is a card stack that activates as boss health drops; cards run in order.',
+        phaseName: 'Phase name',
+        phaseHp: 'Health cap',
+        phaseInterval: 'Card interval (ticks)',
+        addPhase: 'Add phase',
+        removePhase: 'Remove phase',
+        addBossCard: 'Add card',
+        removeCard: 'Remove',
+        action: 'Action',
+        targetEntity: 'Target',
+        seconds: 'Seconds',
+        speedValue: 'Speed',
+        strength: 'Strength',
+        duration: 'Duration',
+        spread: 'Spread',
+        clip: 'Sound clip',
+        volume: 'Volume',
+        actions: {
+          shootAtPlayer: 'Shoot at player',
+          spawn: 'Spawn entity',
+          playSound: 'Play sound',
+          wait: 'Wait',
+          patrol: 'Patrol',
+          chasePlayer: 'Chase player',
+          cameraShake: 'Camera shake',
+        },
+        applyFailed: 'That change was not applied.',
+        difficultyLabel: 'Difficulty',
+        waypointHintCanvas: 'Click the canvas to add a waypoint.',
+      },
       soundUi: {
         title: 'Sound & music',
         subtitle: 'Tune the game audio here; every change is one Undo step.',

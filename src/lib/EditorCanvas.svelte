@@ -19,6 +19,7 @@
   import type {
     ChangeEventDto,
     CommandDto,
+    EnemyAiDto,
     EntityDto,
     ProjectDto,
     SceneDto,
@@ -73,6 +74,7 @@
       anchorEntityId: number | null;
     } | null;
     showCameraFrame?: boolean;
+    waypointEditing?: boolean;
   }
 
   let {
@@ -95,6 +97,7 @@
     agentCursor = null,
     animationPreview = null,
     showCameraFrame = false,
+    waypointEditing = false,
   }: Props = $props();
 
   const labels = $derived(COPY[lang].editor);
@@ -1014,6 +1017,45 @@
       lines.push({ x1, y1: y2, x2, y2: y1, color: c, alpha: 0.9 });
     }
 
+    // Waypoint patrol path hints for the selected enemy brain (stage 25).
+    if (selection.length === 1) {
+      const selected = scene.entities.find((entity) => entity.id === selection[0]);
+      const ai = selected?.components.find(
+        (component): component is EnemyAiDto => component.type === 'enemyAi',
+      );
+      const transform = selected?.components.find(
+        (component): component is TransformDto => component.type === 'transform',
+      );
+      if (ai?.waypoints?.length && transform) {
+        const pathColor = '#ffd166';
+        let prevX = transform.x + 16;
+        let prevY = transform.y + 16;
+        for (const waypoint of ai.waypoints) {
+          lines.push({
+            x1: prevX,
+            y1: prevY,
+            x2: waypoint.x,
+            y2: waypoint.y,
+            color: pathColor,
+            alpha: 0.9,
+          });
+          const size = 5 / zoom;
+          fills.push({
+            rect: {
+              x: waypoint.x - size,
+              y: waypoint.y - size,
+              width: size * 2,
+              height: size * 2,
+            },
+            color: pathColor,
+            alpha: 1,
+          });
+          prevX = waypoint.x;
+          prevY = waypoint.y;
+        }
+      }
+    }
+
     // Selection outlines + transform handles.
     const selectedVisuals = entityVisuals.filter((visual) =>
       selection.includes(visual.id),
@@ -1365,6 +1407,28 @@
     if (!activeScene || !project) return;
 
     if (tool === 'select') {
+      if (waypointEditing && selection.length === 1) {
+        const selected = activeScene.entities.find((entity) => entity.id === selection[0]);
+        const ai = selected?.components.find(
+          (component): component is EnemyAiDto => component.type === 'enemyAi',
+        );
+        if (selected && ai) {
+          let x = world.x;
+          let y = world.y;
+          if (snapEnabled) {
+            x = Math.round(x / TILE_GRID) * TILE_GRID;
+            y = Math.round(y / TILE_GRID) * TILE_GRID;
+          }
+          const next = [...(ai.waypoints ?? []), { x, y }];
+          const pair = cmdPair('cmdPlace');
+          void onApply(
+            [{ type: 'setAiWaypoints', entity: selected.id, waypoints: next }],
+            pair[0],
+            pair[1],
+          ).catch(() => undefined);
+          return;
+        }
+      }
       const selectedVisuals = entityVisuals.filter((visual) =>
         selection.includes(visual.id),
       );
@@ -1898,6 +1962,7 @@
     void rendererKind;
     void activeTile;
     void animationPreview;
+    void waypointEditing;
     requestRender(null);
   });
 

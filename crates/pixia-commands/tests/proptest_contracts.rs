@@ -179,6 +179,10 @@ fn default_component(kind: ComponentKind) -> Option<Component> {
             tags: vec!["enemy".into()],
         })),
         ComponentKind::CameraTarget => Some(Component::CameraTarget(CameraTarget::default())),
+        ComponentKind::EnemyAi => Some(Component::EnemyAi(pixia_ir::EnemyAi::default())),
+        ComponentKind::BossPattern => {
+            Some(Component::BossPattern(pixia_ir::BossPattern::default()))
+        }
         ComponentKind::SoundEmitter => Some(Component::SoundEmitter(pixia_ir::SoundEmitter {
             clip: "coin".into(),
             ..pixia_ir::SoundEmitter::default()

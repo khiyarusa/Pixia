@@ -209,6 +209,12 @@ pub struct BakedData {
     pub shooter_waves: Vec<pixia_ir::ShooterWave>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shooter_boss: Option<pixia_ir::ShooterBoss>,
+    #[serde(default = "default_difficulty")]
+    pub difficulty: f32,
+}
+
+fn default_difficulty() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -498,6 +504,7 @@ fn bake_data(
         runner_chunks: project.runner_chunks.clone(),
         shooter_waves: project.shooter_waves.clone(),
         shooter_boss: project.shooter_boss.clone(),
+        difficulty: project.difficulty,
     }
 }
 

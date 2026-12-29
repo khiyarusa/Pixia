@@ -1,8 +1,8 @@
 use pixia_ir::{
-    Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
-    CameraSettings, Component, ComponentKind, Entity, FieldError, FieldValue, Id, Project, Scene,
-    StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen,
-    ValidationError, Variable,
+    AiWaypoint, Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
+    BossPhase, CameraSettings, Component, ComponentKind, EnemyAi, Entity, FieldError, FieldValue,
+    Id, Project, Scene, StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry,
+    Transform, UiScreen, ValidationError, Variable,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -409,6 +409,25 @@ pub enum Command {
         boss: Option<pixia_ir::ShooterBoss>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         restore_next_id: Option<u64>,
+    },
+    /// Global template difficulty knob (stage 25).
+    SetDifficulty {
+        difficulty: f32,
+    },
+    /// Replaces an enemy's brain tuning (stage 25).
+    SetEnemyAi {
+        entity: Id,
+        ai: EnemyAi,
+    },
+    /// Replaces an enemy's waypoint path hints (stage 25).
+    SetAiWaypoints {
+        entity: Id,
+        waypoints: Vec<AiWaypoint>,
+    },
+    /// Replaces an entity's boss phase card stacks (stage 25).
+    SetBossPattern {
+        entity: Id,
+        phases: Vec<BossPhase>,
     },
     AddUiScreen {
         screen: UiScreen,
@@ -1092,6 +1111,63 @@ impl Command {
                     project.next_id = *next_id;
                 }
             }
+            Self::SetDifficulty { difficulty } => {
+                if project.difficulty == *difficulty {
+                    return Err(CommandError::NoChange);
+                }
+                project.difficulty = *difficulty;
+            }
+            Self::SetEnemyAi { entity, ai } => {
+                let target = entity_mut(project, *entity)?;
+                let Some(Component::EnemyAi(current)) = target
+                    .components
+                    .iter_mut()
+                    .find(|c| matches!(c, Component::EnemyAi(_)))
+                else {
+                    return Err(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::EnemyAi,
+                    });
+                };
+                if *current == *ai {
+                    return Err(CommandError::NoChange);
+                }
+                *current = ai.clone();
+            }
+            Self::SetAiWaypoints { entity, waypoints } => {
+                let target = entity_mut(project, *entity)?;
+                let Some(Component::EnemyAi(ai)) = target
+                    .components
+                    .iter_mut()
+                    .find(|c| matches!(c, Component::EnemyAi(_)))
+                else {
+                    return Err(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::EnemyAi,
+                    });
+                };
+                if ai.waypoints == *waypoints {
+                    return Err(CommandError::NoChange);
+                }
+                ai.waypoints = waypoints.clone();
+            }
+            Self::SetBossPattern { entity, phases } => {
+                let target = entity_mut(project, *entity)?;
+                let Some(Component::BossPattern(boss)) = target
+                    .components
+                    .iter_mut()
+                    .find(|c| matches!(c, Component::BossPattern(_)))
+                else {
+                    return Err(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::BossPattern,
+                    });
+                };
+                if boss.phases == *phases {
+                    return Err(CommandError::NoChange);
+                }
+                boss.phases = phases.clone();
+            }
             Self::AddUiScreen { screen } => {
                 if screen.id.is_zero() {
                     return Err(CommandError::Validation(ValidationError::InvalidId(
@@ -1238,6 +1314,10 @@ impl IrCommand for Command {
             Self::SetSceneMusic { .. } => "انتخاب موسیقی صحنه".to_string(),
             Self::SetRunnerChunks { .. } => "تنظیم قطعه‌های دونده".to_string(),
             Self::SetShooterWaves { .. } => "تنظیم موج‌های تیراندازی".to_string(),
+            Self::SetDifficulty { .. } => "تنظیم سختی بازی".to_string(),
+            Self::SetEnemyAi { .. } => "تنظیم مغز دشمن".to_string(),
+            Self::SetAiWaypoints { .. } => "ویرایش مسیر گشت".to_string(),
+            Self::SetBossPattern { .. } => "ویرایش مراحل رئیس".to_string(),
             Self::AddUiScreen { screen } => format!("ساختن صفحهٔ «{}»", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("برداشتن صفحهٔ «{}»", screen.name),
             Self::SetUiScreen { screen } => format!("ویرایش صفحهٔ «{}»", screen.name),
@@ -1303,6 +1383,10 @@ impl IrCommand for Command {
             Self::SetSceneMusic { .. } => "Choose scene music".to_string(),
             Self::SetRunnerChunks { .. } => "Edit runner chunks".to_string(),
             Self::SetShooterWaves { .. } => "Edit shooter waves".to_string(),
+            Self::SetDifficulty { .. } => "Adjust game difficulty".to_string(),
+            Self::SetEnemyAi { .. } => "Tune enemy brain".to_string(),
+            Self::SetAiWaypoints { .. } => "Edit patrol path".to_string(),
+            Self::SetBossPattern { .. } => "Edit boss phases".to_string(),
             Self::AddUiScreen { screen } => format!("Create screen \"{}\"", screen.name),
             Self::RemoveUiScreen { screen, .. } => format!("Remove screen \"{}\"", screen.name),
             Self::SetUiScreen { screen } => format!("Edit screen \"{}\"", screen.name),
@@ -1614,6 +1698,69 @@ impl IrCommand for Command {
                 boss: before.shooter_boss.clone(),
                 restore_next_id: Some(before.next_id),
             }),
+            Self::SetDifficulty { .. } => Ok(Self::SetDifficulty {
+                difficulty: before.difficulty,
+            }),
+            Self::SetEnemyAi { entity, .. } => {
+                let old = entity_ref(before, *entity)?
+                    .components
+                    .iter()
+                    .find_map(|component| {
+                        if let Component::EnemyAi(ai) = component {
+                            Some(ai.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .ok_or(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::EnemyAi,
+                    })?;
+                Ok(Self::SetEnemyAi {
+                    entity: *entity,
+                    ai: old,
+                })
+            }
+            Self::SetAiWaypoints { entity, .. } => {
+                let old = entity_ref(before, *entity)?
+                    .components
+                    .iter()
+                    .find_map(|component| {
+                        if let Component::EnemyAi(ai) = component {
+                            Some(ai.waypoints.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .ok_or(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::EnemyAi,
+                    })?;
+                Ok(Self::SetAiWaypoints {
+                    entity: *entity,
+                    waypoints: old,
+                })
+            }
+            Self::SetBossPattern { entity, .. } => {
+                let old = entity_ref(before, *entity)?
+                    .components
+                    .iter()
+                    .find_map(|component| {
+                        if let Component::BossPattern(boss) = component {
+                            Some(boss.phases.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .ok_or(CommandError::ComponentNotFound {
+                        entity: *entity,
+                        kind: ComponentKind::BossPattern,
+                    })?;
+                Ok(Self::SetBossPattern {
+                    entity: *entity,
+                    phases: old,
+                })
+            }
             Self::AddUiScreen { screen } => Ok(Self::RemoveUiScreen {
                 screen: screen.clone(),
                 restore_next_id: Some(before.next_id),
@@ -1818,6 +1965,36 @@ impl IrCommand for Command {
             }
             Self::SetRunnerChunks { .. } => Vec::new(),
             Self::SetShooterWaves { .. } => Vec::new(),
+            Self::SetDifficulty { .. } => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("difficulty")]
+            }
+            Self::SetEnemyAi { entity, .. } => {
+                let mut event = ChangeEvent::new(ChangeKind::FieldSet)
+                    .on_entity(*entity)
+                    .at_field("enemyAi");
+                if let Ok((si, _)) = locate_entity(after, *entity) {
+                    event = event.in_scene(after.scenes[si].id);
+                }
+                vec![event]
+            }
+            Self::SetAiWaypoints { entity, .. } => {
+                let mut event = ChangeEvent::new(ChangeKind::FieldSet)
+                    .on_entity(*entity)
+                    .at_field("enemyAi.waypoints");
+                if let Ok((si, _)) = locate_entity(after, *entity) {
+                    event = event.in_scene(after.scenes[si].id);
+                }
+                vec![event]
+            }
+            Self::SetBossPattern { entity, .. } => {
+                let mut event = ChangeEvent::new(ChangeKind::FieldSet)
+                    .on_entity(*entity)
+                    .at_field("bossPattern.phases");
+                if let Ok((si, _)) = locate_entity(after, *entity) {
+                    event = event.in_scene(after.scenes[si].id);
+                }
+                vec![event]
+            }
             Self::AddUiScreen { screen } => {
                 vec![ChangeEvent::new(ChangeKind::UiScreenAdded).on_ui_screen(screen.id)]
             }

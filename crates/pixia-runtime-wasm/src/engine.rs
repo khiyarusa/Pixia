@@ -8,9 +8,9 @@ use pixia_compiler::{
     compile_with_sizes, AssetSize, AtlasLayout, BakedBehaviour, BakedData, CompileError,
 };
 use pixia_ir::{
-    default_tile_properties, Animation, AnimationCondition, BehaviourAction, BehaviourTrigger,
-    BodyKind, Component, Id, LoopMode, Project, TileLayerKind, TileProperties, VariableOp,
-    VariableValue,
+    default_tile_properties, AiPreset, Animation, AnimationCondition, BehaviourAction,
+    BehaviourTrigger, BodyKind, BossPhase, Component, Id, LoopMode, Project, TileLayerKind,
+    TileProperties, VariableOp, VariableValue,
 };
 use pixia_physics::{
     BodyConfig, BulletHit, BulletPool, CrumbleConfig, MotorConfig, PlatformConfig, PuzzleDef,
@@ -28,6 +28,120 @@ struct WorldParts {
     entity_tags: Vec<(Id, Vec<String>)>,
     collectibles: Vec<Id>,
     health: Vec<(Id, f32, f32)>,
+}
+
+fn health_fraction(health: &[(Id, f32, f32)], entity: Id) -> f32 {
+    health
+        .iter()
+        .find(|(id, _, _)| *id == entity)
+        .map(|(_, hp, max)| {
+            if *max > 0.0 {
+                (hp / max).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        })
+        .unwrap_or(1.0)
+}
+
+fn active_boss_phase(phases: &[BossPhase], fraction: f32) -> usize {
+    phases
+        .iter()
+        .rposition(|phase| fraction <= phase.hp_ratio + 1e-6)
+        .unwrap_or(0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spatial_query_player(
+    ax: f32,
+    ay: f32,
+    radius: f32,
+    head: &[i32],
+    next: &[i32],
+    cols: usize,
+    rows: usize,
+    player_node: i32,
+    player_pos: (f32, f32),
+) -> bool {
+    let r = radius.max(0.0);
+    if r <= 0.0 {
+        return false;
+    }
+    let min_cx = ((ax - r) / AI_CELL_SIZE).floor() as i32;
+    let max_cx = ((ax + r) / AI_CELL_SIZE).floor() as i32;
+    let min_cy = ((ay - r) / AI_CELL_SIZE).floor() as i32;
+    let max_cy = ((ay + r) / AI_CELL_SIZE).floor() as i32;
+    let min_cx = min_cx.clamp(0, cols as i32 - 1);
+    let max_cx = max_cx.clamp(0, cols as i32 - 1);
+    let min_cy = min_cy.clamp(0, rows as i32 - 1);
+    let max_cy = max_cy.clamp(0, rows as i32 - 1);
+    let mut found = false;
+    'cells: for cy in min_cy..=max_cy {
+        for cx in min_cx..=max_cx {
+            let mut node = head[(cy as usize) * cols + cx as usize];
+            while node != -1 {
+                if node == player_node {
+                    found = true;
+                    break 'cells;
+                }
+                node = next.get(node as usize).copied().unwrap_or(-1);
+            }
+        }
+    }
+    if !found {
+        return false;
+    }
+    let dx = player_pos.0 - ax;
+    let dy = player_pos.1 - ay;
+    dx * dx + dy * dy <= r * r
+}
+
+fn line_of_sight_clear(sim: &Simulation, ax: f32, ay: f32, px: f32, py: f32) -> bool {
+    let dx = px - ax;
+    let dy = py - ay;
+    let distance = (dx * dx + dy * dy).sqrt();
+    if distance < 1e-3 {
+        return true;
+    }
+    let steps = (distance / 8.0).ceil().clamp(1.0, 64.0) as i32;
+    for step in 1..steps {
+        let t = step as f32 / steps as f32;
+        if sim.is_solid_at(ax + dx * t, ay + dy * t) {
+            return false;
+        }
+    }
+    true
+}
+
+#[allow(clippy::too_many_arguments)]
+fn move_towards(
+    topdown: bool,
+    ax: f32,
+    ay: f32,
+    tx: f32,
+    ty: f32,
+    speed: f32,
+    vx: &mut f32,
+    vy: &mut f32,
+) {
+    let dx = tx - ax;
+    let dy = ty - ay;
+    if topdown {
+        let len = (dx * dx + dy * dy).sqrt();
+        if len > 1e-4 {
+            *vx = dx / len * speed;
+            *vy = dy / len * speed;
+        }
+    } else {
+        *vx = if dx > 0.5 {
+            speed
+        } else if dx < -0.5 {
+            -speed
+        } else {
+            0.0
+        };
+        *vy = 0.0;
+    }
 }
 
 fn properties_to_flags(properties: &TileProperties) -> u16 {
@@ -505,6 +619,43 @@ struct PendingAction {
     execute_tick: u64,
 }
 
+const AI_STAGGER: u64 = 4;
+const AI_CELL_SIZE: f32 = 128.0;
+
+#[derive(Debug, Clone)]
+struct AiAgentRuntime {
+    entity: Id,
+    preset: AiPreset,
+    perception_radius: f32,
+    speed: f32,
+    difficulty: f32,
+    attack_range: f32,
+    attack_cooldown: u32,
+    projectile_speed: f32,
+    line_of_sight: bool,
+    projectile: Option<Id>,
+    waypoints: Vec<(f32, f32)>,
+    home_x: f32,
+    home_y: f32,
+    waypoint_index: usize,
+    waypoint_forward: bool,
+    direction: f32,
+    cached_vx: f32,
+    cached_vy: f32,
+    next_attack_tick: u64,
+    leap_until_tick: u64,
+    seen: bool,
+}
+
+#[derive(Debug, Clone)]
+struct BossRuntime {
+    entity: Id,
+    phases: Vec<BossPhase>,
+    phase: usize,
+    cursor: usize,
+    next_tick: u64,
+}
+
 #[derive(Debug, Clone)]
 struct TweenRuntime {
     entity: Id,
@@ -832,6 +983,12 @@ pub struct RuntimeEngine {
     aim_x: f32,
     aim_y: f32,
     firing: bool,
+    ai_agents: Vec<AiAgentRuntime>,
+    ai_bosses: Vec<BossRuntime>,
+    ai_grid_head: Vec<i32>,
+    ai_grid_next: Vec<i32>,
+    ai_grid_cols: usize,
+    ai_grid_rows: usize,
 }
 
 impl RuntimeEngine {
@@ -915,10 +1072,17 @@ impl RuntimeEngine {
             aim_x: 1.0,
             aim_y: 0.0,
             firing: false,
+            ai_agents: Vec::new(),
+            ai_bosses: Vec::new(),
+            ai_grid_head: Vec::new(),
+            ai_grid_next: Vec::new(),
+            ai_grid_cols: 1,
+            ai_grid_rows: 1,
         };
         engine.setup_runner();
         engine.setup_puzzle();
         engine.setup_shooter();
+        engine.setup_ai();
         engine.reset_camera();
         engine.reset_emitters();
         engine.machines = engine.build_machines();
@@ -2415,6 +2579,8 @@ impl RuntimeEngine {
         }
         self.run_rules(&BehaviourTrigger::OnUpdate, None, None, None);
         self.process_pending_actions();
+        self.update_ai();
+        self.update_bosses();
         self.fire_timers();
         self.update_tweens();
         self.update_runner();
@@ -2611,6 +2777,541 @@ impl RuntimeEngine {
         &self.last_anim_event
     }
 
+    fn setup_ai(&mut self) {
+        self.ai_agents.clear();
+        self.ai_bosses.clear();
+        let Some(scene) = self.data.scenes.get(self.active_scene) else {
+            self.ai_grid_cols = 1;
+            self.ai_grid_rows = 1;
+            self.ai_grid_head.clear();
+            self.ai_grid_next.clear();
+            return;
+        };
+        let cols = ((scene.width / AI_CELL_SIZE).ceil() as usize).max(1) + 1;
+        let rows = ((scene.height / AI_CELL_SIZE).ceil() as usize).max(1) + 1;
+        self.ai_grid_cols = cols;
+        self.ai_grid_rows = rows;
+        self.ai_grid_head.clear();
+        self.ai_grid_head.resize(cols * rows, -1);
+        let mut agents = Vec::new();
+        let mut bosses = Vec::new();
+        for entity in &scene.entities {
+            let home = entity
+                .components
+                .iter()
+                .find_map(|component| {
+                    if let Component::Transform(transform) = component {
+                        Some((transform.x, transform.y))
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or((0.0, 0.0));
+            for component in &entity.components {
+                match component {
+                    Component::EnemyAi(ai) => {
+                        agents.push(AiAgentRuntime {
+                            entity: entity.id,
+                            preset: ai.preset,
+                            perception_radius: ai.perception_radius,
+                            speed: ai.speed,
+                            difficulty: ai.difficulty,
+                            attack_range: ai.attack_range,
+                            attack_cooldown: ai.attack_cooldown_ticks,
+                            projectile_speed: ai.projectile_speed,
+                            line_of_sight: ai.line_of_sight,
+                            projectile: ai.projectile,
+                            waypoints: ai
+                                .waypoints
+                                .iter()
+                                .map(|waypoint| (waypoint.x, waypoint.y))
+                                .collect(),
+                            home_x: home.0,
+                            home_y: home.1,
+                            waypoint_index: 0,
+                            waypoint_forward: true,
+                            direction: 1.0,
+                            cached_vx: 0.0,
+                            cached_vy: 0.0,
+                            next_attack_tick: 0,
+                            leap_until_tick: 0,
+                            seen: false,
+                        });
+                    }
+                    Component::BossPattern(pattern) => {
+                        bosses.push(BossRuntime {
+                            entity: entity.id,
+                            phases: pattern.phases.clone(),
+                            phase: 0,
+                            cursor: 0,
+                            next_tick: 0,
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.ai_grid_next.clear();
+        self.ai_grid_next.resize(agents.len() + 1, -1);
+        self.ai_agents = agents;
+        self.ai_bosses = bosses;
+        let mut bosses = std::mem::take(&mut self.ai_bosses);
+        for boss in &mut bosses {
+            let fraction = health_fraction(&self.health, boss.entity);
+            boss.phase = active_boss_phase(&boss.phases, fraction);
+        }
+        self.ai_bosses = bosses;
+    }
+
+    fn fire_projectile(&mut self, shooter: Id, projectile: Id, speed: f32) -> bool {
+        let body = self
+            .data
+            .scenes
+            .get(self.active_scene)
+            .and_then(|scene| scene.entities.iter().find(|entity| entity.id == projectile))
+            .and_then(|entity| {
+                entity.components.iter().find_map(|component| {
+                    if let Component::Body(body) = component {
+                        Some(BodyConfig {
+                            kind: match body.kind {
+                                BodyKind::Static => SimBodyKind::Static,
+                                BodyKind::Kinematic => SimBodyKind::Kinematic,
+                                BodyKind::Dynamic => SimBodyKind::Dynamic,
+                            },
+                            width: body.width,
+                            height: body.height,
+                            offset_x: body.offset_x,
+                            offset_y: body.offset_y,
+                            layer: body.layer,
+                            mask: body.mask,
+                            trigger: body.trigger,
+                        })
+                    } else {
+                        None
+                    }
+                })
+            });
+        let Some(player) = self.player_id else {
+            return false;
+        };
+        let (Some((sx, sy, sw, sh)), Some((px, py, pw, ph))) = (
+            self.sim.entity_bounds(shooter),
+            self.sim.entity_bounds(player),
+        ) else {
+            return false;
+        };
+        let dx = (px + pw * 0.5) - (sx + sw * 0.5);
+        let dy = (py + ph * 0.5) - (sy + sh * 0.5);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len < 1e-4 {
+            return false;
+        }
+        let start_x = sx + sw * 0.5 - body.map_or(16.0, |b| b.width * 0.5 + b.offset_x);
+        let start_y = sy + sh * 0.5 - body.map_or(16.0, |b| b.height * 0.5 + b.offset_y);
+        self.collected.retain(|id| *id != projectile);
+        self.destroyed.retain(|id| *id != projectile);
+        self.sim
+            .respawn_entity(projectile, start_x, start_y, body, None);
+        let s = speed.max(0.0);
+        self.sim
+            .set_velocity_xy(projectile, dx / len * s, dy / len * s);
+        true
+    }
+
+    fn reverse_ai_direction(&mut self, id: Id) {
+        if let Some(agent) = self.ai_agents.iter_mut().find(|agent| agent.entity == id) {
+            agent.direction = -agent.direction;
+            agent.cached_vx = -agent.cached_vx;
+            agent.cached_vy = -agent.cached_vy;
+        }
+    }
+
+    #[allow(clippy::needless_range_loop)]
+    fn update_ai(&mut self) {
+        if self.ai_agents.is_empty() {
+            return;
+        }
+        let mut agents = std::mem::take(&mut self.ai_agents);
+        let mut head = std::mem::take(&mut self.ai_grid_head);
+        let mut next = std::mem::take(&mut self.ai_grid_next);
+        let cols = self.ai_grid_cols.max(1);
+        let rows = self.ai_grid_rows.max(1);
+        let cells = cols * rows;
+        if head.len() < cells {
+            head.resize(cells, -1);
+        }
+        for slot in head.iter_mut().take(cells) {
+            *slot = -1;
+        }
+        if head.len() > cells {
+            head.truncate(cells);
+        }
+        if next.len() < agents.len() + 1 {
+            next.resize(agents.len() + 1, -1);
+        }
+        for slot in next.iter_mut() {
+            *slot = -1;
+        }
+        let player_node = agents.len() as i32;
+        let cell_of = |x: f32, y: f32| -> usize {
+            let cx = ((x / AI_CELL_SIZE).floor() as i32).clamp(0, cols as i32 - 1) as usize;
+            let cy = ((y / AI_CELL_SIZE).floor() as i32).clamp(0, rows as i32 - 1) as usize;
+            cy * cols + cx
+        };
+        for (index, agent) in agents.iter().enumerate() {
+            if let Some((x, y, w, h)) = self.sim.entity_bounds(agent.entity) {
+                if x < -5000.0 {
+                    continue;
+                }
+                let slot = cell_of(x + w * 0.5, y + h * 0.5);
+                next[index] = head[slot];
+                head[slot] = index as i32;
+            }
+        }
+        let player_pos = self.player_id.and_then(|player| {
+            self.sim
+                .entity_bounds(player)
+                .map(|(x, y, w, h)| (x + w * 0.5, y + h * 0.5))
+        });
+        if let Some((px, py)) = player_pos {
+            let slot = cell_of(px, py);
+            next[player_node as usize] = head[slot];
+            head[slot] = player_node;
+        }
+        let tick = self.tick_count();
+        let topdown = self.sim.is_top_down();
+        let global_difficulty = self.data.difficulty;
+        for index in 0..agents.len() {
+            let entity = agents[index].entity;
+            let Some((ax, ay, aw, ah)) = self.sim.entity_bounds(entity) else {
+                continue;
+            };
+            if ax < -5000.0 {
+                continue;
+            }
+            let cx = ax + aw * 0.5;
+            let cy = ay + ah * 0.5;
+            if !topdown {
+                let vx = agents[index].cached_vx;
+                self.sim.set_velocity_x(entity, vx);
+            } else {
+                let vx = agents[index].cached_vx;
+                let vy = agents[index].cached_vy;
+                self.sim.set_velocity_xy(entity, vx, vy);
+            }
+            if (index as u64) % AI_STAGGER != tick % AI_STAGGER {
+                continue;
+            }
+            let effective = (global_difficulty * agents[index].difficulty).clamp(0.25, 4.0);
+            let speed = agents[index].speed * effective;
+            let perception = agents[index].perception_radius;
+            let line_of_sight = agents[index].line_of_sight;
+            let player_delta = player_pos.map(|(px, py)| (px - cx, py - cy));
+            let player_dist = player_delta
+                .map(|(dx, dy)| (dx * dx + dy * dy).sqrt())
+                .unwrap_or(f32::INFINITY);
+            let seen = if let Some((dx, dy)) = player_delta {
+                if player_dist <= perception
+                    && spatial_query_player(
+                        cx,
+                        cy,
+                        perception,
+                        head.as_slice(),
+                        next.as_slice(),
+                        cols,
+                        rows,
+                        player_node,
+                        player_pos.unwrap_or((0.0, 0.0)),
+                    )
+                {
+                    if line_of_sight {
+                        line_of_sight_clear(&self.sim, cx, cy, cx + dx, cy + dy)
+                    } else {
+                        true
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            agents[index].seen = seen;
+            if agents[index].leap_until_tick > tick {
+                continue;
+            }
+            let preset = agents[index].preset;
+            let attack_range = agents[index].attack_range;
+            let cooldown_ticks = ((agents[index].attack_cooldown as f32) / effective)
+                .round()
+                .max(1.0) as u64;
+            let mut vx = 0.0_f32;
+            let mut vy = 0.0_f32;
+            let mut jumped = false;
+            match preset {
+                AiPreset::Patrol => {
+                    if seen {
+                        move_towards(
+                            topdown,
+                            cx,
+                            cy,
+                            cx + player_delta.map(|d| d.0).unwrap_or(0.0),
+                            cy + player_delta.map(|d| d.1).unwrap_or(0.0),
+                            speed,
+                            &mut vx,
+                            &mut vy,
+                        );
+                    } else if !agents[index].waypoints.is_empty() {
+                        let count = agents[index].waypoints.len();
+                        let mut target_index = agents[index].waypoint_index.min(count - 1);
+                        let target = agents[index].waypoints[target_index];
+                        let reached = if topdown {
+                            ((target.0 - cx).powi(2) + (target.1 - cy).powi(2)).sqrt() < 14.0
+                        } else {
+                            (target.0 - cx).abs() < 10.0
+                        };
+                        if reached {
+                            if agents[index].waypoint_forward {
+                                if target_index + 1 >= count {
+                                    agents[index].waypoint_forward = false;
+                                    target_index = target_index.saturating_sub(1);
+                                } else {
+                                    target_index += 1;
+                                }
+                            } else if target_index == 0 {
+                                agents[index].waypoint_forward = true;
+                                if count > 1 {
+                                    target_index = 1;
+                                }
+                            } else {
+                                target_index -= 1;
+                            }
+                            agents[index].waypoint_index = target_index;
+                        }
+                        let target = agents[index].waypoints[target_index];
+                        move_towards(topdown, cx, cy, target.0, target.1, speed, &mut vx, &mut vy);
+                    } else {
+                        let mut direction = agents[index].direction;
+                        if direction == 0.0 {
+                            direction = 1.0;
+                        }
+                        let wall_x = if direction > 0.0 {
+                            cx + aw * 0.5 + 3.0
+                        } else {
+                            cx - aw * 0.5 - 3.0
+                        };
+                        let foot_x = if direction > 0.0 {
+                            cx + aw * 0.5 + 6.0
+                        } else {
+                            cx - aw * 0.5 - 6.0
+                        };
+                        let blocked = self.sim.is_solid_at(wall_x, cy)
+                            || (!topdown && !self.sim.is_solid_at(foot_x, ay + ah + 4.0));
+                        if blocked {
+                            direction = -direction;
+                        }
+                        agents[index].direction = direction;
+                        vx = direction * speed;
+                    }
+                }
+                AiPreset::Chase => {
+                    if seen {
+                        move_towards(
+                            topdown,
+                            cx,
+                            cy,
+                            cx + player_delta.map(|d| d.0).unwrap_or(0.0),
+                            cy + player_delta.map(|d| d.1).unwrap_or(0.0),
+                            speed,
+                            &mut vx,
+                            &mut vy,
+                        );
+                    }
+                }
+                AiPreset::Flee => {
+                    if seen {
+                        if topdown {
+                            if player_dist > 1e-3 {
+                                let (dx, dy) = player_delta.unwrap_or((0.0, 0.0));
+                                vx = -dx / player_dist * speed;
+                                vy = -dy / player_dist * speed;
+                            }
+                        } else {
+                            let dx = player_delta.map(|d| d.0).unwrap_or(0.0);
+                            vx = if dx > 0.0 { -speed } else { speed };
+                        }
+                    }
+                }
+                AiPreset::Guard => {
+                    let home_dist = ((agents[index].home_x - cx).powi(2)
+                        + (agents[index].home_y - cy).powi(2))
+                    .sqrt();
+                    if seen && home_dist <= perception.max(80.0) {
+                        move_towards(
+                            topdown,
+                            cx,
+                            cy,
+                            cx + player_delta.map(|d| d.0).unwrap_or(0.0),
+                            cy + player_delta.map(|d| d.1).unwrap_or(0.0),
+                            speed,
+                            &mut vx,
+                            &mut vy,
+                        );
+                    } else if home_dist > 4.0 {
+                        move_towards(
+                            topdown,
+                            cx,
+                            cy,
+                            agents[index].home_x,
+                            agents[index].home_y,
+                            speed,
+                            &mut vx,
+                            &mut vy,
+                        );
+                    }
+                }
+                AiPreset::Shoot => {
+                    if seen {
+                        if player_dist > attack_range.max(40.0) * 2.0 {
+                            move_towards(
+                                topdown,
+                                cx,
+                                cy,
+                                cx + player_delta.map(|d| d.0).unwrap_or(0.0),
+                                cy + player_delta.map(|d| d.1).unwrap_or(0.0),
+                                speed * 0.8,
+                                &mut vx,
+                                &mut vy,
+                            );
+                        }
+                        if tick >= agents[index].next_attack_tick {
+                            agents[index].next_attack_tick = tick + cooldown_ticks;
+                            if let Some(projectile) = agents[index].projectile {
+                                self.fire_projectile(
+                                    entity,
+                                    projectile,
+                                    agents[index].projectile_speed * effective,
+                                );
+                            }
+                        }
+                    }
+                }
+                AiPreset::Leap => {
+                    if seen {
+                        move_towards(
+                            topdown,
+                            cx,
+                            cy,
+                            cx + player_delta.map(|d| d.0).unwrap_or(0.0),
+                            cy + player_delta.map(|d| d.1).unwrap_or(0.0),
+                            speed,
+                            &mut vx,
+                            &mut vy,
+                        );
+                        if tick >= agents[index].next_attack_tick
+                            && player_dist <= perception.max(attack_range)
+                        {
+                            agents[index].next_attack_tick = tick + cooldown_ticks;
+                            if topdown {
+                                if player_dist > 1e-3 {
+                                    let (dx, dy) = player_delta.unwrap_or((0.0, 0.0));
+                                    vx = dx / player_dist * speed * 2.8;
+                                    vy = dy / player_dist * speed * 2.8;
+                                }
+                                agents[index].leap_until_tick = tick + 14;
+                            } else {
+                                jumped = true;
+                            }
+                        }
+                    }
+                }
+            }
+            agents[index].cached_vx = vx;
+            agents[index].cached_vy = vy;
+            if jumped {
+                self.sim
+                    .apply_jump(entity, (420.0 * effective.sqrt()).clamp(200.0, 800.0));
+            }
+            if topdown {
+                self.sim.set_velocity_xy(entity, vx, vy);
+            } else {
+                self.sim.set_velocity_x(entity, vx);
+            }
+        }
+        self.ai_agents = agents;
+        self.ai_grid_head = head;
+        self.ai_grid_next = next;
+    }
+
+    fn update_bosses(&mut self) {
+        if self.ai_bosses.is_empty() {
+            return;
+        }
+        let mut bosses = std::mem::take(&mut self.ai_bosses);
+        let tick = self.tick_count();
+        for boss in &mut bosses {
+            let fraction = health_fraction(&self.health, boss.entity);
+            let active = active_boss_phase(&boss.phases, fraction);
+            if active != boss.phase {
+                boss.phase = active;
+                boss.cursor = 0;
+                boss.next_tick = tick.saturating_add(1);
+            }
+            let Some(phase) = boss.phases.get(boss.phase) else {
+                continue;
+            };
+            if tick < boss.next_tick {
+                continue;
+            }
+            let interval = u64::from(phase.interval_ticks.max(1));
+            if phase.cards.is_empty() {
+                boss.next_tick = tick.saturating_add(interval);
+                continue;
+            }
+            let count = phase.cards.len();
+            let card = &phase.cards[boss.cursor % count];
+            self.apply_action(Some(boss.entity), &card.action, Some(boss.entity), None);
+            boss.cursor = (boss.cursor + 1) % count;
+            boss.next_tick = tick.saturating_add(interval);
+        }
+        self.ai_bosses = bosses;
+    }
+
+    pub fn damage_entity(&mut self, entity: Id, amount: f32) -> bool {
+        if !amount.is_finite() || amount <= 0.0 {
+            return false;
+        }
+        if let Some((_, hp, _)) = self.health.iter_mut().find(|(id, _, _)| *id == entity) {
+            if *hp <= 0.0 {
+                return false;
+            }
+            *hp = (*hp - amount).max(0.0);
+            if *hp <= 0.0 && !self.pending_deaths.contains(&entity) {
+                self.pending_deaths.push(entity);
+            }
+            return true;
+        }
+        false
+    }
+
+    pub fn ai_count(&self) -> u32 {
+        self.ai_agents.len() as u32
+    }
+
+    pub fn first_ai_position(&self) -> (f32, f32) {
+        self.ai_agents
+            .first()
+            .and_then(|agent| self.sim.entity_bounds(agent.entity))
+            .map(|(x, y, _, _)| (x, y))
+            .unwrap_or((0.0, 0.0))
+    }
+
+    pub fn first_boss_phase(&self) -> u32 {
+        self.ai_bosses
+            .first()
+            .map(|boss| boss.phase as u32 + 1)
+            .unwrap_or(0)
+    }
+
     fn switch_scene(&mut self, scene_index: usize) {
         if scene_index >= self.data.scenes.len() {
             return;
@@ -2657,6 +3358,7 @@ impl RuntimeEngine {
         self.setup_runner();
         self.setup_puzzle();
         self.setup_shooter();
+        self.setup_ai();
         self.firing = false;
         self.run_rules(&BehaviourTrigger::OnStart, None, None, None);
         self.flush_pending_deaths();
@@ -3031,6 +3733,7 @@ impl RuntimeEngine {
         match event.kind {
             SimEventKind::Wall => {
                 self.reverse_patrol(event.entity);
+                self.reverse_ai_direction(event.entity);
             }
             SimEventKind::Hazard => {
                 self.run_rules(
@@ -3045,6 +3748,8 @@ impl RuntimeEngine {
             SimEventKind::Collision => {
                 self.reverse_patrol(event.entity);
                 self.reverse_patrol(event.other);
+                self.reverse_ai_direction(event.entity);
+                self.reverse_ai_direction(event.other);
                 let tags = self.tags_of(event.other);
                 for tag in tags {
                     self.run_rules(

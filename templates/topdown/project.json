@@ -1,9 +1,9 @@
 {
-  "schemaVersion": 12,
+  "schemaVersion": 13,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Top-Down Adventure",
-  "nextId": 76,
+  "nextId": 75,
   "scenes": [
     {
       "id": 25,
@@ -113,10 +113,27 @@
               "pushStrength": 140.0
             },
             {
+              "type": "health",
+              "max": 6.0,
+              "current": 6.0,
+              "invincibleTime": 0.0
+            },
+            {
               "type": "tag",
               "tags": [
                 "enemy"
               ]
+            },
+            {
+              "type": "enemyAi",
+              "preset": "chase",
+              "perceptionRadius": 900.0,
+              "speed": 55.0,
+              "difficulty": 1.0,
+              "attackRange": 32.0,
+              "attackCooldownTicks": 60,
+              "projectileSpeed": 220.0,
+              "lineOfSight": true
             }
           ]
         },
@@ -5519,9 +5536,75 @@
               "pushStrength": 140.0
             },
             {
+              "type": "health",
+              "max": 6.0,
+              "current": 6.0,
+              "invincibleTime": 0.0
+            },
+            {
               "type": "tag",
               "tags": [
                 "enemy"
+              ]
+            },
+            {
+              "type": "enemyAi",
+              "preset": "guard",
+              "perceptionRadius": 520.0,
+              "speed": 45.0,
+              "difficulty": 1.0,
+              "attackRange": 360.0,
+              "attackCooldownTicks": 70,
+              "projectileSpeed": 220.0,
+              "lineOfSight": true
+            },
+            {
+              "type": "bossPattern",
+              "phases": [
+                {
+                  "name": "Volley",
+                  "hpRatio": 1.0,
+                  "intervalTicks": 70,
+                  "cards": [
+                    {
+                      "trigger": {
+                        "type": "onUpdate"
+                      },
+                      "action": {
+                        "type": "shootAtPlayer",
+                        "entity": 38,
+                        "speed": 220.0
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "Rage",
+                  "hpRatio": 0.5,
+                  "intervalTicks": 40,
+                  "cards": [
+                    {
+                      "trigger": {
+                        "type": "onUpdate"
+                      },
+                      "action": {
+                        "type": "shootAtPlayer",
+                        "entity": 38,
+                        "speed": 260.0
+                      }
+                    },
+                    {
+                      "trigger": {
+                        "type": "onUpdate"
+                      },
+                      "action": {
+                        "type": "cameraShake",
+                        "strength": 0.25,
+                        "duration": 0.2
+                      }
+                    }
+                  ]
+                }
               ]
             }
           ]
@@ -8534,23 +8617,7 @@
     },
     {
       "id": 42,
-      "name": "Slime Chase",
-      "owner": 30,
-      "cards": [
-        {
-          "trigger": {
-            "type": "onUpdate"
-          },
-          "action": {
-            "type": "chasePlayer",
-            "speed": 55.0
-          }
-        }
-      ]
-    },
-    {
-      "id": 43,
-      "name": "Warden Shoot",
+      "name": "Warden Opening Shot",
       "owner": 35,
       "cards": [
         {
@@ -8562,31 +8629,11 @@
             "entity": 38,
             "speed": 200.0
           }
-        },
-        {
-          "trigger": {
-            "type": "onUpdate"
-          },
-          "action": {
-            "type": "wander",
-            "speed": 45.0
-          }
-        },
-        {
-          "trigger": {
-            "type": "onTimer",
-            "seconds": 1.4
-          },
-          "action": {
-            "type": "shootAtPlayer",
-            "entity": 38,
-            "speed": 240.0
-          }
         }
       ]
     },
     {
-      "id": 44,
+      "id": 43,
       "name": "Bullet Impact",
       "owner": 38,
       "cards": [
@@ -8602,7 +8649,7 @@
       ]
     },
     {
-      "id": 45,
+      "id": 44,
       "name": "Village Door",
       "owner": 33,
       "cards": [
@@ -8622,7 +8669,7 @@
       ]
     },
     {
-      "id": 46,
+      "id": 45,
       "name": "Vault Treasure",
       "owner": 37,
       "cards": [
@@ -8685,12 +8732,12 @@
   ],
   "uiScreens": [
     {
-      "id": 47,
+      "id": 46,
       "name": "HUD",
       "kind": "hud",
       "widgets": [
         {
-          "id": 53,
+          "id": 52,
           "name": "hearts",
           "kind": "bar",
           "x": 24.0,
@@ -8711,7 +8758,7 @@
           "maxValue": 5.0
         },
         {
-          "id": 54,
+          "id": 53,
           "name": "keys",
           "kind": "text",
           "x": 24.0,
@@ -8733,7 +8780,7 @@
           "visible": true
         },
         {
-          "id": 55,
+          "id": 54,
           "name": "quest",
           "kind": "text",
           "x": 0.0,
@@ -8753,12 +8800,12 @@
       ]
     },
     {
-      "id": 48,
+      "id": 47,
       "name": "Main Menu",
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 56,
+          "id": 55,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -8776,7 +8823,7 @@
           "visible": true
         },
         {
-          "id": 57,
+          "id": 56,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -8794,7 +8841,7 @@
           "visible": true
         },
         {
-          "id": 58,
+          "id": 57,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -8812,7 +8859,7 @@
           "visible": true
         },
         {
-          "id": 59,
+          "id": 58,
           "name": "open-settings",
           "kind": "button",
           "x": 0.0,
@@ -8824,7 +8871,7 @@
           "textEn": "Settings",
           "action": {
             "type": "openScreen",
-            "screen": 52
+            "screen": 51
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -8833,12 +8880,12 @@
       ]
     },
     {
-      "id": 49,
+      "id": 48,
       "name": "Pause",
       "kind": "pause",
       "widgets": [
         {
-          "id": 60,
+          "id": 59,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -8856,7 +8903,7 @@
           "visible": true
         },
         {
-          "id": 61,
+          "id": 60,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -8874,7 +8921,7 @@
           "visible": true
         },
         {
-          "id": 62,
+          "id": 61,
           "name": "restart",
           "kind": "button",
           "x": 0.0,
@@ -8892,7 +8939,7 @@
           "visible": true
         },
         {
-          "id": 63,
+          "id": 62,
           "name": "pause-menu",
           "kind": "button",
           "x": 0.0,
@@ -8904,7 +8951,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 48
+            "screen": 47
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -8913,12 +8960,12 @@
       ]
     },
     {
-      "id": 50,
+      "id": 49,
       "name": "Win",
       "kind": "win",
       "widgets": [
         {
-          "id": 64,
+          "id": 63,
           "name": "win-title",
           "kind": "text",
           "x": 0.0,
@@ -8936,7 +8983,7 @@
           "visible": true
         },
         {
-          "id": 65,
+          "id": 64,
           "name": "win-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -8954,7 +9001,7 @@
           "visible": true
         },
         {
-          "id": 66,
+          "id": 65,
           "name": "replay",
           "kind": "button",
           "x": 0.0,
@@ -8972,7 +9019,7 @@
           "visible": true
         },
         {
-          "id": 67,
+          "id": 66,
           "name": "win-menu",
           "kind": "button",
           "x": 0.0,
@@ -8984,7 +9031,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 48
+            "screen": 47
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -8993,12 +9040,12 @@
       ]
     },
     {
-      "id": 51,
+      "id": 50,
       "name": "Lose",
       "kind": "lose",
       "widgets": [
         {
-          "id": 68,
+          "id": 67,
           "name": "lose-title",
           "kind": "text",
           "x": 0.0,
@@ -9016,7 +9063,7 @@
           "visible": true
         },
         {
-          "id": 69,
+          "id": 68,
           "name": "retry",
           "kind": "button",
           "x": 0.0,
@@ -9034,7 +9081,7 @@
           "visible": true
         },
         {
-          "id": 70,
+          "id": 69,
           "name": "lose-menu",
           "kind": "button",
           "x": 0.0,
@@ -9046,7 +9093,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 48
+            "screen": 47
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -9055,12 +9102,12 @@
       ]
     },
     {
-      "id": 52,
+      "id": 51,
       "name": "Settings",
       "kind": "settings",
       "widgets": [
         {
-          "id": 71,
+          "id": 70,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -9078,7 +9125,7 @@
           "visible": true
         },
         {
-          "id": 72,
+          "id": 71,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -9096,7 +9143,7 @@
           "visible": true
         },
         {
-          "id": 73,
+          "id": 72,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -9114,7 +9161,7 @@
           "visible": true
         },
         {
-          "id": 74,
+          "id": 73,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -9132,7 +9179,7 @@
           "visible": true
         },
         {
-          "id": 75,
+          "id": 74,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,

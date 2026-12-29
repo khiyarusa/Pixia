@@ -467,6 +467,10 @@
   data-shooter-bullets={stats ? String(stats.shooterBullets) : '0'}
   data-shooter-wave={stats ? String(stats.shooterWave) : '0'}
   data-shooter-boss-phase={stats ? String(stats.shooterBossPhase) : '0'}
+  data-ai-count={stats ? String(stats.aiCount) : '0'}
+  data-ai-x={stats ? stats.aiX.toFixed(3) : '0'}
+  data-ai-y={stats ? stats.aiY.toFixed(3) : '0'}
+  data-boss-phase={stats ? String(stats.bossPhase) : '0'}
   data-sound-serial={stats ? String(stats.soundSerial) : '0'}
   data-overlay={overlayVisible ? 'true' : 'false'}
   data-script-error={scriptError ? 'true' : 'false'}

@@ -670,6 +670,179 @@ impl Default for SoundEmitter {
     }
 }
 
+/// Enemy brain preset (stage 25): card-readable archetypes with perception.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AiPreset {
+    #[default]
+    Patrol,
+    Chase,
+    Flee,
+    Guard,
+    Shoot,
+    Leap,
+}
+
+impl AiPreset {
+    pub const ALL: [Self; 6] = [
+        Self::Patrol,
+        Self::Chase,
+        Self::Flee,
+        Self::Guard,
+        Self::Shoot,
+        Self::Leap,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Patrol => "patrol",
+            Self::Chase => "chase",
+            Self::Flee => "flee",
+            Self::Guard => "guard",
+            Self::Shoot => "shoot",
+            Self::Leap => "leap",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "patrol" => Some(Self::Patrol),
+            "chase" => Some(Self::Chase),
+            "flee" => Some(Self::Flee),
+            "guard" => Some(Self::Guard),
+            "shoot" => Some(Self::Shoot),
+            "leap" => Some(Self::Leap),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiWaypoint {
+    pub x: f32,
+    pub y: f32,
+}
+
+fn default_perception_radius() -> f32 {
+    180.0
+}
+
+fn default_ai_speed() -> f32 {
+    60.0
+}
+
+pub fn default_difficulty() -> f32 {
+    1.0
+}
+
+fn default_attack_range() -> f32 {
+    32.0
+}
+
+fn default_attack_cooldown() -> u32 {
+    60
+}
+
+fn default_projectile_speed() -> f32 {
+    220.0
+}
+
+fn default_line_of_sight() -> bool {
+    true
+}
+
+/// Card-readable enemy brain with perception, path hints and difficulty knob
+/// (stage 25). Runtime perception uses a tick-staggered spatial hash.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnemyAi {
+    #[serde(default)]
+    pub preset: AiPreset,
+    #[serde(default = "default_perception_radius")]
+    pub perception_radius: f32,
+    #[serde(default = "default_ai_speed")]
+    pub speed: f32,
+    #[serde(default = "default_difficulty")]
+    pub difficulty: f32,
+    #[serde(default = "default_attack_range")]
+    pub attack_range: f32,
+    #[serde(default = "default_attack_cooldown")]
+    pub attack_cooldown_ticks: u32,
+    #[serde(default = "default_projectile_speed")]
+    pub projectile_speed: f32,
+    #[serde(default = "default_line_of_sight")]
+    pub line_of_sight: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projectile: Option<Id>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waypoints: Vec<AiWaypoint>,
+}
+
+impl Default for EnemyAi {
+    fn default() -> Self {
+        Self {
+            preset: AiPreset::Patrol,
+            perception_radius: default_perception_radius(),
+            speed: default_ai_speed(),
+            difficulty: default_difficulty(),
+            attack_range: default_attack_range(),
+            attack_cooldown_ticks: default_attack_cooldown(),
+            projectile_speed: default_projectile_speed(),
+            line_of_sight: default_line_of_sight(),
+            projectile: None,
+            waypoints: Vec::new(),
+        }
+    }
+}
+
+fn default_boss_interval() -> u32 {
+    45
+}
+
+/// One boss phase: a stack of ordinary behaviour cards executed in sequence
+/// when the boss health fraction is at or below `hp_ratio` (stage 25).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BossPhase {
+    pub name: String,
+    pub hp_ratio: f32,
+    #[serde(default = "default_boss_interval")]
+    pub interval_ticks: u32,
+    #[serde(default)]
+    pub cards: Vec<BehaviourCard>,
+}
+
+impl Default for BossPhase {
+    fn default() -> Self {
+        Self {
+            name: "Phase 1".to_string(),
+            hp_ratio: 1.0,
+            interval_ticks: default_boss_interval(),
+            cards: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BossPattern {
+    #[serde(default = "default_boss_phases")]
+    pub phases: Vec<BossPhase>,
+}
+
+fn default_boss_phases() -> Vec<BossPhase> {
+    vec![BossPhase::default()]
+}
+
+impl Default for BossPattern {
+    fn default() -> Self {
+        Self {
+            phases: default_boss_phases(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {
@@ -688,10 +861,12 @@ pub enum ComponentKind {
     Tag,
     CameraTarget,
     SoundEmitter,
+    EnemyAi,
+    BossPattern,
 }
 
 impl ComponentKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 17] = [
         Self::Transform,
         Self::Sprite,
         Self::Body,
@@ -707,6 +882,8 @@ impl ComponentKind {
         Self::Tag,
         Self::CameraTarget,
         Self::SoundEmitter,
+        Self::EnemyAi,
+        Self::BossPattern,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -726,6 +903,8 @@ impl ComponentKind {
             Self::Tag => "tag",
             Self::CameraTarget => "cameraTarget",
             Self::SoundEmitter => "soundEmitter",
+            Self::EnemyAi => "enemyAi",
+            Self::BossPattern => "bossPattern",
         }
     }
 }
@@ -754,6 +933,8 @@ pub enum Component {
     Tag(Tag),
     CameraTarget(CameraTarget),
     SoundEmitter(SoundEmitter),
+    EnemyAi(EnemyAi),
+    BossPattern(BossPattern),
 }
 
 impl Component {
@@ -774,6 +955,8 @@ impl Component {
             Self::Tag(_) => ComponentKind::Tag,
             Self::CameraTarget(_) => ComponentKind::CameraTarget,
             Self::SoundEmitter(_) => ComponentKind::SoundEmitter,
+            Self::EnemyAi(_) => ComponentKind::EnemyAi,
+            Self::BossPattern(_) => ComponentKind::BossPattern,
         }
     }
 }
@@ -988,7 +1171,19 @@ impl Component {
                 "spatial" => Ok(Bool(c.spatial)),
                 _ => Err(unknown()),
             },
-            Self::Tag(_) => Err(unknown()),
+            Self::EnemyAi(c) => match field {
+                "preset" => Ok(Text(c.preset.as_str().to_string())),
+                "perceptionRadius" => Ok(Number(c.perception_radius)),
+                "speed" => Ok(Number(c.speed)),
+                "difficulty" => Ok(Number(c.difficulty)),
+                "attackRange" => Ok(Number(c.attack_range)),
+                "attackCooldownTicks" => Ok(Int(i64::from(c.attack_cooldown_ticks))),
+                "projectileSpeed" => Ok(Number(c.projectile_speed)),
+                "lineOfSight" => Ok(Bool(c.line_of_sight)),
+                "projectile" => Ok(IdValue(c.projectile)),
+                _ => Err(unknown()),
+            },
+            Self::BossPattern(_) | Self::Tag(_) => Err(unknown()),
         }
     }
 
@@ -1233,7 +1428,32 @@ impl Component {
                     })
                 }
             },
-            Self::Tag(_) => {
+            Self::EnemyAi(c) => match field {
+                "preset" => {
+                    let text = expect_text(field, value)?;
+                    c.preset = AiPreset::parse(&text).ok_or(FieldError::InvalidValue {
+                        field: field.to_string(),
+                        reason: "expected patrol, chase, flee, guard, shoot or leap",
+                    })?;
+                }
+                "perceptionRadius" => c.perception_radius = expect_number(field, value)?,
+                "speed" => c.speed = expect_number(field, value)?,
+                "difficulty" => c.difficulty = expect_number(field, value)?,
+                "attackRange" => c.attack_range = expect_number(field, value)?,
+                "attackCooldownTicks" => {
+                    c.attack_cooldown_ticks = i64_to_u32(field, expect_int(field, value)?)?
+                }
+                "projectileSpeed" => c.projectile_speed = expect_number(field, value)?,
+                "lineOfSight" => c.line_of_sight = expect_bool(field, value)?,
+                "projectile" => c.projectile = expect_id(field, value)?,
+                _ => {
+                    return Err(FieldError::UnknownField {
+                        kind,
+                        field: field.to_string(),
+                    })
+                }
+            },
+            Self::BossPattern(_) | Self::Tag(_) => {
                 return Err(FieldError::UnknownField {
                     kind,
                     field: field.to_string(),

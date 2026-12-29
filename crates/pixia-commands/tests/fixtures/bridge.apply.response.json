@@ -1,6 +1,6 @@
 {
   "project": {
-    "schemaVersion": 12,
+    "schemaVersion": 13,
     "pixiaVersion": "0.1.0",
     "gameApiVersion": 1,
     "name": "Golden Slice",

@@ -95,10 +95,11 @@ fn topdown_enemy_actions_chase_wander_and_shoot_use_baked_scene() {
     let project = template_project();
     let (_compiled, mut engine) =
         RuntimeEngine::compile_and_start(&project, &[], Some(11)).unwrap();
-    // Scene 1 has a chasing slime; it writes velocity on OnUpdate (observed
-    // in the state buffer after the next simulation tick).
-    engine.step();
-    engine.step();
+    // Scene 1 has a chasing slime driven by its stage-25 EnemyAi brain; the
+    // staggered perception update writes velocity into the state buffer.
+    for _ in 0..5 {
+        engine.step();
+    }
     let enemy_id = engine.data().scenes[0]
         .entities
         .iter()

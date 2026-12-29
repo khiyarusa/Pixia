@@ -31,7 +31,7 @@ export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ACTION_DASH = 1 << 6;
 export const ALL_ACTIONS = 127;
-export const RUNTIME_ABI_VERSION = 13;
+export const RUNTIME_ABI_VERSION = 14;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -187,6 +187,10 @@ interface RuntimeWasmExports {
   pixia_runtime_shooter_bullets?: () => number;
   pixia_runtime_shooter_wave?: () => number;
   pixia_runtime_shooter_boss_phase?: () => number;
+  pixia_runtime_ai_count?: () => number;
+  pixia_runtime_ai_x?: () => number;
+  pixia_runtime_ai_y?: () => number;
+  pixia_runtime_boss_phase?: () => number;
   pixia_runtime_goal_reached: () => number;
   pixia_runtime_sound_serial: () => number;
   pixia_runtime_player_health: () => number;
@@ -305,6 +309,10 @@ export interface RuntimeEngine {
   shooterBullets(): number;
   shooterWave(): number;
   shooterBossPhase(): number;
+  aiCount(): number;
+  aiX(): number;
+  aiY(): number;
+  bossPhase(): number;
   step(): number;
   tickCount(): number;
   tickHash(): number;
@@ -409,6 +417,10 @@ export async function compileRuntime(
     shooterWave: () => (wasm.pixia_runtime_shooter_wave ? wasm.pixia_runtime_shooter_wave() : 0),
     shooterBossPhase: () =>
       wasm.pixia_runtime_shooter_boss_phase ? wasm.pixia_runtime_shooter_boss_phase() : 0,
+    aiCount: () => (wasm.pixia_runtime_ai_count ? wasm.pixia_runtime_ai_count() : 0),
+    aiX: () => (wasm.pixia_runtime_ai_x ? wasm.pixia_runtime_ai_x() : 0),
+    aiY: () => (wasm.pixia_runtime_ai_y ? wasm.pixia_runtime_ai_y() : 0),
+    bossPhase: () => (wasm.pixia_runtime_boss_phase ? wasm.pixia_runtime_boss_phase() : 0),
     step: () => wasm.pixia_runtime_step(),
     tickCount: () => wasm.pixia_runtime_tick_count(),
     tickHash: () => wasm.pixia_runtime_tick_hash(),
@@ -596,6 +608,10 @@ export interface RuntimeStats {
   shooterBullets: number;
   shooterWave: number;
   shooterBossPhase: number;
+  aiCount: number;
+  aiX: number;
+  aiY: number;
+  bossPhase: number;
 }
 
 interface EntityVisual {
@@ -1868,6 +1884,10 @@ export class RuntimeShell {
       shooterBullets: this.engine.shooterBullets(),
       shooterWave: this.engine.shooterWave(),
       shooterBossPhase: this.engine.shooterBossPhase(),
+      aiCount: this.engine.aiCount(),
+      aiX: this.engine.aiX(),
+      aiY: this.engine.aiY(),
+      bossPhase: this.engine.bossPhase(),
     };
   }
 

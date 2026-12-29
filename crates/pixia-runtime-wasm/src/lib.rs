@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 13;
+pub const ABI_VERSION: u32 = 14;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -192,6 +192,30 @@ pub extern "C" fn pixia_runtime_shooter_wave() -> u32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_shooter_boss_phase() -> u32 {
     with_engine(|| 0, |engine| u32::from(engine.shooter_boss_phase()))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_ai_count() -> u32 {
+    with_engine(|| 0, |engine| engine.ai_count())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_ai_x() -> f32 {
+    with_engine(|| 0.0, |engine| engine.first_ai_position().0)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_ai_y() -> f32 {
+    with_engine(|| 0.0, |engine| engine.first_ai_position().1)
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_boss_phase() -> u32 {
+    with_engine(|| 0, |engine| engine.first_boss_phase())
 }
 
 #[cfg(target_arch = "wasm32")]

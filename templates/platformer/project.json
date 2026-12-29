@@ -1,9 +1,9 @@
 {
-  "schemaVersion": 12,
+  "schemaVersion": 13,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Tiny Platformer",
-  "nextId": 127,
+  "nextId": 125,
   "scenes": [
     {
       "id": 1,
@@ -465,6 +465,27 @@
               "type": "tag",
               "tags": [
                 "enemy"
+              ]
+            },
+            {
+              "type": "enemyAi",
+              "preset": "patrol",
+              "perceptionRadius": 140.0,
+              "speed": 55.0,
+              "difficulty": 1.0,
+              "attackRange": 32.0,
+              "attackCooldownTicks": 60,
+              "projectileSpeed": 220.0,
+              "lineOfSight": true,
+              "waypoints": [
+                {
+                  "x": 820.0,
+                  "y": 355.0
+                },
+                {
+                  "x": 880.0,
+                  "y": 355.0
+                }
               ]
             }
           ]
@@ -1758,6 +1779,27 @@
               "type": "tag",
               "tags": [
                 "enemy"
+              ]
+            },
+            {
+              "type": "enemyAi",
+              "preset": "patrol",
+              "perceptionRadius": 140.0,
+              "speed": 55.0,
+              "difficulty": 1.0,
+              "attackRange": 32.0,
+              "attackCooldownTicks": 60,
+              "projectileSpeed": 220.0,
+              "lineOfSight": true,
+              "waypoints": [
+                {
+                  "x": 820.0,
+                  "y": 355.0
+                },
+                {
+                  "x": 880.0,
+                  "y": 355.0
+                }
               ]
             }
           ]
@@ -4371,38 +4413,6 @@
     },
     {
       "id": 77,
-      "name": "Slime Patrol 1",
-      "owner": 50,
-      "cards": [
-        {
-          "trigger": {
-            "type": "onUpdate"
-          },
-          "action": {
-            "type": "patrol",
-            "speed": 55.0
-          }
-        }
-      ]
-    },
-    {
-      "id": 78,
-      "name": "Slime Patrol 2",
-      "owner": 61,
-      "cards": [
-        {
-          "trigger": {
-            "type": "onUpdate"
-          },
-          "action": {
-            "type": "patrol",
-            "speed": 55.0
-          }
-        }
-      ]
-    },
-    {
-      "id": 79,
       "name": "Hero Respawn 1",
       "owner": 42,
       "cards": [
@@ -4428,7 +4438,7 @@
       ]
     },
     {
-      "id": 80,
+      "id": 78,
       "name": "Hero Respawn 2",
       "owner": 53,
       "cards": [
@@ -4454,7 +4464,7 @@
       ]
     },
     {
-      "id": 81,
+      "id": 79,
       "name": "Hero Respawn 3",
       "owner": 64,
       "cards": [
@@ -4480,7 +4490,7 @@
       ]
     },
     {
-      "id": 82,
+      "id": 80,
       "name": "Level 1 Goal",
       "owner": 52,
       "cards": [
@@ -4508,7 +4518,7 @@
       ]
     },
     {
-      "id": 83,
+      "id": 81,
       "name": "Level 2 Goal",
       "owner": 63,
       "cards": [
@@ -4535,7 +4545,7 @@
       ]
     },
     {
-      "id": 84,
+      "id": 82,
       "name": "Level 3 Goal",
       "owner": 75,
       "cards": [
@@ -4564,7 +4574,7 @@
   ],
   "animations": [
     {
-      "id": 85,
+      "id": 83,
       "name": "Hero Idle",
       "asset": 11,
       "frames": [
@@ -4574,7 +4584,7 @@
       "loopMode": "loop"
     },
     {
-      "id": 86,
+      "id": 84,
       "name": "Hero Run",
       "asset": 11,
       "frames": [
@@ -4591,7 +4601,7 @@
       ]
     },
     {
-      "id": 87,
+      "id": 85,
       "name": "Hero Jump",
       "asset": 11,
       "frames": [
@@ -4601,7 +4611,7 @@
       "loopMode": "once"
     },
     {
-      "id": 88,
+      "id": 86,
       "name": "Hero Fall",
       "asset": 11,
       "frames": [
@@ -4611,7 +4621,7 @@
       "loopMode": "once"
     },
     {
-      "id": 89,
+      "id": 87,
       "name": "Slime Idle",
       "asset": 12,
       "frames": [
@@ -4624,14 +4634,14 @@
   ],
   "stateMachines": [
     {
-      "id": 90,
+      "id": 88,
       "name": "Hero",
       "owner": null,
       "initial": "idle",
       "states": [
         {
           "name": "idle",
-          "animation": 85,
+          "animation": 83,
           "transitions": [
             {
               "to": "jump",
@@ -4655,7 +4665,7 @@
         },
         {
           "name": "run",
-          "animation": 86,
+          "animation": 84,
           "transitions": [
             {
               "to": "jump",
@@ -4679,7 +4689,7 @@
         },
         {
           "name": "jump",
-          "animation": 87,
+          "animation": 85,
           "transitions": [
             {
               "to": "fall",
@@ -4697,7 +4707,7 @@
         },
         {
           "name": "fall",
-          "animation": 88,
+          "animation": 86,
           "transitions": [
             {
               "to": "run",
@@ -4716,27 +4726,27 @@
       ]
     },
     {
-      "id": 91,
+      "id": 89,
       "name": "Slime 1",
       "owner": 50,
       "initial": "idle",
       "states": [
         {
           "name": "idle",
-          "animation": 89,
+          "animation": 87,
           "transitions": []
         }
       ]
     },
     {
-      "id": 92,
+      "id": 90,
       "name": "Slime 2",
       "owner": 61,
       "initial": "idle",
       "states": [
         {
           "name": "idle",
-          "animation": 89,
+          "animation": 87,
           "transitions": []
         }
       ]
@@ -4858,12 +4868,12 @@
   ],
   "uiScreens": [
     {
-      "id": 93,
+      "id": 91,
       "name": "HUD",
       "kind": "hud",
       "widgets": [
         {
-          "id": 99,
+          "id": 97,
           "name": "hearts",
           "kind": "bar",
           "x": 24.0,
@@ -4884,7 +4894,7 @@
           "maxValue": 3.0
         },
         {
-          "id": 100,
+          "id": 98,
           "name": "coins",
           "kind": "text",
           "x": 24.0,
@@ -4906,7 +4916,7 @@
           "visible": true
         },
         {
-          "id": 101,
+          "id": 99,
           "name": "timer",
           "kind": "text",
           "x": 0.0,
@@ -4928,12 +4938,12 @@
       ]
     },
     {
-      "id": 94,
+      "id": 92,
       "name": "Main Menu",
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 102,
+          "id": 100,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -4951,7 +4961,7 @@
           "visible": true
         },
         {
-          "id": 103,
+          "id": 101,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -4969,7 +4979,7 @@
           "visible": true
         },
         {
-          "id": 104,
+          "id": 102,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -4987,7 +4997,7 @@
           "visible": true
         },
         {
-          "id": 105,
+          "id": 103,
           "name": "level-3",
           "kind": "button",
           "x": 0.0,
@@ -5006,7 +5016,7 @@
           "visible": true
         },
         {
-          "id": 106,
+          "id": 104,
           "name": "settings",
           "kind": "button",
           "x": 0.0,
@@ -5018,14 +5028,14 @@
           "textEn": "Settings",
           "action": {
             "type": "openScreen",
-            "screen": 98
+            "screen": 96
           },
           "style": "secondary",
           "fontSize": 16.0,
           "visible": true
         },
         {
-          "id": 107,
+          "id": 105,
           "name": "audio-start-hint",
           "kind": "text",
           "x": 0.0,
@@ -5043,7 +5053,7 @@
           "visible": true
         },
         {
-          "id": 108,
+          "id": 106,
           "name": "menu-controls",
           "kind": "text",
           "x": 0.0,
@@ -5063,12 +5073,12 @@
       ]
     },
     {
-      "id": 95,
+      "id": 93,
       "name": "Pause",
       "kind": "pause",
       "widgets": [
         {
-          "id": 109,
+          "id": 107,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -5086,7 +5096,7 @@
           "visible": true
         },
         {
-          "id": 110,
+          "id": 108,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -5104,7 +5114,7 @@
           "visible": true
         },
         {
-          "id": 111,
+          "id": 109,
           "name": "restart",
           "kind": "button",
           "x": 0.0,
@@ -5122,7 +5132,7 @@
           "visible": true
         },
         {
-          "id": 112,
+          "id": 110,
           "name": "pause-settings",
           "kind": "button",
           "x": 0.0,
@@ -5134,14 +5144,14 @@
           "textEn": "Settings",
           "action": {
             "type": "openScreen",
-            "screen": 98
+            "screen": 96
           },
           "style": "secondary",
           "fontSize": 16.0,
           "visible": true
         },
         {
-          "id": 113,
+          "id": 111,
           "name": "pause-menu",
           "kind": "button",
           "x": 0.0,
@@ -5153,7 +5163,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 94
+            "screen": 92
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -5162,12 +5172,12 @@
       ]
     },
     {
-      "id": 96,
+      "id": 94,
       "name": "Win",
       "kind": "win",
       "widgets": [
         {
-          "id": 114,
+          "id": 112,
           "name": "win-title",
           "kind": "text",
           "x": 0.0,
@@ -5185,7 +5195,7 @@
           "visible": true
         },
         {
-          "id": 115,
+          "id": 113,
           "name": "win-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -5203,7 +5213,7 @@
           "visible": true
         },
         {
-          "id": 116,
+          "id": 114,
           "name": "win-coins",
           "kind": "text",
           "x": 0.0,
@@ -5225,7 +5235,7 @@
           "visible": true
         },
         {
-          "id": 117,
+          "id": 115,
           "name": "replay",
           "kind": "button",
           "x": 0.0,
@@ -5243,7 +5253,7 @@
           "visible": true
         },
         {
-          "id": 118,
+          "id": 116,
           "name": "win-menu",
           "kind": "button",
           "x": 0.0,
@@ -5255,7 +5265,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 94
+            "screen": 92
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -5264,12 +5274,12 @@
       ]
     },
     {
-      "id": 97,
+      "id": 95,
       "name": "Lose",
       "kind": "lose",
       "widgets": [
         {
-          "id": 119,
+          "id": 117,
           "name": "lose-title",
           "kind": "text",
           "x": 0.0,
@@ -5287,7 +5297,7 @@
           "visible": true
         },
         {
-          "id": 120,
+          "id": 118,
           "name": "retry",
           "kind": "button",
           "x": 0.0,
@@ -5305,7 +5315,7 @@
           "visible": true
         },
         {
-          "id": 121,
+          "id": 119,
           "name": "lose-menu",
           "kind": "button",
           "x": 0.0,
@@ -5317,7 +5327,7 @@
           "textEn": "Main menu",
           "action": {
             "type": "openScreen",
-            "screen": 94
+            "screen": 92
           },
           "style": "secondary",
           "fontSize": 16.0,
@@ -5326,12 +5336,12 @@
       ]
     },
     {
-      "id": 98,
+      "id": 96,
       "name": "Settings",
       "kind": "settings",
       "widgets": [
         {
-          "id": 122,
+          "id": 120,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -5349,7 +5359,7 @@
           "visible": true
         },
         {
-          "id": 123,
+          "id": 121,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -5367,7 +5377,7 @@
           "visible": true
         },
         {
-          "id": 124,
+          "id": 122,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -5385,7 +5395,7 @@
           "visible": true
         },
         {
-          "id": 125,
+          "id": 123,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -5403,7 +5413,7 @@
           "visible": true
         },
         {
-          "id": 126,
+          "id": 124,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,

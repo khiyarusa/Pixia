@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 12;
+export const IR_SCHEMA_VERSION = 13;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -19,12 +19,16 @@ export type ComponentKindDto =
   | 'topDownMotor'
   | 'runnerMotor'
   | 'gridMotor'
+  | 'movingPlatform'
+  | 'crumble'
   | 'health'
   | 'damage'
   | 'collectible'
   | 'tag'
   | 'cameraTarget'
-  | 'soundEmitter';
+  | 'soundEmitter'
+  | 'enemyAi'
+  | 'bossPattern';
 
 export interface TransformDto {
   type: 'transform';
@@ -132,6 +136,39 @@ export interface RunnerChunkDto {
   coins: number;
 }
 
+export type AiPresetDto = 'patrol' | 'chase' | 'flee' | 'guard' | 'shoot' | 'leap';
+
+export interface AiWaypointDto {
+  x: number;
+  y: number;
+}
+
+export interface EnemyAiDto {
+  type: 'enemyAi';
+  preset: AiPresetDto;
+  perceptionRadius: number;
+  speed: number;
+  difficulty: number;
+  attackRange: number;
+  attackCooldownTicks: number;
+  projectileSpeed: number;
+  lineOfSight: boolean;
+  projectile?: IdDto | null;
+  waypoints?: AiWaypointDto[];
+}
+
+export interface BossPhaseDto {
+  name: string;
+  hpRatio: number;
+  intervalTicks: number;
+  cards: BehaviourCardDto[];
+}
+
+export interface BossPatternDto {
+  type: 'bossPattern';
+  phases: BossPhaseDto[];
+}
+
 export interface HealthDto {
   type: 'health';
   max: number;
@@ -187,7 +224,9 @@ export type ComponentDto =
   | CollectibleDto
   | TagDto
   | CameraTargetDto
-  | SoundEmitterDto;
+  | SoundEmitterDto
+  | EnemyAiDto
+  | BossPatternDto;
 
 export interface EntityDto {
   id: IdDto;
@@ -532,6 +571,7 @@ export interface ProjectDto {
   audio?: AudioSettingsDto;
   uiScreens?: UiScreenDto[];
   runnerChunks?: RunnerChunkDto[];
+  difficulty?: number;
 }
 
 export type FieldValueDto =
@@ -580,6 +620,10 @@ export type CommandDto =
     }
   | { type: 'addAsset'; asset: AssetDto }
   | { type: 'removeAsset'; asset: AssetDto; restoreNextId?: number }
+  | { type: 'setDifficulty'; difficulty: number }
+  | { type: 'setEnemyAi'; entity: IdDto; ai: EnemyAiDto }
+  | { type: 'setAiWaypoints'; entity: IdDto; waypoints: AiWaypointDto[] }
+  | { type: 'setBossPattern'; entity: IdDto; phases: BossPhaseDto[] }
   | { type: 'createScene'; scene: SceneDto }
   | { type: 'deleteScene'; scene: SceneDto; restoreNextId?: number }
   | { type: 'addLayer'; scene: IdDto; layer: TileLayerDto }
@@ -798,6 +842,8 @@ const COMPONENT_KINDS: readonly string[] = [
   'tag',
   'cameraTarget',
   'soundEmitter',
+  'enemyAi',
+  'bossPattern',
 ];
 
 export function isComponentDto(value: unknown): value is ComponentDto {
@@ -909,6 +955,41 @@ export function isComponentDto(value: unknown): value is ComponentDto {
         isFiniteNumber(value.volume) &&
         isBool(value.loop) &&
         isBool(value.spatial)
+      );
+    case 'enemyAi':
+      return (
+        ['patrol', 'chase', 'flee', 'guard', 'shoot', 'leap'].includes(String(value.preset)) &&
+        isFiniteNumber(value.perceptionRadius) &&
+        isFiniteNumber(value.speed) &&
+        isFiniteNumber(value.difficulty) &&
+        isFiniteNumber(value.attackRange) &&
+        isFiniteNumber(value.attackCooldownTicks) &&
+        isFiniteNumber(value.projectileSpeed) &&
+        isBool(value.lineOfSight) &&
+        (value.projectile === undefined ||
+          value.projectile === null ||
+          isFiniteNumber(value.projectile)) &&
+        (value.waypoints === undefined ||
+          (Array.isArray(value.waypoints) &&
+            value.waypoints.every(
+              (waypoint) =>
+                isRecord(waypoint) && isFiniteNumber(waypoint.x) && isFiniteNumber(waypoint.y),
+            )))
+      );
+    case 'bossPattern':
+      return (
+        Array.isArray(value.phases) &&
+        value.phases.length >= 1 &&
+        value.phases.length <= 6 &&
+        value.phases.every(
+          (phase) =>
+            isRecord(phase) &&
+            isString(phase.name) &&
+            isFiniteNumber(phase.hpRatio) &&
+            isFiniteNumber(phase.intervalTicks) &&
+            Array.isArray(phase.cards) &&
+            phase.cards.every(isBehaviourCardDto),
+        )
       );
     default:
       return false;
@@ -1368,6 +1449,7 @@ export function isProjectDto(value: unknown): value is ProjectDto {
     (value.audio === undefined || isAudioSettingsDto(value.audio)) &&
     (value.uiScreens === undefined ||
       (Array.isArray(value.uiScreens) && value.uiScreens.every(isUiScreenDto))) &&
+    (value.difficulty === undefined || isFiniteNumber(value.difficulty)) &&
     (value.runnerChunks === undefined ||
       (Array.isArray(value.runnerChunks) &&
         value.runnerChunks.every(
@@ -1534,6 +1616,37 @@ export function isCommandDto(value: unknown): value is CommandDto {
       return isFiniteNumber(value.scene) && isCameraSettingsDto(value.camera);
     case 'setAudioSettings':
       return isAudioSettingsDto(value.settings);
+    case 'setDifficulty':
+      return isFiniteNumber(value.difficulty);
+    case 'setEnemyAi':
+      return (
+        isFiniteNumber(value.entity) &&
+        isRecord(value.ai) &&
+        isComponentDto({ ...value.ai, type: 'enemyAi' })
+      );
+    case 'setAiWaypoints':
+      return (
+        isFiniteNumber(value.entity) &&
+        Array.isArray(value.waypoints) &&
+        value.waypoints.every(
+          (waypoint) =>
+            isRecord(waypoint) && isFiniteNumber(waypoint.x) && isFiniteNumber(waypoint.y),
+        )
+      );
+    case 'setBossPattern':
+      return (
+        isFiniteNumber(value.entity) &&
+        Array.isArray(value.phases) &&
+        value.phases.every(
+          (phase) =>
+            isRecord(phase) &&
+            isString(phase.name) &&
+            isFiniteNumber(phase.hpRatio) &&
+            isFiniteNumber(phase.intervalTicks) &&
+            Array.isArray(phase.cards) &&
+            phase.cards.every(isBehaviourCardDto),
+        )
+      );
     case 'setSceneMusic':
       return (
         isFiniteNumber(value.scene) &&

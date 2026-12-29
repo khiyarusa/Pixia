@@ -17,6 +17,7 @@
       | 'scene'
       | 'assets'
       | 'behaviour'
+      | 'enemies'
       | 'sound'
       | 'code'
       | 'ai'
@@ -109,6 +110,11 @@
     <rect x="3" y="4" width="18" height="7" rx="2" />
     <rect x="3" y="13" width="18" height="7" rx="2" />
     <path d="M7 7.5h2M7 16.5h5" />
+  {:else if name === 'enemies'}
+    <path d="M12 3.5c-4.4 0-8 3-8 7.2 0 2.7 1.4 4.9 3.5 6.1v2.7c0 .8.6 1.4 1.4 1.4h6.2c.8 0 1.4-.6 1.4-1.4v-2.7c2.1-1.2 3.5-3.4 3.5-6.1 0-4.2-3.6-7.2-8-7.2Z" />
+    <circle cx="9" cy="11" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="11" r="1.4" fill="currentColor" stroke="none" />
+    <path d="M10 15h4" />
   {:else if name === 'sound'}
     <path d="M4 10v4h3.5L12 18V6L7.5 10H4Z" />
     <path d="M15.5 9a4.2 4.2 0 0 1 0 6" />

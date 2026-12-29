@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 13;
+  var ABI = 14;
   var SCRIPT_WORKER_SOURCE = /*__PIXIA_SCRIPT_WORKER__*/ '';
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
@@ -1459,6 +1459,10 @@
     root.setAttribute('data-shooter-bullets', String(wasm.pixia_runtime_shooter_bullets ? wasm.pixia_runtime_shooter_bullets() : 0));
     root.setAttribute('data-shooter-wave', String(wasm.pixia_runtime_shooter_wave ? wasm.pixia_runtime_shooter_wave() : 0));
     root.setAttribute('data-shooter-boss-phase', String(wasm.pixia_runtime_shooter_boss_phase ? wasm.pixia_runtime_shooter_boss_phase() : 0));
+    root.setAttribute('data-ai-count', String(wasm.pixia_runtime_ai_count ? wasm.pixia_runtime_ai_count() : 0));
+    root.setAttribute('data-ai-x', (wasm.pixia_runtime_ai_x ? wasm.pixia_runtime_ai_x() : 0).toFixed(3));
+    root.setAttribute('data-ai-y', (wasm.pixia_runtime_ai_y ? wasm.pixia_runtime_ai_y() : 0).toFixed(3));
+    root.setAttribute('data-boss-phase', String(wasm.pixia_runtime_boss_phase ? wasm.pixia_runtime_boss_phase() : 0));
     root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
     updateAudioDebug();
     updateHud();
