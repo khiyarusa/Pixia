@@ -5,6 +5,8 @@
   import type { CommandDto, ProjectDto } from './bridge';
   import {
     DEFAULT_PROVIDER,
+    agentToolDefinitions,
+    buildAgentContext,
     deleteApiKey,
     estimateCost,
     keyStorageMode,
@@ -84,6 +86,9 @@
   let hasKey = $state(false);
   let keyMode = $state<'keyring' | 'session-memory'>('session-memory');
   let spentUsd = $state(0);
+  let toolCount = $state(0);
+  let toolSchema = $state(1);
+  let contextChars = $state(0);
 
   const reducedMotion = $derived(
     typeof window !== 'undefined' &&
@@ -105,6 +110,17 @@
     void loadApiKey('default').then((key) => {
       hasKey = key.length > 0;
     });
+    void agentToolDefinitions()
+      .then((defs) => {
+        toolCount = defs.tools.length;
+        toolSchema = defs.schemaVersion;
+      })
+      .catch(() => undefined);
+    void buildAgentContext(project, [], null, [])
+      .then((result) => {
+        if (result.ok && result.context) contextChars = result.context.summary.length;
+      })
+      .catch(() => undefined);
     return () => {
       if (cursorTimer) clearTimeout(cursorTimer);
       abortController?.abort();
@@ -124,16 +140,25 @@
     }, 1600);
   }
 
-  function pushLog(tool: string, summary: string, result: string, costUsd: number): void {
+  function pushLog(
+    tool: string,
+    summary: string,
+    result: string,
+    costUsd: number,
+    metrics?: { class?: string; latencyMs?: number; errorCode?: string },
+  ): void {
     logSeq += 1;
     logs = [
       ...logs,
       {
         seq: logSeq,
         tool,
+        class: metrics?.class,
         summary,
         result,
         costUsd,
+        latencyMs: metrics?.latencyMs,
+        errorCode: metrics?.errorCode,
         timestampMs: Date.now(),
       },
     ];
@@ -179,6 +204,7 @@
     items: PlanStep[],
     startProject: ProjectDto,
     append: boolean,
+    metrics?: { class?: string; latencyMs?: number; errorCode?: string },
   ): Promise<ProjectDto> {
     let current = startProject;
     if (append) {
@@ -191,7 +217,10 @@
       screenshot = '';
     }
     const offset = append ? steps.length - items.length : 0;
+    let pendingMetrics = metrics;
     for (let i = 0; i < items.length; i += 1) {
+      const stepMetrics = pendingMetrics;
+      pendingMetrics = undefined;
       if (stopRequested) {
         stepStates[offset + i] = 'skipped';
         continue;
@@ -224,7 +253,7 @@
           const passed = report.passed;
           stepStates[index] = passed ? 'done' : 'error';
           const detail = `${report.ticks} ticks · ${report.coins} coins · scene ${report.activeScene + 1}${report.goalReached ? ' · goal' : ''}${report.error ? ` · ${report.error}` : ''}`;
-          pushLog(step.tool, step.titleFa, detail, 0);
+          pushLog(step.tool, step.titleFa, detail, 0, stepMetrics);
           addAgentMessage(
             passed
               ? `${ui.playtestPassed} — ${detail}`
@@ -235,15 +264,23 @@
           const shot = onScreenshot?.() ?? '';
           if (shot) screenshot = shot;
           stepStates[index] = 'done';
-          pushLog(step.tool, 'Screenshot', shot ? 'captured' : 'skipped', 0);
+          pushLog(step.tool, 'Screenshot', shot ? 'captured' : 'skipped', 0, stepMetrics);
           await wait(reducedMotion ? 90 : 220);
         } else if (step.readOnly || step.commands.length === 0) {
           if (step.tool === 'export_game') {
-            pushLog(step.tool, step.titleFa, 'confirmed', 0);
+            pushLog(step.tool, step.titleFa, 'confirmed', 0, stepMetrics);
           } else {
-            pushLog(step.tool, step.titleFa, 'ok', 0);
+            pushLog(step.tool, step.titleFa, 'ok', 0, stepMetrics);
           }
-          if (step.tool === 'read_behaviour_script') {
+          if (
+            step.tool === 'read_behaviour_script' ||
+            step.tool === 'read_project_summary' ||
+            step.tool === 'query_entities' ||
+            step.tool === 'search_library' ||
+            step.tool === 'export_report' ||
+            step.tool === 'read_log' ||
+            step.tool === 'ask_user'
+          ) {
             const preview = lang === 'fa' ? step.previewFa : step.previewEn;
             if (preview) addAgentMessage(preview);
           }
@@ -257,13 +294,13 @@
           );
           stepStates[index] = 'done';
           showCursor(step.focusX ?? 480, step.focusY ?? 270, true);
-          pushLog(step.tool, step.titleFa, `${step.commands.length} command(s)`, 0);
+          pushLog(step.tool, step.titleFa, `${step.commands.length} command(s)`, 0, stepMetrics);
           await wait(reducedMotion ? 90 : 220);
         }
       } catch (error) {
         stepStates[index] = 'error';
         const message = error instanceof Error ? error.message : String(error);
-        pushLog(step.tool, step.titleFa, `error: ${message}`, 0);
+        pushLog(step.tool, step.titleFa, `error: ${message}`, 0, stepMetrics);
         addAgentMessage(`${ui.errorPrefix}${message}`);
         break;
       }
@@ -298,6 +335,7 @@
           return;
         }
         abortController = new AbortController();
+        const providerStarted = performance.now();
         const turn = await requestProviderTurn(
           settings,
           apiKey,
@@ -306,6 +344,7 @@
           lang,
           abortController.signal,
         );
+        const providerLatency = Math.max(0, performance.now() - providerStarted);
         if (stopRequested || (turn.error === 'stopped' && !turn.ok)) {
           notice = ui.stopped;
           addAgentMessage(ui.stopped);
@@ -329,6 +368,7 @@
           `${settings.model} · ${turn.toolCalls.length} tool call(s)`,
           `${turn.inputTokens} in / ${turn.outputTokens} out · $${cost.toFixed(5)}`,
           cost,
+          { class: 'provider', latencyMs: providerLatency },
         );
         // Translate provider tool calls into typed Command Bus steps one by one
         // against the latest project snapshot.
@@ -337,8 +377,15 @@
           if (stopRequested) break;
           const planned = await planAgentTool(current, call.tool, call.args, lang);
           if (!planned.ok) {
-            const detail = planned.error ?? 'tool failed';
-            pushLog(call.tool, `tool call`, `error: ${detail}`, 0);
+            const detail =
+              (lang === 'fa' ? planned.errorInfo?.messageFa : planned.errorInfo?.messageEn) ??
+              planned.error ??
+              'tool failed';
+            pushLog(call.tool, `tool call`, `error: ${planned.errorInfo?.code ?? detail}`, 0, {
+              class: planned.toolClass,
+              latencyMs: planned.latencyMs,
+              errorCode: planned.errorInfo?.code ?? 'tool_failed',
+            });
             addAgentMessage(`${ui.errorPrefix}${detail}`);
             continue;
           }
@@ -348,7 +395,11 @@
           }
           // Execute a single tool's steps immediately so the next call sees
           // the updated project; checklist appends across tool calls.
-          current = await executeSteps(planned.steps, current, !firstTool);
+          current = await executeSteps(planned.steps, current, !firstTool, {
+            class: planned.toolClass,
+            latencyMs: planned.latencyMs,
+            errorCode: planned.errorInfo?.code,
+          });
           firstTool = false;
         }
         if (stopRequested) {
@@ -368,7 +419,16 @@
       }
       const planned = await planAgentRequest(current, text, lang);
       if (!planned.ok) {
-        runError = `${ui.errorPrefix}${planned.error ?? 'plan failed'}`;
+        const detail =
+          (lang === 'fa' ? planned.errorInfo?.messageFa : planned.errorInfo?.messageEn) ??
+          planned.error ??
+          'plan failed';
+        runError = `${ui.errorPrefix}${detail}`;
+        pushLog('planner', 'plan', `error: ${planned.errorInfo?.code ?? detail}`, 0, {
+          class: planned.toolClass,
+          latencyMs: planned.latencyMs,
+          errorCode: planned.errorInfo?.code ?? 'plan_failed',
+        });
         addAgentMessage(runError);
         return;
       }
@@ -376,7 +436,10 @@
         addAgentMessage(lang === 'fa' ? (planned.replyFa ?? '') : (planned.replyEn ?? ''));
         return;
       }
-      await executeSteps(planned.steps, current, false);
+      await executeSteps(planned.steps, current, false, {
+        class: planned.toolClass ?? 'plan',
+        latencyMs: planned.latencyMs,
+      });
       if (planned.replyFa || planned.replyEn) {
         // Summary reply appears after work starts in real time; show it now.
         addAgentMessage(lang === 'fa' ? (planned.replyFa ?? '') : (planned.replyEn ?? ''));
@@ -440,6 +503,9 @@
   data-agent-busy={busy ? 'true' : 'false'}
   data-agent-step-done={stepStates.filter((state) => state === 'done').length}
   data-agent-phase={pendingConfirm ? 'confirm' : busy ? 'running' : 'idle'}
+  data-tool-count={String(toolCount)}
+  data-tool-schema={String(toolSchema)}
+  data-context-chars={String(contextChars)}
   dir={lang === 'fa' ? 'rtl' : 'ltr'}
 >
   <div class="agent-head">
@@ -699,6 +765,8 @@
             <code>{entry.tool}</code>
             <span>{entry.summary}</span>
             <em>{entry.result}</em>
+            {#if entry.class}<em>{entry.class}</em>{/if}
+            {#if entry.latencyMs !== undefined && entry.latencyMs > 0}<em data-testid="agent-log-latency">{entry.latencyMs.toFixed(2)} ms</em>{/if}
             {#if entry.costUsd > 0}<em>{formatCost(entry.costUsd)}</em>{/if}
           </li>
         {/each}

@@ -21,6 +21,72 @@ use serde::{Deserialize, Serialize};
 
 pub use pixia_commands::Actor;
 
+/// Version of the agent tool definition schema shared by Rust and TypeScript.
+pub const TOOL_SCHEMA_VERSION: u32 = 1;
+
+/// Typed, model-repairable tool error taxonomy (stage 30).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolErrorInfo {
+    pub code: String,
+    pub message_fa: String,
+    pub message_en: String,
+    #[serde(default)]
+    pub details: serde_json::Value,
+    #[serde(default)]
+    pub repairable: bool,
+}
+
+impl ToolErrorInfo {
+    pub fn new(code: &str, details: serde_json::Value) -> Self {
+        let (fa, en, repairable) = match code {
+            "unknown_tool" => (
+                "این ابزار شناخته نشد؛ از فهرست ابزارهای موجود استفاده کن.",
+                "Unknown tool; use one of the available tools.",
+                true,
+            ),
+            "no_scenes" => (
+                "پروژه هنوز صحنه‌ای ندارد؛ اول یک صحنه بساز.",
+                "The project has no scenes yet; create a scene first.",
+                true,
+            ),
+            "not_found" => (
+                "چیزی که خواستی پیدا نشد؛ اسم یا شناسه را بررسی کن.",
+                "The requested item was not found; check its name or id.",
+                true,
+            ),
+            "invalid_args" => (
+                "ورودی این ابزار کامل یا درست نیست؛ فیلدهای لازم را درست کن.",
+                "Tool arguments are missing or invalid; fix the required fields.",
+                true,
+            ),
+            "unsupported" => (
+                "این کار با این ابزار انجام نمی‌شه.",
+                "This action is not supported by this tool.",
+                false,
+            ),
+            "requires_confirm" => (
+                "این تغییر نیاز به تأیید بازیکن داره.",
+                "This change needs explicit user confirmation.",
+                false,
+            ),
+            "validation_failed" => (
+                "این تغییر قانون‌های پروژه رو رعایت نمی‌کنه.",
+                "The change violates project validation rules.",
+                true,
+            ),
+            _ => ("ابزار با خطا روبه‌رو شد.", "The tool failed.", true),
+        };
+        Self {
+            code: code.to_string(),
+            message_fa: fa.to_string(),
+            message_en: en.to_string(),
+            details,
+            repairable,
+        }
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
@@ -60,16 +126,33 @@ pub struct PlanResponse {
     pub reply_en: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_info: Option<ToolErrorInfo>,
+    #[serde(default)]
+    pub latency_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_class: Option<String>,
 }
 
 impl PlanResponse {
     fn error(message: impl Into<String>) -> Self {
+        Self::fail(
+            "invalid_args",
+            serde_json::json!({ "reason": message.into() }),
+        )
+    }
+
+    fn fail(code: &str, details: serde_json::Value) -> Self {
+        let info = ToolErrorInfo::new(code, details);
         Self {
             ok: false,
             steps: Vec::new(),
             reply_fa: None,
             reply_en: None,
-            error: Some(message.into()),
+            error: Some(format!("{}: {}", info.code, info.message_en)),
+            error_info: Some(info),
+            latency_ms: 0.0,
+            tool_class: None,
         }
     }
 }
@@ -106,7 +189,7 @@ pub enum ToolClass {
     Confirm,
 }
 
-/// Catalogue from docs/14 (stage 09 v1 subset + read/confirm tools).
+/// Full catalogue from docs/14 (stage 30) plus stage-09 compatibility aliases.
 pub const TOOL_CATALOGUE: &[(&str, ToolClass, &str)] = &[
     (
         "read_project_summary",
@@ -121,11 +204,28 @@ pub const TOOL_CATALOGUE: &[(&str, ToolClass, &str)] = &[
         ToolClass::Read,
         "scripted inputs + assertions",
     ),
+    (
+        "export_report",
+        ToolClass::Read,
+        "export size/licence report",
+    ),
+    ("search_library", ToolClass::Read, "CC0 assets fa/en"),
+    ("ask_user", ToolClass::Read, "one clarifying question"),
     ("create_entity", ToolClass::Mutate, "via CreateEntity"),
     ("modify_entity", ToolClass::Mutate, "transform/components"),
-    ("delete_entity", ToolClass::Confirm, "preview required"),
-    ("paint_tiles", ToolClass::Mutate, "region paint"),
+    ("paint_tiles", ToolClass::Mutate, "region paint + autotile"),
     ("attach_behaviour", ToolClass::Mutate, "cards/sentences"),
+    ("set_variable", ToolClass::Mutate, "typed value"),
+    (
+        "import_library_asset",
+        ToolClass::Mutate,
+        "licence auto-recorded",
+    ),
+    ("create_scene", ToolClass::Mutate, "from blank/template"),
+    ("delete_entity", ToolClass::Confirm, "preview required"),
+    ("delete_scene", ToolClass::Confirm, "preview required"),
+    ("edit_code", ToolClass::Confirm, "diff preview required"),
+    ("export_game", ToolClass::Confirm, "target + size report"),
     (
         "read_behaviour_script",
         ToolClass::Read,
@@ -136,10 +236,170 @@ pub const TOOL_CATALOGUE: &[(&str, ToolClass, &str)] = &[
         ToolClass::Confirm,
         "diff preview required",
     ),
-    ("set_variable", ToolClass::Mutate, "typed value"),
-    ("export_game", ToolClass::Confirm, "target + size report"),
-    ("ask_user", ToolClass::Read, "one clarifying question"),
 ];
+
+/// One schema-versioned tool definition shared with the UI/model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolDefinition {
+    pub schema_version: u32,
+    pub name: String,
+    pub class: ToolClass,
+    pub requires_confirm: bool,
+    pub broad: bool,
+    pub description_fa: String,
+    pub description_en: String,
+    pub input_schema: serde_json::Value,
+}
+
+impl ToolClass {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Read => "read",
+            Self::Mutate => "mutate",
+            Self::Confirm => "confirm",
+        }
+    }
+}
+
+fn tool_description_fa(name: &str) -> &'static str {
+    match name {
+        "read_project_summary" => "خلاصهٔ فشردهٔ پروژه",
+        "query_entities" => "جست‌وجوی موجودیت‌ها با برچسب، صحنه یا نام",
+        "screenshot" => "گرفتن عکس از صحنه یا بازی",
+        "read_log" => "خواندن گزارش اجرای بازی و دستیار",
+        "run_playtest" => "اجرای آزمایشی با ورودی‌های ثابت و بررسی نتیجه",
+        "export_report" => "گزارش حجم، دارایی‌ها و مجوزهای خروجی",
+        "search_library" => "جست‌وجو در کتابخانهٔ دارایی‌های CC0",
+        "ask_user" => "پرسیدن یک سؤال روشن‌کننده از کاربر",
+        "create_entity" => "ساختن موجودیت تازه از طریق دستور CreateEntity",
+        "modify_entity" => "تغییر جابه‌جایی یا ویژگی‌های موجودیت",
+        "paint_tiles" => "کشیدن کاشی روی ناحیه‌ای از صحنه",
+        "attach_behaviour" => "اضافه کردن رفتار کارتی یا جمله‌ای",
+        "set_variable" => "تنظیم مقدار تایپ‌شدهٔ متغیر",
+        "import_library_asset" => "آوردن دارایی کتابخانه با ثبت خودکار مجوز",
+        "create_scene" => "ساختن صحنهٔ تازه",
+        "delete_entity" => "حذف موجودیت (با پیش‌نمایش و تأیید)",
+        "delete_scene" => "حذف صحنه (با پیش‌نمایش و تأیید)",
+        "edit_code" => "ویرایش کد مستقیم رفتار (با پیش‌نمایش تفاوت)",
+        "export_game" => "گرفتن خروجی HTML5 (با تأیید و گزارش حجم)",
+        "read_behaviour_script" => "خواندن کد مستقیم رفتار",
+        "set_behaviour_script" => "نوشتن کد مستقیم رفتار (با تأیید)",
+        _ => "ابزار دستیار Pixia",
+    }
+}
+
+fn tool_input_schema(name: &str) -> serde_json::Value {
+    let required: Vec<&str> = match name {
+        "create_entity" => vec!["name"],
+        "modify_entity" => vec!["entity"],
+        "delete_entity" => vec!["entity"],
+        "set_variable" => vec!["name"],
+        "create_scene" => vec!["name"],
+        "delete_scene" => vec!["scene"],
+        "edit_code" | "set_behaviour_script" => vec!["source"],
+        "import_library_asset" => vec!["asset"],
+        "paint_tiles" => vec!["x", "y"],
+        _ => Vec::new(),
+    };
+    let props = match name {
+        "create_entity" => serde_json::json!({
+            "name": {"type": "string"},
+            "x": {"type": "number"}, "y": {"type": "number"},
+            "asset": {"type": "string"}, "tag": {"type": "string"},
+            "collectible": {"type": "boolean"}
+        }),
+        "modify_entity" => serde_json::json!({
+            "entity": {"type": "string"},
+            "x": {"type": "number"}, "y": {"type": "number"},
+            "moveSpeed": {"type": "number"}
+        }),
+        "delete_entity" | "delete_scene" => serde_json::json!({
+            "entity": {"type": "string"}, "scene": {"type": "string"},
+            "tag": {"type": "string"}
+        }),
+        "paint_tiles" => serde_json::json!({
+            "x": {"type": "integer"}, "y": {"type": "integer"},
+            "width": {"type": "integer"}, "height": {"type": "integer"},
+            "tile": {"type": "integer"}, "layer": {"type": "string"}
+        }),
+        "attach_behaviour" => serde_json::json!({
+            "owner": {"type": "string"}, "name": {"type": "string"},
+            "trigger": {"type": "string"}, "action": {"type": "string"},
+            "tag": {"type": "string"}, "variable": {"type": "string"}
+        }),
+        "set_variable" => serde_json::json!({
+            "name": {"type": "string"},
+            "value": {"type": ["number", "boolean", "string", "array"]},
+            "valueType": {"enum": ["number", "bool", "text", "list"]}
+        }),
+        "create_scene" => serde_json::json!({
+            "name": {"type": "string"},
+            "width": {"type": "number"}, "height": {"type": "number"}
+        }),
+        "search_library" => serde_json::json!({
+            "query": {"type": "string"}, "kind": {"type": "string"}
+        }),
+        "import_library_asset" => serde_json::json!({
+            "asset": {"type": "string"}, "name": {"type": "string"}
+        }),
+        "edit_code" | "set_behaviour_script" => serde_json::json!({
+            "behaviour": {"type": "string"}, "name": {"type": "string"},
+            "source": {"type": "string"}, "language": {"enum": ["js", "ts"]}
+        }),
+        "read_behaviour_script"
+        | "export_game"
+        | "export_report"
+        | "ask_user"
+        | "read_log"
+        | "screenshot"
+        | "run_playtest"
+        | "read_project_summary" => {
+            serde_json::json!({
+                "query": {"type": "string"}, "question": {"type": "string"},
+                "maxTicks": {"type": "integer"}, "target": {"type": "string"}
+            })
+        }
+        "query_entities" => serde_json::json!({
+            "tag": {"type": "string"}, "name": {"type": "string"}, "scene": {"type": "string"}
+        }),
+        _ => serde_json::json!({}),
+    };
+    serde_json::json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": props,
+        "required": required
+    })
+}
+
+/// Schema-versioned tool definitions shared Rust → TypeScript.
+pub fn tool_definitions() -> Vec<ToolDefinition> {
+    TOOL_CATALOGUE
+        .iter()
+        .map(|(name, class, description)| ToolDefinition {
+            schema_version: TOOL_SCHEMA_VERSION,
+            name: (*name).to_string(),
+            class: *class,
+            requires_confirm: *class == ToolClass::Confirm,
+            broad: matches!(
+                *name,
+                "delete_scene" | "export_game" | "edit_code" | "set_behaviour_script"
+            ),
+            description_fa: tool_description_fa(name).to_string(),
+            description_en: (*description).to_string(),
+            input_schema: tool_input_schema(name),
+        })
+        .collect()
+}
+
+pub fn tool_definitions_json() -> String {
+    serde_json::to_string(&serde_json::json!({
+        "schemaVersion": TOOL_SCHEMA_VERSION,
+        "tools": tool_definitions()
+    }))
+    .unwrap_or_else(|_| "{\"schemaVersion\":1,\"tools\":[]}".to_string())
+}
 
 pub fn tool_class(name: &str) -> Option<ToolClass> {
     TOOL_CATALOGUE
@@ -810,6 +1070,9 @@ pub fn plan_request(project: &Project, text: &str, _lang: &str) -> PlanResponse 
             reply_fa: Some("برای حذف، اول تأییدت رو می‌خوام.".to_string()),
             reply_en: Some("I need your confirmation before deleting.".to_string()),
             error: None,
+            error_info: None,
+            latency_ms: 0.0,
+            tool_class: None,
         };
     }
 
@@ -858,6 +1121,9 @@ pub fn plan_request(project: &Project, text: &str, _lang: &str) -> PlanResponse 
                     .to_string(),
             ),
             error: None,
+            error_info: None,
+            latency_ms: 0.0,
+            tool_class: None,
         };
     }
 
@@ -1027,6 +1293,9 @@ pub fn plan_request(project: &Project, text: &str, _lang: &str) -> PlanResponse 
             }
         )),
         error: None,
+        error_info: None,
+        latency_ms: 0.0,
+        tool_class: None,
     }
 }
 
@@ -1045,26 +1314,443 @@ fn arg_f32(args: &serde_json::Value, key: &str, default: f32) -> f32 {
 
 /// Translates one typed provider tool call into Command Bus steps. Used by the
 /// real provider loop; every mutation still goes through the typed commands.
+/// Built-in CC0 asset library catalogue (stage 30 `search_library` /
+/// `import_library_asset`). Every entry carries source + licence; unlicensed
+/// content is never returned.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryEntry {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub name_fa: &'static str,
+    pub kind: &'static str,
+    pub path: &'static str,
+    pub licence: &'static str,
+    pub source: &'static str,
+}
+
+pub const ASSET_LIBRARY: &[LibraryEntry] = &[
+    LibraryEntry {
+        id: "pixia-hero",
+        name: "Pixia Hero Sheet",
+        name_fa: "کارت قهرمان پیکسیا",
+        kind: "sprite",
+        path: "assets-cc0/pixia-original/sprites/hero-sheet.png",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (scripts/generate_sample_assets.mjs)",
+    },
+    LibraryEntry {
+        id: "pixia-enemy",
+        name: "Pixia Enemy Sheet",
+        name_fa: "کارت دشمن پیکسیا",
+        kind: "sprite",
+        path: "assets-cc0/pixia-original/sprites/enemy-sheet.png",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (scripts/generate_sample_assets.mjs)",
+    },
+    LibraryEntry {
+        id: "pixia-coin",
+        name: "Pixia Coin",
+        name_fa: "سکهٔ پیکسیا",
+        kind: "sprite",
+        path: "assets-cc0/pixia-original/sprites/coin.png",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (scripts/generate_sample_assets.mjs)",
+    },
+    LibraryEntry {
+        id: "pixia-key",
+        name: "Top-down Key",
+        name_fa: "کلید از بالا",
+        kind: "sprite",
+        path: "assets-cc0/pixia-original/sprites/topdown-key.png",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (scripts/generate_sample_assets.mjs)",
+    },
+    LibraryEntry {
+        id: "pixia-crate",
+        name: "Puzzle Crate",
+        name_fa: "جعبهٔ معما",
+        kind: "sprite",
+        path: "assets-cc0/pixia-original/sprites/puzzle-crate.png",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (scripts/generate_sample_assets.mjs)",
+    },
+    LibraryEntry {
+        id: "pixia-target",
+        name: "Puzzle Target",
+        name_fa: "هدف معما",
+        kind: "sprite",
+        path: "assets-cc0/pixia-original/sprites/puzzle-target.png",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (scripts/generate_sample_assets.mjs)",
+    },
+    LibraryEntry {
+        id: "pixia-jump",
+        name: "Jump SFX",
+        name_fa: "صدای پرش",
+        kind: "sound",
+        path: "assets-cc0/pixia-original/audio/jump.wav",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (pixia-audio synth)",
+    },
+    LibraryEntry {
+        id: "pixia-coin-sfx",
+        name: "Coin SFX",
+        name_fa: "صدای سکه",
+        kind: "sound",
+        path: "assets-cc0/pixia-original/audio/coin.wav",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (pixia-audio synth)",
+    },
+    LibraryEntry {
+        id: "pixia-win",
+        name: "Win SFX",
+        name_fa: "صدای برد",
+        kind: "sound",
+        path: "assets-cc0/pixia-original/audio/win.wav",
+        licence: "CC0-1.0",
+        source: "Original Pixia work (pixia-audio synth)",
+    },
+    LibraryEntry {
+        id: "kenney-grass",
+        name: "Kenney Grass Tile",
+        name_fa: "کاشی چمن کنی",
+        kind: "tileset",
+        path: "assets-cc0/kenney-match3/sprites/tiles/tile-grass.png",
+        licence: "CC0-1.0",
+        source: "https://github.com/KenneyNL/Starter-Kit-Match-3",
+    },
+    LibraryEntry {
+        id: "kenney-gem",
+        name: "Kenney Gem Tile",
+        name_fa: "کاشی جواهر کنی",
+        kind: "tileset",
+        path: "assets-cc0/kenney-match3/sprites/tiles/tile-gem.png",
+        licence: "CC0-1.0",
+        source: "https://github.com/KenneyNL/Starter-Kit-Match-3",
+    },
+    LibraryEntry {
+        id: "kenney-background",
+        name: "Kenney Background",
+        name_fa: "پس‌زمینهٔ کنی",
+        kind: "sprite",
+        path: "assets-cc0/kenney-match3/sprites/backgrounds/background.png",
+        licence: "CC0-1.0",
+        source: "https://github.com/KenneyNL/Starter-Kit-Match-3",
+    },
+];
+
+pub fn search_library(query: &str, kind: Option<&str>) -> Vec<&'static LibraryEntry> {
+    let q = query.trim().to_lowercase();
+    ASSET_LIBRARY
+        .iter()
+        .filter(|entry| entry.licence.trim().len() >= 3 && entry.source.trim().len() > 3)
+        .filter(|entry| kind.is_none_or(|wanted| entry.kind.eq_ignore_ascii_case(wanted)))
+        .filter(|entry| {
+            q.is_empty()
+                || entry.name.to_lowercase().contains(&q)
+                || entry.name_fa.contains(&q)
+                || entry.id.contains(&q)
+                || entry.path.to_lowercase().contains(&q)
+                || entry.kind.contains(&q)
+        })
+        .collect()
+}
+
+/// Context builder request: compact project summary + selection + viewport +
+/// bounded recent history (stage 30).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentViewport {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    #[serde(default = "default_zoom")]
+    pub zoom: f32,
+}
+
+fn default_zoom() -> f32 {
+    1.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentContextRequest {
+    pub project: Project,
+    #[serde(default)]
+    pub selection: Vec<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewport: Option<AgentViewport>,
+    #[serde(default)]
+    pub recent_history: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_chars: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectedEntitySnapshot {
+    pub id: Id,
+    pub name: String,
+    pub scene_id: Id,
+    pub scene_name: String,
+    pub x: f32,
+    pub y: f32,
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentContext {
+    pub schema_version: u32,
+    pub summary: String,
+    pub selection: Vec<SelectedEntitySnapshot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewport: Option<AgentViewport>,
+    pub recent_history: Vec<String>,
+    pub counts: BTreeMap<String, usize>,
+}
+
+/// Builds a bounded, key-free context snapshot for the model (never includes
+/// API keys or unrelated projects). Recent history is last-6 and truncated.
+pub fn build_context(request: &AgentContextRequest) -> AgentContext {
+    let max_chars = request.max_chars.unwrap_or(1200).clamp(200, 4000);
+    let summary = project_summary(&request.project);
+    let summary = if summary.chars().count() > max_chars {
+        let mut cut: String = summary.chars().take(max_chars).collect();
+        cut.push('…');
+        cut
+    } else {
+        summary
+    };
+    let mut selection = Vec::new();
+    for id in request.selection.iter().take(12) {
+        for scene in &request.project.scenes {
+            if let Some(entity) = scene.entities.iter().find(|entity| entity.id == *id) {
+                let transform = transform_of(entity).unwrap_or_default();
+                let tags = entity
+                    .components
+                    .iter()
+                    .find_map(|component| match component {
+                        Component::Tag(tag) => Some(tag.tags.clone()),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                selection.push(SelectedEntitySnapshot {
+                    id: entity.id,
+                    name: entity.name.clone(),
+                    scene_id: scene.id,
+                    scene_name: scene.name.clone(),
+                    x: transform.x,
+                    y: transform.y,
+                    tags,
+                });
+                break;
+            }
+        }
+    }
+    let recent_history = request
+        .recent_history
+        .iter()
+        .rev()
+        .take(6)
+        .map(|line| {
+            if line.chars().count() > 160 {
+                let mut cut: String = line.chars().take(160).collect();
+                cut.push('…');
+                cut
+            } else {
+                line.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    let mut counts = BTreeMap::new();
+    counts.insert("scenes".to_string(), request.project.scenes.len());
+    counts.insert(
+        "entities".to_string(),
+        request
+            .project
+            .scenes
+            .iter()
+            .map(|scene| scene.entities.len())
+            .sum(),
+    );
+    counts.insert("assets".to_string(), request.project.assets.len());
+    counts.insert("behaviours".to_string(), request.project.behaviours.len());
+    counts.insert("variables".to_string(), request.project.variables.len());
+    AgentContext {
+        schema_version: TOOL_SCHEMA_VERSION,
+        summary,
+        selection,
+        viewport: request.viewport.clone(),
+        recent_history,
+        counts,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentContextResponse {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<AgentContext>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<ToolErrorInfo>,
+}
+
 pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
     let project = &request.project;
     if project.scenes.is_empty() {
-        return PlanResponse::error("project has no scenes");
+        return PlanResponse::fail("no_scenes", serde_json::json!({ "hint": "create_scene" }));
     }
     let tool = request.tool.as_str();
     let Some(class) = tool_class(tool) else {
-        return PlanResponse::error(format!("unknown tool: {tool}"));
+        return PlanResponse::fail(
+            "unknown_tool",
+            serde_json::json!({
+                "tool": tool,
+                "available": TOOL_CATALOGUE.iter().map(|(name, _, _)| *name).collect::<Vec<_>>()
+            }),
+        );
     };
     let lang_fa = request.lang == "fa";
     let mut planner = Planner::new(project);
     let args = &request.args;
     match tool {
-        "read_project_summary" | "read_log" | "ask_user" => {
+        "read_project_summary" => {
             let focus = planner.focus_player();
             planner.push_read(tool, "بررسی پروژه", "Review the project", focus);
+            let summary = project_summary(project);
+            if let Some(step) = planner.steps.last_mut() {
+                step.preview_fa = Some(summary.clone());
+                step.preview_en = Some(summary);
+            }
+        }
+        "read_log" | "ask_user" => {
+            let focus = planner.focus_player();
+            planner.push_read(tool, "بررسی پروژه", "Review the project", focus);
+            if let Some(step) = planner.steps.last_mut() {
+                let question = arg_str(args, "question")
+                    .or_else(|| arg_str(args, "query"))
+                    .unwrap_or_else(|| "?".to_string());
+                if tool == "ask_user" {
+                    step.preview_fa = Some(format!("سؤال از کاربر: {question}"));
+                    step.preview_en = Some(format!("Question for the user: {question}"));
+                } else {
+                    step.preview_fa =
+                        Some("گزارش محلی نشست؛ کلید API هیچ‌وقت ثبت نمی‌شه.".to_string());
+                    step.preview_en =
+                        Some("Local session log; API keys are never recorded.".to_string());
+                }
+            }
         }
         "query_entities" => {
             let focus = planner.focus_player();
             planner.push_read(tool, "گشتن بین موجودیت‌ها", "Query entities", focus);
+            let scene_wanted = arg_str(args, "scene");
+            let tag = arg_str(args, "tag");
+            let name = arg_str(args, "name").map(|value| value.to_lowercase());
+            let mut rows: Vec<String> = Vec::new();
+            for scene in &project.scenes {
+                if let Some(wanted) = &scene_wanted {
+                    let lower = wanted.to_lowercase();
+                    if !scene.name.to_lowercase().contains(&lower)
+                        && scene.id.raw().to_string() != *wanted
+                    {
+                        continue;
+                    }
+                }
+                for entity in &scene.entities {
+                    if let Some(tag_name) = &tag {
+                        if !entity_has_tag(entity, tag_name) {
+                            continue;
+                        }
+                    }
+                    if let Some(name_part) = &name {
+                        if !entity.name.to_lowercase().contains(name_part) {
+                            continue;
+                        }
+                    }
+                    let transform = transform_of(entity).unwrap_or_default();
+                    rows.push(format!(
+                        "#{} {} @ {} ({:.0},{:.0})",
+                        entity.id.raw(),
+                        entity.name,
+                        scene.name,
+                        transform.x,
+                        transform.y
+                    ));
+                }
+            }
+            rows.truncate(20);
+            let preview = if rows.is_empty() {
+                "موجودیتی پیدا نشد.".to_string()
+            } else {
+                rows.join("\n")
+            };
+            if let Some(step) = planner.steps.last_mut() {
+                step.preview_fa = Some(preview.clone());
+                step.preview_en = Some(preview);
+            }
+        }
+        "search_library" => {
+            let query = arg_str(args, "query").unwrap_or_default();
+            let kind = arg_str(args, "kind");
+            let matches = search_library(&query, kind.as_deref());
+            let rows: Vec<String> = matches
+                .iter()
+                .take(16)
+                .map(|entry| {
+                    format!(
+                        "{} | {} | {} | {}",
+                        entry.id, entry.name, entry.kind, entry.licence
+                    )
+                })
+                .collect();
+            let focus = planner.focus_player();
+            planner.push_read(tool, "گشتن در کتابخانه", "Search the library", focus);
+            if let Some(step) = planner.steps.last_mut() {
+                let body = if rows.is_empty() {
+                    "دارایی CC0 با این جست‌وجو پیدا نشد.".to_string()
+                } else {
+                    rows.join("\n")
+                };
+                step.preview_fa = Some(body.clone());
+                step.preview_en = Some(body);
+            }
+        }
+        "export_report" => {
+            let showcase = project
+                .assets
+                .iter()
+                .filter(|asset| asset.licence.trim().is_empty())
+                .count();
+            let focus = planner.focus_player();
+            planner.push_read(tool, "گزارش خروجی", "Export report", focus);
+            if let Some(step) = planner.steps.last_mut() {
+                let fa = format!(
+                    "خروجی: {} صحنه، {} دارایی، {} رفتار، {} متغیر؛ دارایی بدون مجوز: {}.",
+                    project.scenes.len(),
+                    project.assets.len(),
+                    project.behaviours.len(),
+                    project.variables.len(),
+                    showcase
+                );
+                let en = format!(
+                    "Export: {} scenes, {} assets, {} behaviours, {} variables; unlicensed assets: {}.",
+                    project.scenes.len(),
+                    project.assets.len(),
+                    project.behaviours.len(),
+                    project.variables.len(),
+                    showcase
+                );
+                step.preview_fa = Some(fa);
+                step.preview_en = Some(en);
+            }
         }
         "run_playtest" => {
             let focus = planner.focus_player();
@@ -1174,7 +1860,7 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                     arg_str(args, "tag").and_then(|tag| find_entity(project, 0, &tag).cloned())
                 });
             let Some(target) = target else {
-                return PlanResponse::error("entity not found");
+                return PlanResponse::fail("not_found", serde_json::json!({ "kind": "entity" }));
             };
             let transform = transform_of(&target).unwrap_or_default();
             let x = arg_f32(args, "x", transform.x);
@@ -1233,7 +1919,7 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                     arg_str(args, "tag").and_then(|tag| find_entity(project, 0, &tag).cloned())
                 });
             let Some(target) = target else {
-                return PlanResponse::error("entity not found");
+                return PlanResponse::fail("not_found", serde_json::json!({ "kind": "entity" }));
             };
             let transform = transform_of(&target).unwrap_or_default();
             let step_id = planner.next_step_id();
@@ -1354,7 +2040,10 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                         })
                         .or_else(|| planner.working.variables.first().map(|v| v.id));
                     let Some(variable) = variable else {
-                        return PlanResponse::error("project has no variables");
+                        return PlanResponse::fail(
+                            "not_found",
+                            serde_json::json!({ "kind": "variable" }),
+                        );
                     };
                     BehaviourAction::AddToVariable {
                         variable,
@@ -1413,7 +2102,7 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
         }
         "read_behaviour_script" => {
             let Some(behaviour) = find_behaviour_for_tool(project, args) else {
-                return PlanResponse::error("behaviour not found");
+                return PlanResponse::fail("not_found", serde_json::json!({ "kind": "behaviour" }));
             };
             let (preview_fa, preview_en) = match &behaviour.script {
                 Some(script) => (
@@ -1454,7 +2143,7 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
         }
         "set_behaviour_script" => {
             let Some(behaviour) = find_behaviour_for_tool(project, args) else {
-                return PlanResponse::error("behaviour not found");
+                return PlanResponse::fail("not_found", serde_json::json!({ "kind": "behaviour" }));
             };
             let Some(source) = arg_str(args, "source") else {
                 return PlanResponse::error("set_behaviour_script needs a source string");
@@ -1496,32 +2185,95 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
         }
         "set_variable" => {
             let name = arg_str(args, "name").unwrap_or_else(|| "coins".to_string());
-            let value = arg_f32(args, "value", 0.0);
             let Some(variable) = request
                 .project
                 .variables
                 .iter()
                 .find(|variable| variable.name == name)
             else {
-                return PlanResponse::error("variable not found");
+                return PlanResponse::fail(
+                    "not_found",
+                    serde_json::json!({ "kind": "variable", "name": name }),
+                );
             };
-            let old = variable.value.clone();
+            let value_type = arg_str(args, "valueType").unwrap_or_default();
+            let raw = args
+                .get("value")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
+            let next_value = match value_type.as_str() {
+                "bool" => match raw.as_bool() {
+                    Some(flag) => pixia_ir::VariableValue::Bool(flag),
+                    None => {
+                        return PlanResponse::fail(
+                            "invalid_args",
+                            serde_json::json!({ "field": "value", "expected": "boolean" }),
+                        )
+                    }
+                },
+                "text" => match raw.as_str() {
+                    Some(text) => pixia_ir::VariableValue::Text(text.to_string()),
+                    None => {
+                        return PlanResponse::fail(
+                            "invalid_args",
+                            serde_json::json!({ "field": "value", "expected": "string" }),
+                        )
+                    }
+                },
+                "list" => match raw.as_array() {
+                    Some(items) => pixia_ir::VariableValue::List(
+                        items
+                            .iter()
+                            .filter_map(|item| item.as_f64().map(|value| value as f32))
+                            .collect(),
+                    ),
+                    None => {
+                        return PlanResponse::fail(
+                            "invalid_args",
+                            serde_json::json!({ "field": "value", "expected": "number[]" }),
+                        )
+                    }
+                },
+                "" | "number" => match (&variable.value, &raw) {
+                    (pixia_ir::VariableValue::Bool(_), serde_json::Value::Bool(flag)) => {
+                        pixia_ir::VariableValue::Bool(*flag)
+                    }
+                    (pixia_ir::VariableValue::Text(_), serde_json::Value::String(text)) => {
+                        pixia_ir::VariableValue::Text(text.clone())
+                    }
+                    (pixia_ir::VariableValue::List(_), serde_json::Value::Array(items)) => {
+                        pixia_ir::VariableValue::List(
+                            items
+                                .iter()
+                                .filter_map(|item| item.as_f64().map(|value| value as f32))
+                                .collect(),
+                        )
+                    }
+                    _ => match raw.as_f64() {
+                        Some(value) => pixia_ir::VariableValue::Number(value as f32),
+                        None => {
+                            return PlanResponse::fail(
+                                "invalid_args",
+                                serde_json::json!({ "field": "value", "expected": "number" }),
+                            )
+                        }
+                    },
+                },
+                other => {
+                    return PlanResponse::fail(
+                        "invalid_args",
+                        serde_json::json!({ "field": "valueType", "got": other }),
+                    )
+                }
+            };
+            let mut updated = variable.clone();
+            updated.value = next_value;
             planner.push(
                 "set_variable",
-                "تغییر مقدار متغیر",
-                "Set a variable",
-                vec![pixia_commands::Command::EditBehaviourGraph {
-                    behaviour: Id(0),
-                    cards: Vec::new(),
-                }],
+                &format!("تنظیم متغیر «{}»", updated.name),
+                &format!("Set variable \"{}\"", updated.name),
+                vec![pixia_commands::Command::SetVariable { variable: updated }],
                 None,
-            );
-            // No dedicated SetVariable command exists in stage 09 yet; keep the
-            // step honest and read-only with the current value summary instead.
-            planner.steps.pop();
-            let _ = (old, value);
-            return PlanResponse::error(
-                "set_variable is not available yet; use a behaviour card action",
             );
         }
         "export_game" => {
@@ -1537,6 +2289,216 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                 preview_en: Some(
                     "The game export will be written to the chosen folder.".to_string(),
                 ),
+                focus_x: None,
+                focus_y: None,
+                read_only: false,
+            });
+        }
+        "create_scene" => {
+            let name = arg_str(args, "name").unwrap_or_else(|| "Scene".to_string());
+            if name.trim().is_empty() {
+                return PlanResponse::fail(
+                    "invalid_args",
+                    serde_json::json!({ "field": "name", "expected": "non-empty string" }),
+                );
+            }
+            let id = planner.next_id();
+            let mut scene = pixia_ir::Scene::new(id, name.clone());
+            let width = arg_f32(args, "width", scene.size.width as f32);
+            let height = arg_f32(args, "height", scene.size.height as f32);
+            scene.size = pixia_ir::Size {
+                width: width.clamp(64.0, 8192.0).round() as u32,
+                height: height.clamp(64.0, 8192.0).round() as u32,
+            };
+            planner.push(
+                "create_scene",
+                &format!("ساختن صحنهٔ «{name}»"),
+                &format!("Create scene \"{name}\""),
+                vec![pixia_commands::Command::CreateScene { scene }],
+                None,
+            );
+        }
+        "delete_scene" => {
+            let scene = arg_str(args, "scene")
+                .and_then(|wanted| {
+                    request.project.scenes.iter().find(|scene| {
+                        if let Ok(numeric) = wanted.parse::<u64>() {
+                            scene.id.raw() == numeric
+                        } else {
+                            scene
+                                .name
+                                .to_ascii_lowercase()
+                                .contains(&wanted.to_ascii_lowercase())
+                        }
+                    })
+                })
+                .cloned();
+            let Some(scene) = scene else {
+                return PlanResponse::fail(
+                    "not_found",
+                    serde_json::json!({ "kind": "scene", "scene": arg_str(args, "scene") }),
+                );
+            };
+            if request.project.scenes.len() <= 1 {
+                return PlanResponse::fail(
+                    "validation_failed",
+                    serde_json::json!({ "reason": "cannot delete the last scene" }),
+                );
+            }
+            let entity_ids: Vec<Id> = scene.entities.iter().map(|entity| entity.id).collect();
+            let mut commands: Vec<pixia_commands::Command> = request
+                .project
+                .behaviours
+                .iter()
+                .filter(|behaviour| {
+                    behaviour
+                        .owner
+                        .is_some_and(|owner| entity_ids.contains(&owner))
+                })
+                .cloned()
+                .map(|behaviour| pixia_commands::Command::DetachBehaviour { behaviour })
+                .collect();
+            commands.extend(
+                request
+                    .project
+                    .state_machines
+                    .iter()
+                    .filter(|machine| {
+                        machine
+                            .owner
+                            .is_some_and(|owner| entity_ids.contains(&owner))
+                    })
+                    .cloned()
+                    .map(|machine| pixia_commands::Command::RemoveStateMachine {
+                        machine,
+                        restore_next_id: None,
+                    }),
+            );
+            commands.push(pixia_commands::Command::DeleteScene {
+                scene: scene.clone(),
+                restore_next_id: None,
+            });
+            let step_id = planner.next_step_id();
+            planner.steps.push(PlanStep {
+                id: step_id,
+                title_fa: format!("حذف صحنهٔ «{}»", scene.name),
+                title_en: format!("Delete scene \"{}\"", scene.name),
+                tool: "delete_scene".to_string(),
+                commands,
+                requires_confirm: true,
+                preview_fa: Some(format!(
+                    "صحنهٔ «{}» با {} موجودیت حذف می‌شه؛ با واگرد برمی‌گرده.",
+                    scene.name,
+                    scene.entities.len()
+                )),
+                preview_en: Some(format!(
+                    "Scene \"{}\" with {} entities will be deleted; Undo restores it.",
+                    scene.name,
+                    scene.entities.len()
+                )),
+                focus_x: None,
+                focus_y: None,
+                read_only: false,
+            });
+        }
+        "import_library_asset" => {
+            let wanted = arg_str(args, "asset")
+                .or_else(|| arg_str(args, "id"))
+                .or_else(|| arg_str(args, "query"));
+            let entry = wanted
+                .as_deref()
+                .and_then(|query| search_library(query, None).into_iter().next());
+            let Some(entry) = entry else {
+                return PlanResponse::fail(
+                    "not_found",
+                    serde_json::json!({ "kind": "library_asset", "asset": wanted }),
+                );
+            };
+            if request
+                .project
+                .assets
+                .iter()
+                .any(|asset| asset.path == entry.path)
+            {
+                return PlanResponse::fail(
+                    "validation_failed",
+                    serde_json::json!({
+                        "reason": "asset already imported",
+                        "path": entry.path
+                    }),
+                );
+            }
+            let id = planner.next_id();
+            let kind = match entry.kind {
+                "sound" => pixia_ir::AssetKind::Sound,
+                "tileset" => pixia_ir::AssetKind::Tileset,
+                _ => pixia_ir::AssetKind::Sprite,
+            };
+            let asset = pixia_ir::Asset {
+                id,
+                name: arg_str(args, "name").unwrap_or_else(|| entry.name.to_string()),
+                kind,
+                path: entry.path.to_string(),
+                source: entry.source.to_string(),
+                licence: entry.licence.to_string(),
+                frames: 1,
+            };
+            planner.push(
+                "import_library_asset",
+                &format!("آوردن «{}» از کتابخانه", entry.name),
+                &format!("Import \"{}\" from the library", entry.name),
+                vec![pixia_commands::Command::AddAsset { asset }],
+                None,
+            );
+        }
+        "edit_code" => {
+            let Some(behaviour) = find_behaviour_for_tool(project, args) else {
+                return PlanResponse::fail(
+                    "not_found",
+                    serde_json::json!({ "kind": "behaviour", "behaviour": arg_str(args, "behaviour") }),
+                );
+            };
+            let Some(source) = arg_str(args, "source") else {
+                return PlanResponse::fail(
+                    "invalid_args",
+                    serde_json::json!({ "field": "source", "expected": "string" }),
+                );
+            };
+            let language = match arg_str(args, "language")
+                .unwrap_or_else(|| "js".to_string())
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "ts" | "typescript" => pixia_ir::ScriptLanguage::Ts,
+                "js" | "javascript" => pixia_ir::ScriptLanguage::Js,
+                _ => {
+                    return PlanResponse::fail(
+                        "invalid_args",
+                        serde_json::json!({ "field": "language", "expected": "js|ts" }),
+                    )
+                }
+            };
+            let script = pixia_ir::BehaviourScript::new(language, source);
+            let before = behaviour
+                .script
+                .as_ref()
+                .map(|item| item.source.as_str())
+                .unwrap_or("");
+            let (preview_fa, preview_en) =
+                code_diff_preview(&behaviour.name, before, &script.source, language.as_str());
+            let step_id = planner.next_step_id();
+            planner.steps.push(PlanStep {
+                id: step_id,
+                title_fa: format!("نوشتن کد «{}»", behaviour.name),
+                title_en: format!("Edit code for \"{}\"", behaviour.name),
+                tool: "edit_code".to_string(),
+                commands: vec![pixia_commands::Command::SetBehaviourScript {
+                    behaviour: behaviour.id,
+                    script: Some(script),
+                }],
+                requires_confirm: true,
+                preview_fa: Some(preview_fa),
+                preview_en: Some(preview_en),
                 focus_x: None,
                 focus_y: None,
                 read_only: false,
@@ -1559,6 +2521,9 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
         }),
         reply_en: Some("Working on it.".to_string()),
         error: None,
+        error_info: None,
+        latency_ms: 0.0,
+        tool_class: Some(class.as_str().to_string()),
     }
 }
 
@@ -1654,9 +2619,15 @@ impl ProviderEndpoint {
 pub struct LogEntry {
     pub seq: u32,
     pub tool: String,
+    #[serde(default)]
+    pub class: String,
     pub summary: String,
     pub result: String,
     pub cost_usd: f64,
+    #[serde(default)]
+    pub latency_ms: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_code: Option<String>,
     pub timestamp_ms: u64,
 }
 
@@ -1680,15 +2651,62 @@ impl SessionLog {
         self.entries.push(LogEntry {
             seq,
             tool: tool.to_string(),
+            class: tool_class(tool)
+                .map(|class| class.as_str().to_string())
+                .unwrap_or_else(|| "unknown".to_string()),
             summary: summary.into(),
             result: result.into(),
             cost_usd,
+            latency_ms: 0.0,
+            error_code: None,
+            timestamp_ms,
+        });
+    }
+
+    /// Records one tool call with per-tool cost + latency metrics (stage 30).
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_metric(
+        &mut self,
+        tool: &str,
+        class: &str,
+        summary: impl Into<String>,
+        result: impl Into<String>,
+        cost_usd: f64,
+        latency_ms: f64,
+        error_code: Option<&str>,
+        timestamp_ms: u64,
+    ) {
+        let seq = self.entries.len() as u32 + 1;
+        self.entries.push(LogEntry {
+            seq,
+            tool: tool.to_string(),
+            class: class.to_string(),
+            summary: summary.into(),
+            result: result.into(),
+            cost_usd: cost_usd.max(0.0),
+            latency_ms: latency_ms.max(0.0),
+            error_code: error_code.map(str::to_string),
             timestamp_ms,
         });
     }
 
     pub fn total_cost_usd(&self) -> f64 {
         self.entries.iter().map(|entry| entry.cost_usd).sum()
+    }
+
+    pub fn total_latency_ms(&self) -> f64 {
+        self.entries.iter().map(|entry| entry.latency_ms).sum()
+    }
+
+    pub fn metrics_by_tool(&self) -> BTreeMap<String, (u32, f64, f64)> {
+        let mut out: BTreeMap<String, (u32, f64, f64)> = BTreeMap::new();
+        for entry in &self.entries {
+            let slot = out.entry(entry.tool.clone()).or_insert((0, 0.0, 0.0));
+            slot.0 += 1;
+            slot.1 += entry.cost_usd;
+            slot.2 += entry.latency_ms;
+        }
+        out
     }
 }
 
@@ -2130,5 +3148,312 @@ mod tests {
         assert_eq!(summary, project_summary(&template()));
         assert_eq!(args_fingerprint("abc"), args_fingerprint("abc"));
         assert_ne!(args_fingerprint("abc"), args_fingerprint("abd"));
+    }
+    #[test]
+    fn tool_definitions_are_versioned_complete_and_match_classes() {
+        let definitions = tool_definitions();
+        assert_eq!(definitions.len(), TOOL_CATALOGUE.len());
+        let names: Vec<&str> = definitions.iter().map(|item| item.name.as_str()).collect();
+        for required in [
+            "read_project_summary",
+            "query_entities",
+            "screenshot",
+            "read_log",
+            "run_playtest",
+            "export_report",
+            "search_library",
+            "ask_user",
+            "create_entity",
+            "modify_entity",
+            "delete_entity",
+            "paint_tiles",
+            "attach_behaviour",
+            "edit_code",
+            "set_variable",
+            "import_library_asset",
+            "create_scene",
+            "delete_scene",
+            "export_game",
+        ] {
+            assert!(names.contains(&required), "missing definition {required}");
+        }
+        for definition in &definitions {
+            assert_eq!(definition.schema_version, TOOL_SCHEMA_VERSION);
+            assert_eq!(Some(definition.class), tool_class(&definition.name));
+            assert_eq!(
+                definition.requires_confirm,
+                definition.class == ToolClass::Confirm
+            );
+            assert!(!definition.description_fa.is_empty());
+            assert!(!definition.description_en.is_empty());
+            assert_eq!(definition.input_schema["type"], "object");
+        }
+        let json = tool_definitions_json();
+        assert!(json.contains("\"schemaVersion\":1"));
+        assert!(json.contains("import_library_asset"));
+    }
+
+    #[test]
+    fn error_taxonomy_is_typed_localized_and_repairable() {
+        let project = template();
+        let unknown = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "shell".to_string(),
+            args: serde_json::json!({}),
+            lang: "fa".to_string(),
+        });
+        assert!(!unknown.ok);
+        let info = unknown.error_info.expect("typed error info");
+        assert_eq!(info.code, "unknown_tool");
+        assert!(info.message_fa.contains("ابزار"));
+        assert!(info.message_en.contains("tool"));
+        assert!(info.repairable);
+        assert!(info.details["available"].as_array().unwrap().len() >= 18);
+        let missing = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "delete_entity".to_string(),
+            args: serde_json::json!({ "entity": "No Such Entity" }),
+            lang: "en".to_string(),
+        });
+        assert_eq!(missing.error_info.unwrap().code, "not_found");
+        let bad_var = plan_tool(&ToolRequest {
+            project,
+            tool: "set_variable".to_string(),
+            args: serde_json::json!({ "name": "coins", "value": "text", "valueType": "number" }),
+            lang: "en".to_string(),
+        });
+        let info = bad_var.error_info.unwrap();
+        assert_eq!(info.code, "invalid_args");
+        assert_eq!(info.details["field"], "value");
+    }
+
+    #[test]
+    fn library_search_is_cc0_only_and_import_records_licence() {
+        assert!(search_library("", None).len() >= 8);
+        for entry in search_library("", None) {
+            assert_eq!(entry.licence, "CC0-1.0");
+            assert!(!entry.source.is_empty());
+            assert!(!entry.path.is_empty());
+        }
+        let project = template();
+        let found = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "search_library".to_string(),
+            args: serde_json::json!({ "query": "Key", "kind": "sprite" }),
+            lang: "en".to_string(),
+        });
+        assert!(found.ok);
+        assert!(found.steps[0].read_only);
+        assert!(found.steps[0]
+            .preview_en
+            .as_deref()
+            .unwrap()
+            .contains("pixia-key"));
+        let import = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "import_library_asset".to_string(),
+            args: serde_json::json!({ "asset": "pixia-key" }),
+            lang: "en".to_string(),
+        });
+        assert!(import.ok, "{:?}", import.error);
+        let (next, steps) = apply_plan(&project, &import.steps, false).unwrap();
+        assert_eq!(steps, 1);
+        let asset = next
+            .assets
+            .iter()
+            .find(|asset| asset.path.ends_with("topdown-key.png"))
+            .expect("imported asset");
+        assert_eq!(asset.licence, "CC0-1.0");
+        assert!(asset.source.contains("Pixia"));
+    }
+
+    #[test]
+    fn context_builder_is_compact_bounded_and_key_free() {
+        let project = template();
+        let entity = &project.scenes[0].entities[0];
+        let history: Vec<String> = (0..10)
+            .map(|index| format!("step {index} {}", "x".repeat(200)))
+            .collect();
+        let request = AgentContextRequest {
+            project: project.clone(),
+            selection: vec![entity.id],
+            viewport: Some(AgentViewport {
+                x: 10.0,
+                y: 20.0,
+                width: 1280.0,
+                height: 720.0,
+                zoom: 1.0,
+            }),
+            recent_history: history,
+            max_chars: Some(240),
+        };
+        let context = build_context(&request);
+        assert_eq!(context.schema_version, TOOL_SCHEMA_VERSION);
+        assert!(context.summary.chars().count() <= 241);
+        assert_eq!(context.selection.len(), 1);
+        assert_eq!(context.selection[0].id, entity.id);
+        assert!(context.viewport.is_some());
+        assert_eq!(context.recent_history.len(), 6);
+        assert!(context
+            .recent_history
+            .iter()
+            .all(|line| line.chars().count() <= 161));
+        assert_eq!(context.counts["scenes"], 3);
+        let serialized = serde_json::to_string(&context).unwrap();
+        assert!(!serialized.to_lowercase().contains("api_key"));
+        assert!(!serialized.contains("sk-"));
+    }
+
+    #[test]
+    fn per_tool_metrics_record_cost_and_latency_in_session_log() {
+        let mut log = SessionLog::default();
+        log.record_metric(
+            "create_entity",
+            "mutate",
+            "Place coin",
+            "ok",
+            0.0012,
+            4.5,
+            None,
+            10,
+        );
+        log.record_metric(
+            "delete_entity",
+            "confirm",
+            "Delete",
+            "needs confirmation",
+            0.0,
+            1.5,
+            Some("requires_confirm"),
+            11,
+        );
+        assert!((log.total_cost_usd() - 0.0012).abs() < 1e-9);
+        assert!((log.total_latency_ms() - 6.0).abs() < 1e-9);
+        let metrics = log.metrics_by_tool();
+        assert_eq!(metrics["create_entity"], (1, 0.0012, 4.5));
+        assert_eq!(metrics["delete_entity"].0, 1);
+        assert_eq!(
+            log.entries[1].error_code.as_deref(),
+            Some("requires_confirm")
+        );
+        assert_eq!(log.entries[0].class, "mutate");
+        let json = serde_json::to_string(&log).unwrap();
+        assert!(json.contains("latencyMs"));
+        assert!(!json.to_lowercase().contains("api_key"));
+    }
+
+    #[test]
+    fn every_tool_contract_executes_or_reports_and_mutating_tools_undo() {
+        use pixia_commands::CommandBus;
+        let project = template();
+        let mut checks = 0usize;
+        for (name, class, _) in TOOL_CATALOGUE {
+            let tool_project = if *name == "delete_scene" {
+                let mut bus = CommandBus::new(project.clone()).unwrap();
+                let scene = pixia_ir::Scene::new(Id(project.next_id), "Probe Scene");
+                bus.execute_named(
+                    Actor::Ai,
+                    "Probe".to_string(),
+                    "Probe".to_string(),
+                    vec![pixia_commands::Command::CreateScene { scene }],
+                )
+                .unwrap();
+                bus.project().clone()
+            } else {
+                project.clone()
+            };
+            let args = match *name {
+                "create_entity" => serde_json::json!({"name":"Probe", "x": 220, "y": 320}),
+                "modify_entity" => serde_json::json!({"entity":"Hero", "x": 240, "y": 320}),
+                "delete_entity" => serde_json::json!({"entity":"Slime"}),
+                "paint_tiles" => {
+                    serde_json::json!({"x": 3, "y": 8, "width": 2, "height": 1, "tile": 1})
+                }
+                "attach_behaviour" => {
+                    serde_json::json!({"trigger":"onKeyPressed", "action":"jump", "key":"jump"})
+                }
+                "set_variable" => serde_json::json!({"name":"coins", "value": 3}),
+                "import_library_asset" => serde_json::json!({"asset":"pixia-key"}),
+                "create_scene" => {
+                    serde_json::json!({"name":"Probe Scene", "width": 640, "height": 360})
+                }
+                "delete_scene" => serde_json::json!({"scene":"Probe Scene"}),
+                "edit_code" | "set_behaviour_script" => {
+                    serde_json::json!({"source":"game.on('start', () => {});", "language":"js"})
+                }
+                "read_behaviour_script" => serde_json::json!({"behaviour":"Game Rules"}),
+                "query_entities" => serde_json::json!({"tag":"player"}),
+                "search_library" => serde_json::json!({"query":"coin"}),
+                "ask_user" => serde_json::json!({"question":"Which level?"}),
+                _ => serde_json::json!({}),
+            };
+            let response = plan_tool(&ToolRequest {
+                project: tool_project.clone(),
+                tool: (*name).to_string(),
+                args,
+                lang: "en".to_string(),
+            });
+            assert!(response.ok, "{name} failed: {:?}", response.error);
+            assert!(!response.steps.is_empty(), "{name} returned no step");
+            assert_eq!(response.tool_class.as_deref(), Some(class.as_str()));
+            if *class == ToolClass::Confirm {
+                let step = &response.steps[0];
+                assert!(step.requires_confirm, "{name} must require confirmation");
+                assert!(
+                    step.preview_en.as_deref().unwrap_or("").len() > 4,
+                    "{name} needs preview"
+                );
+                if !step.commands.is_empty() {
+                    assert!(
+                        apply_plan(&tool_project, &response.steps, false).is_err(),
+                        "{name} must refuse without confirmation"
+                    );
+                }
+            }
+            let mut bus = CommandBus::new(tool_project.clone()).unwrap();
+            let before = bus.project().clone();
+            let mut applied = false;
+            for step in &response.steps {
+                if step.read_only || step.commands.is_empty() {
+                    continue;
+                }
+                bus.execute_named(
+                    Actor::Ai,
+                    step.title_fa.clone(),
+                    step.title_en.clone(),
+                    step.commands.clone(),
+                )
+                .unwrap_or_else(|error| panic!("{name} command failed: {error}"));
+                applied = true;
+            }
+            if applied {
+                if bus.project() == &before {
+                    panic!("{name} made no change");
+                }
+                if *class == ToolClass::Confirm {
+                    // Delete/edit commands may need only one undo transaction each.
+                }
+                while bus.undo().unwrap().is_some() {}
+                let mut restored = serde_json::to_value(bus.project()).unwrap();
+                let mut expected = serde_json::to_value(&before).unwrap();
+                restored.as_object_mut().unwrap().remove("nextId");
+                expected.as_object_mut().unwrap().remove("nextId");
+                if restored != expected {
+                    panic!("{name} inverse did not restore project content");
+                }
+                checks += 1;
+            } else {
+                assert!(
+                    *class == ToolClass::Read || *name == "export_game",
+                    "{name} mutate/confirm had no commands"
+                );
+                let step = &response.steps[0];
+                assert!(step.read_only || *name == "export_game");
+            }
+        }
+        assert!(
+            checks >= 10,
+            "expected mutating+confirm contract checks ({checks})"
+        );
     }
 }

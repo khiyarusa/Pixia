@@ -6438,6 +6438,64 @@ game.on('start', (ctx: EventCtx): void => {
     await context.close();
   }
 
+  // ---- Stage 30: full agent tool catalogue, shared definitions, context, metrics ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`agent30: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`agent30: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page);
+    await page.locator('[data-section="ai"]').click();
+    await page.waitForSelector('[data-testid="agent-panel"]');
+    await page.waitForFunction(
+      () => Number(document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-tool-count')) >= 18,
+      undefined,
+      { timeout: 8000 },
+    );
+    const toolsInfo = await page.evaluate(() => {
+      const panel = document.querySelector('[data-testid="agent-panel"]');
+      return {
+        count: Number(panel?.getAttribute('data-tool-count')),
+        schema: panel?.getAttribute('data-tool-schema'),
+        contextChars: Number(panel?.getAttribute('data-context-chars')),
+      };
+    });
+    check(
+      toolsInfo.count >= 18 && toolsInfo.schema === '1' && toolsInfo.contextChars > 10,
+      `agent panel loads schema-versioned Rust tool definitions + context (${toolsInfo.count} tools, schema v${toolsInfo.schema}, context ${toolsInfo.contextChars})`,
+    );
+    await page.locator('[data-testid="agent-input"]').fill('یه سکو بساز');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false',
+      undefined,
+      { timeout: 15000 },
+    );
+    await page.locator('[data-testid="agent-log-toggle"]').click();
+    await page.waitForSelector('[data-testid="agent-log"]');
+    const logInfo = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-testid="agent-log"] li')];
+      return {
+        rows: rows.length,
+        latencies: document.querySelectorAll('[data-testid="agent-log-latency"]').length,
+        classes: rows.filter((row) => row.querySelectorAll('em').length >= 2).length,
+      };
+    });
+    check(
+      logInfo.rows >= 1 && logInfo.latencies >= 1 && logInfo.classes >= 1,
+      `agent session log records per-tool class + latency (${logInfo.rows} rows, ${logInfo.latencies} metric)`,
+    );
+    await context.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

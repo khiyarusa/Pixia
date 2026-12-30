@@ -696,6 +696,9 @@ impl Command {
                 }
                 let si = scene_idx(project, *scene)?;
                 project.scenes[si].entities.push(entity.clone());
+                project.scenes[si]
+                    .entities
+                    .sort_by_key(|item| item.id.raw());
                 if entity.id.raw() >= project.next_id {
                     project.next_id = entity.id.raw() + 1;
                 }
@@ -951,6 +954,7 @@ impl Command {
                     )));
                 }
                 project.scenes.push(scene.clone());
+                project.scenes.sort_by_key(|item| item.id.raw());
                 let max_id = scene
                     .layers
                     .iter()
