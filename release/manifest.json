@@ -1,0 +1,14 @@
+{
+  "name": "Pixia",
+  "version": "1.0.0",
+  "signed": false,
+  "note": "Unsigned builds; verify checksums manually before running.",
+  "generatedAt": "2026-12-30T13:19:38.094Z",
+  "files": [
+    {
+      "path": "templates-manifest.json",
+      "sha256": "5f9cf3a38e7eab07d6a1fa0d68e6963896f26bf09540248928e808299e94539e",
+      "bytes": 9291
+    }
+  ]
+}

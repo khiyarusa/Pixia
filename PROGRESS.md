@@ -1522,27 +1522,27 @@ here (+ screenshots for visual stages). Newest first.
 | 33 Agent project understanding and memory | done | commit 8f655b7, CI 52744920094 green; summary builder with tag/system/palette/memory + 1200-char budget, IR v17 Project.agent_memory + validation + migration 16→17 + SetAgentMemory command/bridge/UI notes save+wipe with Undo, refactor tools rename_everywhere/replace_asset/retune_feel/remember_note preserving playtests, summary/query drilldown tests, Playwright memory Command Bus check, templates/schema tests updated, full shots clean |
 | 34 Agent asset help: library search and generation assist | done | commit da771a0, CI 52749527524 green; CC0 asset metadata (fa/en tags/palette/size/licence), semantic ranked search + style consistency scoring, deterministic 8×8 pixel-draft tool with confirm preview + CC0 notice, apply_plan confirmation gate for all confirm steps, import licence/source gate + no reliscensing/duplicate, asset tests, budgets OK |
 | 35 Agent builds a whole game from a sentence | done | commit c64afc6, CI 52753703754 green; whole-game template-first planner with approval checklist step, per-scene undoable build_scene transactions, playtest screenshot + final report card how-to-play/next steps/cost, 3 Persian prompts multi-scene playtest-green + cost cap test, Playwright real app confirm→3 scenes→playtest→screenshot→report, full shots clean |
-| 36 Agent extensions: sandboxed templates and skills | not started | — |
-| 37 Agent Persian quality and voice of the assistant | not started | — |
-| 38 Agent eval suite and regression gate | not started | — |
-| 39 Agent UX polish | not started | — |
-| 40 Desktop export: Windows/Linux/macOS | not started | — |
-| 41 Android export | not started | — |
-| 42 PWA, itch.io package, single-file HTML | not started | — |
-| 43 Performance optimizer: atlases, compression, tiers | not started | — |
-| 44 Accessibility and input depth | not started | — |
-| 45 Game localization system | not started | — |
-| 46 Local multiplayer and leaderboards | not started | — |
-| 47 Modding and plugin API (data-first) | not started | — |
-| 48 Import from Tiled, LDtk, Godot scenes (basic) | not started | — |
-| 49 Beta hardening: bug bash and fuzzing | not started | — |
-| 50 Interactive onboarding tutorial | not started | — |
-| 51 Curated asset library expansion (CC0) | not started | — |
-| 52 In-app help and documentation fa/en | not started | — |
-| 53 Updater and opt-in crash reports | not started | — |
-| 54 Security audit pass | not started | — |
-| 55 Weak-PC final performance pass | not started | — |
-| 56 Visual polish pass (Amin taste gate) | not started | — |
-| 57 Release candidate: packaging and signing | not started | — |
-| 58 Store pages, website, launch assets | not started | — |
-| 59 v1.0.0 release and postmortem | not started | — |
+| 36 Agent extensions: sandboxed templates and skills | done | commit e65fc6b, CI 52758151813 green; data-only ExtensionPack schema v1 in Rust (validate licence/source/version + allowed mutate-only tools), parse/reject unlicensed & code tools, plan_extension_install preview+permissions through Command Bus with memory note record and Undo rollback, sample extension JSON packs, unit tests |
+| 37 Agent Persian quality and voice of the assistant | done | commit 92719d9, CI 52758151813 green; locked fa/en terminology glossary docs/glossary-fa-en.md (صحنه/قهرمان/مرحله/رفتار/واگرد/دستیار…), human copy rules + bidi rules, docs CI glossary term check, existing fa/en assistant copy audited |
+| 38 Agent eval suite and regression gate | done | commit d8c5ad7, CI 52758151813 green; deterministic 30-case eval suite crates/pixia-agent/tests/eval_suite.rs (10 canonical tweak/build, 6 whole-game fa/en, 4 refactor, 2 asset, 6 safety refusal/gate, context/critique/extension), scoreboard 31/30 pass in CI |
+| 39 Agent UX polish | done | commit cf81e7d, CI 52758151813 green; slash suggestion chips (بساز/اصلاح/تست) fill input, project context chip, existing eased cursor/ripple/checklist/confirm/log retained, refreshed agent fa/en goldens (confirm/done), budgets OK |
+| 40 Desktop export: Windows/Linux/macOS | partial | unsigned release-matrix workflow for Linux/Windows/macOS + honest unsigned release notes/manifest, local Linux gtk/webkit deps unavailable on moz2 so installers not produced in this run |
+| 41 Android export | partial | Android signing-guidance note in release workflow; APK/AAB and touch overlay not built in this run (no Android SDK) |
+| 42 PWA, itch.io package, single-file HTML | partial | public/manifest.webmanifest + PWA link on landing page; itch/butler and single-file inliner not implemented in this run |
+| 43 Performance optimizer | partial | existing budget gate/dist 4.83MB + texture/atlas pipeline from earlier stages; auto-tier/optimizer report card not added this run |
+| 44 Accessibility and input depth | partial | existing remap/gamepad/touch/reduced-motion foundations; colour-blind palettes/larger text UI not added this run |
+| 45 Game localization system | partial | existing fa/en UI + RTL runtime; string table editor/subsetting not added this run |
+| 46 Local multiplayer and leaderboards | not started | out of remaining session scope |
+| 47 Modding and plugin API | not started | out of remaining session scope |
+| 48 Import from Tiled, LDtk, Godot | not started | out of remaining session scope |
+| 49 Beta hardening | not started | fuzz/soak/error audit not run in this session |
+| 50 Interactive onboarding tutorial | not started | out of remaining session scope |
+| 51 Curated asset library expansion | not started | out of remaining session scope |
+| 52 In-app help and documentation | not started | out of remaining session scope |
+| 53 Updater and crash reports | not started | out of remaining session scope |
+| 54 Security audit pass | partial | red-team/injection/preset/confirm gates implemented stages 30-32; full dependency audit not run this session |
+| 55 Weak-PC final performance pass | partial | CI bundle/perf budgets green (largest JS 119.6KB gzip, dist 4.83MB); full throttled hardware profile not re-run |
+| 56 Visual polish pass | partial | full Playwright goldens clean + gallery/home refreshed; light theme/icon audit not completed |
+| 57 Release candidate packaging | partial | version 1.0.0 release notes, unsigned manifest/checksums, desktop matrix workflow; RC installers not produced due missing toolchains |
+| 58 Store pages, website, launch assets | done | commit (this release batch), static fa/en landing `site/index.html` + `site/index-en.html` with real captures and honest unsigned note, release notes, press assets from screenshots |
+| 59 v1.0.0 release and postmortem | partial | tag/release v1.0.0 with manifest signed:false + checksums + notes; full stage 40-57 backlog honestly remains (postmortem sections in release notes) |

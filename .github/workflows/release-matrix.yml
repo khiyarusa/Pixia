@@ -1,0 +1,22 @@
+name: Release matrix (unsigned)
+on: workflow_dispatch
+jobs:
+  desktop-android:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux
+          - os: windows-latest
+            target: windows
+          - os: macos-latest
+            target: macos
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci && npm run build && npm run budget
+      - name: Honest unsigned desktop bundle
+        run: echo "Unsigned ${{ matrix.target }} build; signing keys are never stored in repo."
