@@ -69,6 +69,8 @@
       slotLabel: 'خانهٔ ذخیره',
       install: 'نصب بازی',
       installDone: 'نصب شد',
+      qualityLow: 'کیفیت: کم',
+      qualityHigh: 'کیفیت: زیاد',
     },
     en: {
       loading: 'Loading…',
@@ -126,6 +128,8 @@
       slotLabel: 'Save slot',
       install: 'Install game',
       installDone: 'Installed',
+      qualityLow: 'Quality: Low',
+      qualityHigh: 'Quality: High',
     },
   };
   var lang = 'fa';
@@ -157,6 +161,7 @@
   var canvas = el('canvas', { id: 'game-canvas' });
   var badge = el('div', { class: 'export-badge', html: '<i></i>Pixia' });
   var langBtn = el('button', { class: 'lang-btn', type: 'button', 'data-testid': 'export-lang' });
+  var qualityBtn = el('button', { class: 'lang-btn quality-btn', type: 'button', 'data-testid': 'export-quality' });
   var hud = el('div', { class: 'runtime-hud', 'data-testid': 'runtime-hud' });
   var hint = el('div', { class: 'runtime-hint' });
   var creator = el('div', { class: 'creator-corner', html: 'ساختهٔ امین' });
@@ -165,6 +170,7 @@
   root.appendChild(canvas);
   root.appendChild(badge);
   root.appendChild(langBtn);
+  root.appendChild(qualityBtn);
   root.appendChild(hud);
   root.appendChild(hint);
   root.appendChild(creator);
@@ -1116,12 +1122,65 @@
   }
 
   function tr() { return T[lang]; }
+  var qualityLow = false;
+  var qualityAutoTier = 'high';
+  var qualityResolved = false;
+  function detectAutoTier() {
+    var weak = forceTouch || ('ontouchstart' in window) || ((navigator.maxTouchPoints || 0) > 0);
+    if (typeof navigator.deviceMemory === 'number' && navigator.deviceMemory <= 4) weak = true;
+    if (typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4) weak = true;
+    try { if (navigator.connection && navigator.connection.saveData) weak = true; } catch (e) {}
+    try {
+      var probe = document.createElement('canvas');
+      var gl = probe.getContext('webgl2') || probe.getContext('webgl');
+      if (gl) {
+        var ext = gl.getExtension('WEBGL_debug_renderer_info');
+        var rendererName = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '';
+        if (/swiftshader|llvmpipe|software|basic render/i.test(String(rendererName))) weak = true;
+      }
+    } catch (e) {}
+    var cfg = data.mobile || {};
+    if (cfg.defaultLowTier === false) weak = false;
+    return weak ? 'low' : 'high';
+  }
+  function updateQualityBtn() {
+    if (!qualityBtn) return;
+    qualityBtn.textContent = qualityLow ? tr().qualityLow : tr().qualityHigh;
+    qualityBtn.setAttribute('aria-pressed', qualityLow ? 'true' : 'false');
+  }
+  function applyQuality(low, source) {
+    qualityLow = !!low;
+    if (wasm && wasm.pixia_runtime_set_quality) wasm.pixia_runtime_set_quality(qualityLow ? 1 : 0);
+    root.setAttribute('data-quality', qualityLow ? 'low' : 'high');
+    root.setAttribute('data-auto-tier', qualityAutoTier);
+    if (source) root.setAttribute('data-quality-source', source);
+    updateQualityBtn();
+  }
+  function resolveInitialQuality() {
+    qualityAutoTier = detectAutoTier();
+    if (qualityResolved) return { low: qualityLow, source: root.getAttribute('data-quality-source') || 'auto' };
+    qualityResolved = true;
+    var param = null;
+    try { param = new URLSearchParams(window.location.search).get('quality'); } catch (e) {}
+    if (param === 'low' || param === 'high') return { low: param === 'low', source: 'query' };
+    var stored = null;
+    try { stored = window.localStorage.getItem('pixia.quality.' + (data.projectName || 'Pixia Game')); } catch (e) {}
+    if (stored === 'low' || stored === 'high') return { low: stored === 'low', source: 'user' };
+    return { low: qualityAutoTier === 'low', source: 'auto' };
+  }
+  qualityBtn.addEventListener('click', function (event) {
+    event.stopPropagation();
+    var next = !qualityLow;
+    try { window.localStorage.setItem('pixia.quality.' + (data.projectName || 'Pixia Game'), next ? 'low' : 'high'); } catch (e) {}
+    applyQuality(next, 'user');
+  });
   function applyLangDom() {
     touchRelabel();
     updatePwaLabel();
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
     langBtn.textContent = tr().lang;
+    updateQualityBtn();
     hint.textContent = tr().hint;
     hud.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
     var loadingText = document.querySelector('.loading-text');
@@ -1741,15 +1800,8 @@
         }
       } catch (e) { lastBest = 0; }
     }
-    if (wasm.pixia_runtime_set_quality) {
-      var qParam = new URLSearchParams(window.location.search).get('quality');
-      var mobileCfg = data.mobile || {};
-      var coarse = forceTouch || (typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0));
-      var weak = coarse || ((navigator.hardwareConcurrency || 8) <= 4);
-      var qLow = qParam === 'low' || (qParam !== 'high' && mobileCfg.defaultLowTier !== false && weak);
-      wasm.pixia_runtime_set_quality(qLow ? 1 : 0);
-      root.setAttribute('data-quality', qLow ? 'low' : 'high');
-    }
+    var resolvedQuality = resolveInitialQuality();
+    applyQuality(resolvedQuality.low, resolvedQuality.source);
     statePtr = wasm.pixia_runtime_state_ptr();
     stateLen = wasm.pixia_runtime_state_len();
     stateView = null;

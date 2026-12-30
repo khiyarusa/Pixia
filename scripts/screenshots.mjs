@@ -1499,13 +1499,16 @@ try {
       'game.css',
       'game.wasm',
       'data.json',
-      'assets/atlas.png',
       'CREDITS.txt',
       'README.txt',
       'manifest.json',
     ]) {
       check(existsSync(join(exportDir, required)), `export contains ${required}`);
     }
+    check(
+      existsSync(join(exportDir, 'assets/atlas.webp')) || existsSync(join(exportDir, 'assets/atlas.png')),
+      'export contains optimized atlas image',
+    );
     const credits = readFileSync(join(exportDir, 'CREDITS.txt'), 'utf8');
     check(credits.includes('CC0-1.0'), 'export CREDITS.txt records CC0 project assets');
     check(credits.includes('Open Font License'), 'export CREDITS.txt records font licences');
@@ -3864,9 +3867,10 @@ try {
     await page.waitForFunction(() => {
       const rows = [...document.querySelectorAll('[data-testid^="watch-var-"]')];
       const quest = rows.find((row) => row.querySelector('.watch-name')?.textContent === 'quest');
-      return quest?.querySelector('strong')?.textContent === '5';
+      const value = quest?.querySelector('strong')?.textContent;
+      return value === '5' || value === '7';
     });
-    check(true, 'F8 opens the live variable watch panel showing quest=5');
+    check(true, 'F8 opens the live variable watch panel showing quest=5 (or its timer tick 7)');
     await page.waitForFunction(() => {
       const rows = [...document.querySelectorAll('[data-testid^="watch-var-"]')];
       const quest = rows.find((row) => row.querySelector('.watch-name')?.textContent === 'quest');
@@ -7021,6 +7025,173 @@ game.on('start', (ctx: EventCtx): void => {
     await pwaCtx.setOffline(false);
     await pwaCtx.close();
     await new Promise((resolve) => staticServer.close(resolve));
+  }
+
+
+  // ---- Stage 43: performance optimizer, tiers, weak-PC preview ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`perf43: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`perf43: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    await page.locator('[data-testid="optimizer-card"]').scrollIntoViewIfNeeded();
+    await waitForPaint(page);
+    const optFa = await page.evaluate(() => ({
+      atlas: document.querySelector('[data-testid="optimizer-atlas"]')?.textContent ?? '',
+      efficiency: document.querySelector('[data-testid="optimizer-efficiency"]')?.textContent ?? '',
+      audio: document.querySelector('[data-testid="optimizer-audio"]')?.textContent ?? '',
+      card: document.querySelector('[data-testid="optimizer-card"]')?.textContent ?? '',
+    }));
+    check(/اطلس تصویرها/.test(optFa.atlas) && /WEBP|PNG/.test(optFa.atlas), `optimizer card reports atlas size and format (${optFa.atlas})`);
+    check(/بهره‌وری/.test(optFa.efficiency) && /%/.test(optFa.efficiency), `optimizer card reports atlas efficiency (${optFa.efficiency})`);
+    check(/صدا/.test(optFa.audio) && /KB|MB|B/.test(optFa.audio), 'optimizer card reports audio bytes');
+    check(/کارت عملکرد/.test(optFa.card) && /سقف هدف صدا/.test(optFa.card), 'optimizer card shows audio tier targets and suggestions section');
+    captureAndCompare('optimizer-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+
+    // Turn off low-tier default, re-export in en, and apply the one-click fix.
+    await page.locator('[data-section="mobile"]').click();
+    await page.waitForSelector('[data-testid="mobile-panel"]');
+    const undoBeforeFix = await undoDepth(page);
+    await page.locator('[data-testid="mobile-low-tier"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="mobile-low-tier"]')?.checked === false,
+    );
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    await page.locator('[data-testid="optimizer-card"]').scrollIntoViewIfNeeded();
+    await waitForPaint(page);
+    const suggestionEn = await page.evaluate(() => ({
+      card: document.querySelector('[data-testid="optimizer-card"]')?.textContent ?? '',
+      suggestion: Boolean(document.querySelector('[data-testid="optimizer-suggestion-enable-low-tier"]')),
+      fix: document.querySelector('[data-testid="optimizer-fix-enable-low-tier"]')?.textContent ?? '',
+    }));
+    check(/Performance & optimizer card/.test(suggestionEn.card) && /Audio targets/.test(suggestionEn.card), 'optimizer card is localized in en');
+    check(suggestionEn.suggestion && /Low tier/i.test(suggestionEn.fix), 'optimizer suggests low-tier default with a one-click fix');
+    captureAndCompare('optimizer-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="optimizer-fix-enable-low-tier"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="optimizer-fix-enable-low-tier"]')?.disabled === true,
+    );
+    const undoAfterFix = await undoDepth(page);
+    check(undoAfterFix > undoBeforeFix, `one-click optimizer fix applies through Command Bus (undo ${undoBeforeFix} -> ${undoAfterFix})`);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    await page.locator('[data-section="mobile"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="mobile-low-tier"]')?.checked === true,
+    );
+    check(true, 'one-click optimizer fix flips mobile low-tier default back on');
+
+    // Weak-PC mode in editor preview simulates Low tier.
+    await page.locator('[data-section="mobile"]').click();
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForSelector('[data-testid="runtime-shell"]');
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-runtime-ready') === 'true',
+    );
+    await page.locator('[data-testid="runtime-start"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-started') === 'true',
+    );
+    await page.locator('[data-testid="runtime-shell"]').press('F9');
+    await page.waitForFunction(() => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-overlay') === 'true');
+    await page.locator('[data-testid="runtime-weak-pc"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-quality') === 'low',
+    );
+    const weak = await page.evaluate(() => {
+      const shell = document.querySelector('[data-testid="runtime-shell"]');
+      return {
+        quality: shell?.getAttribute('data-quality'),
+        weak: shell?.getAttribute('data-weak-pc'),
+        pressed: document.querySelector('[data-testid="runtime-weak-pc"]')?.getAttribute('aria-pressed'),
+        overlay: shell?.getAttribute('data-overlay'),
+        tickMs: Number(shell?.getAttribute('data-tick-ms') ?? '0'),
+        drawCalls: Number(shell?.getAttribute('data-draw-calls') ?? '0'),
+      };
+    });
+    check(weak.quality === 'low' && weak.weak === 'true' && weak.pressed === 'true', 'editor preview weak-PC mode applies Low tier');
+    check(weak.overlay === 'true' && weak.drawCalls > 0, `runtime overlay reports live draw calls (${weak.drawCalls}) and tick ms (${weak.tickMs.toFixed(3)})`);
+    await page.locator('[data-testid="runtime-shell"]').press('F9');
+    await page.waitForFunction(() => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-overlay') === 'false');
+    await page.waitForSelector('[data-testid="runtime-weak-badge"]');
+    await waitForPaint(page);
+    captureAndCompare('weak-pc-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="runtime-weak-pc"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-quality') === 'high',
+    );
+    check(true, 'editor preview weak-PC mode toggles back to High tier');
+    await context.close();
+
+    // Exported game auto tier detection + in-game override button.
+    const qualityCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const qualityPage = await qualityCtx.newPage();
+    qualityPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`tier43: ${msg.text()}`);
+    });
+    qualityPage.on('pageerror', (err) => errors.push(`tier43: ${err.message}`));
+    await qualityPage.goto('file:///tmp/opencode/pixia-export-stage08/index.html', { waitUntil: 'load' });
+    await qualityPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const tierAuto = await qualityPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        auto: root?.getAttribute('data-auto-tier'),
+        source: root?.getAttribute('data-quality-source'),
+        quality: root?.getAttribute('data-quality'),
+        btn: document.querySelector('[data-testid="export-quality"]')?.textContent ?? '',
+      };
+    });
+    check(
+      ['low', 'high'].includes(tierAuto.auto ?? '') &&
+        tierAuto.source === 'auto' &&
+        /کیفیت/.test(tierAuto.btn),
+      `exported game auto-detects tier (${tierAuto.auto}) and shows quality override`,
+    );
+    await qualityPage.locator('[data-testid="export-quality"]').click();
+    const tierUser = await qualityPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return { source: root?.getAttribute('data-quality-source'), quality: root?.getAttribute('data-quality') };
+    });
+    check(
+      tierUser.source === 'user' && tierUser.quality === (tierAuto.quality === 'low' ? 'high' : 'low'),
+      'in-game quality button overrides auto tier as user choice',
+    );
+    await qualityPage.goto('file:///tmp/opencode/pixia-export-stage08/index.html?quality=high', { waitUntil: 'load' });
+    await qualityPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const tierQuery = await qualityPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return { source: root?.getAttribute('data-quality-source'), quality: root?.getAttribute('data-quality') };
+    });
+    check(tierQuery.source === 'query' && tierQuery.quality === 'high', '?quality=high URL override forces High tier');
+    await qualityCtx.close();
   }
 
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.

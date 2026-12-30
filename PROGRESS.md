@@ -3,8 +3,44 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 43 — Performance optimizer: atlases, compression, tiers (2026-12-30)
+
+- Rust image pipeline (`pixia-export`): lossless WebP encoder (`image` crate
+  `webp` feature, pinned in docs/08) automatically encodes the packed atlas
+  alongside PNG and ships the smaller one (`assets/atlas.webp` for templates,
+  data URI matching mime in game-data.js); atlas packing now skips stripped
+  unused sprites, trims empty right/bottom edges and records real efficiency
+  percentage, source PNG bytes vs atlas bytes, audio bytes and audio tier
+  target estimates in `OptimizerReport` (warnings already record WAV honesty).
+- Optimizer report card in ExportDialog fa/en: atlas size/format/efficiency,
+  trimmed note, audio bytes and High/Medium/Low target budgets, and
+  suggestions (split >2048 atlas, resize >512px textures, compress audio per
+  tier, smarter atlas packing, enable low-tier default). The low-tier
+  suggestion has a real one-click fix routed through `SetMobileSettings` on
+  the Command Bus with Undo; suggestion title/detail are plain fa/en.
+- Tiers: exported shell auto-detects tier from device memory, core count,
+  Save-Data, coarse pointer and software WebGL renderer, shows
+  `data-auto-tier`, supports in-game «کیفیت: کم/زیاد» / Quality button with
+  localStorage user override and `?quality=low|high` URL override; type
+  changes never touch simulation. Editor RuntimePreview gets «حالت کم» /
+  Weak-PC Low tier toggle in the F9 performance overlay plus a visible badge.
+- Proof/evidence: Rust test verifies deterministic WebP bytes + RIFF/WEBP
+  header, WebP atlas chosen, trim, efficiency, audio tiers, low-tier
+  suggestion fix and >8MB warning; runtime playtest
+  `tier_changes_never_alter_simulation_hash` proves 180 ticks with particles
+  + weather produce identical tick hash and state bits at High vs Low tier
+  (and deterministic replay); Playwright stage 43 checks optimizer card
+  fa/en, one-click fix undo + mobile toggle, weak-PC preview tier switch with
+  F9 draw calls/tick ms, exported game auto-tier + in-game + URL overrides;
+  screenshots `optimizer-{fa,en}-1280x800.png`,
+  `weak-pc-en-1280x800.png`; criterion bench
+  `crates/pixia-export/benches/optimizer.rs` covers WebP encode, icon
+  render and compile; full goldens suite clean; budgets OK (largest JS
+  119.9 KB gzip, dist 4.94 MB).
+
 ## Stage 42 — PWA, itch.io package, single-file HTML (2026-12-30)
 
+- Code commit `5931de0`; CI run `52803800500` green (docs, rust tests/WASM freshness, frontend Vitest/build/budgets/Playwright goldens, android-matrix, desktop matrices incl. macos rerun).
 - HTML5 export now ships an installable PWA: `manifest.webmanifest`
   (standalone, fa RTL, orientation/safe-area-aware, 192/512 PNG icons generated
   from the chosen project icon), `icon-192.png`, `icon-512.png`, and a real
@@ -1637,7 +1673,7 @@ here (+ screenshots for visual stages). Newest first.
 | 40 Desktop export: Windows/Linux/macOS | done | commit 388bcd3 + fix a0659d9, CI 52772411307 green incl. unsigned desktop matrix ubuntu/windows/macos; real desktop wrapper export from Rust core with byte-identical HTML5 core proof, generated icon, window/fullscreen settings, OS app-data saves, fa/en export-desktop screenshots, signed:false honesty; local installer limitation on moz2 documented (gtk/webkit packaging deps absent) |
 | 41 Android export | done | commit `b562c4e`, CI run pending; IR v18 MobileSettings+touchControls + SetMobileSettings/SetTouchControls undoable commands/migration; Mobile rail panel draggable layout fa/en; Android export = byte-identical HTML5 core + Tauri 2 mobile wrapper + orientation manifest + unsigned report/README fa/en; runtime virtual joystick/buttons multi-touch + safe-area + low-tier default; android-matrix CI + headless touch smoke; mobile/export-android fa/en screenshots; no signed APK on moz2 documented |
 | 42 PWA, itch.io package, single-file HTML | done | commit `6e9f1db`, CI run pending; real game PWA manifest+icons+hashed-cache sw.js offline reload playtest, install prompt menu fa/en, itch root zip+embed.html+ITCH fa/en Butler/presets, OpenGraph share metadata, single-file download <=8MB + warning/determinism/file:// boot, Rust+Playwright checks, pwa/export-share fa/en screenshots |
-| 43 Performance optimizer | partial | existing budget gate/dist 4.83MB + texture/atlas pipeline from earlier stages; auto-tier/optimizer report card not added this run |
+| 43 Performance optimizer | done | commit `bc45f44`, CI run pending; WebP lossless atlas auto-encode + unused-sprite skip + trim + efficiency/audio tier optimizer report, ExportDialog report card fa/en with one-click Command Bus low-tier fix, exported auto-tier detection + in-game/URL override, RuntimePreview weak-PC low-tier toggle + badge, tier-identical simulation hash test, criterion optimizer bench, optimizer/weak-pc fa/en screenshots |
 | 44 Accessibility and input depth | partial | existing remap/gamepad/touch/reduced-motion foundations; colour-blind palettes/larger text UI not added this run |
 | 45 Game localization system | partial | existing fa/en UI + RTL runtime; string table editor/subsetting not added this run |
 | 46 Local multiplayer and leaderboards | not started | out of remaining session scope |

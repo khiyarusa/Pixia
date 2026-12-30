@@ -209,6 +209,45 @@ pub struct ExportReport {
     pub single_file_bytes: usize,
     #[serde(default)]
     pub single_file_over_limit: bool,
+    #[serde(default)]
+    pub optimizer: OptimizerReport,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioTierEstimate {
+    pub high_bytes: usize,
+    pub medium_bytes: usize,
+    pub low_bytes: usize,
+    pub note_fa: String,
+    pub note_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct OptimizerSuggestion {
+    pub id: String,
+    pub title_fa: String,
+    pub title_en: String,
+    pub detail_fa: String,
+    pub detail_en: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OptimizerReport {
+    pub atlas_width: u32,
+    pub atlas_height: u32,
+    pub atlas_format: String,
+    pub atlas_bytes: usize,
+    pub atlas_efficiency_pct: f32,
+    pub trimmed: bool,
+    pub source_png_bytes: usize,
+    pub audio_bytes: usize,
+    pub audio_tiers: AudioTierEstimate,
+    pub suggestions: Vec<OptimizerSuggestion>,
 }
 
 #[derive(Debug, Clone)]
@@ -345,18 +384,59 @@ fn encode_png_rgba(width: u32, height: u32, pixels: &[u8]) -> Result<Vec<u8>, Ex
     Ok(out)
 }
 
-fn build_atlas_png(
+pub fn encode_webp_lossless(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, ExportError> {
+    let mut out = Vec::new();
+    image::codecs::webp::WebPEncoder::new_lossless(&mut out)
+        .encode(rgba, width, height, image::ExtendedColorType::Rgba8)
+        .map_err(|error| ExportError::Image(error.to_string()))?;
+    Ok(out)
+}
+
+struct AtlasImage {
+    bytes: Vec<u8>,
+    format: &'static str,
+    width: u32,
+    height: u32,
+    efficiency_pct: f32,
+    trimmed: bool,
+    png_bytes: usize,
+    webp_bytes: usize,
+}
+
+fn build_atlas_image(
     project: &Project,
     blobs: &BTreeMap<String, Vec<u8>>,
     atlas: &pixia_compiler::AtlasLayout,
-) -> Result<Vec<u8>, ExportError> {
-    let width = atlas.width.max(1);
-    let height = atlas.height.max(1);
-    let mut canvas = vec![0_u8; (width * height * 4) as usize];
+    used: &BTreeSet<Id>,
+) -> Result<AtlasImage, ExportError> {
+    let original_width = atlas.width.max(1);
+    let original_height = atlas.height.max(1);
+    let mut used_rects = Vec::new();
+    let mut used_area: u64 = 0;
     for asset in &project.assets {
-        let Some(rect) = atlas.rects.iter().find(|rect| rect.asset_id == asset.id) else {
+        if !used.contains(&asset.id) {
             continue;
-        };
+        }
+        if let Some(rect) = atlas.rects.iter().find(|rect| rect.asset_id == asset.id) {
+            used_rects.push((asset, rect));
+            used_area += u64::from(rect.width) * u64::from(rect.height);
+        }
+    }
+    let width = used_rects
+        .iter()
+        .map(|(_, rect)| rect.x + rect.width)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let height = used_rects
+        .iter()
+        .map(|(_, rect)| rect.y + rect.height)
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let trimmed = width < original_width || height < original_height;
+    let mut canvas = vec![0_u8; (width * height * 4) as usize];
+    for (asset, rect) in &used_rects {
         if !asset.path.to_ascii_lowercase().ends_with(".png") {
             continue;
         }
@@ -391,7 +471,28 @@ fn build_atlas_png(
             }
         }
     }
-    encode_png_rgba(width, height, &canvas)
+    let png = encode_png_rgba(width, height, &canvas)?;
+    let webp = encode_webp_lossless(width, height, &canvas)?;
+    let (bytes, format) = if webp.len() < png.len() {
+        (webp.clone(), "webp")
+    } else {
+        (png.clone(), "png")
+    };
+    let efficiency_pct = if width * height == 0 {
+        0.0
+    } else {
+        (used_area as f32 / (width as f32 * height as f32)) * 100.0
+    };
+    Ok(AtlasImage {
+        bytes,
+        format,
+        width,
+        height,
+        efficiency_pct,
+        trimmed,
+        png_bytes: png.len(),
+        webp_bytes: webp.len(),
+    })
 }
 
 fn audio_clip_name(path: &str) -> String {
@@ -784,7 +885,7 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         .retain(|entry| used_tiles.contains(&entry.tile));
     let data_json = serde_json::to_string(&filtered)
         .map_err(|error| ExportError::Serialize(error.to_string()))?;
-    let atlas_png = build_atlas_png(&project, &blobs, &bundle.atlas)?;
+    let atlas_image = build_atlas_image(&project, &blobs, &bundle.atlas, &used)?;
 
     let audio_assets: Vec<_> = project
         .assets
@@ -799,11 +900,13 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         .collect();
     let mut audio_map: BTreeMap<String, String> = BTreeMap::new();
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let mut audio_bytes_total = 0_usize;
     for asset in &audio_assets {
         let bytes = blobs
             .get(&asset.path)
             .ok_or_else(|| ExportError::Input(format!("missing audio bytes: {}", asset.path)))?;
         let clip = audio_clip_name(&asset.path);
+        audio_bytes_total += bytes.len();
         audio_map.insert(clip, encode_b64(bytes));
         let file_name = asset
             .path
@@ -821,7 +924,11 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         "version": EXPORT_SCHEMA_VERSION,
         "projectName": project.name,
         "data": filtered,
-        "atlas": format!("data:image/png;base64,{}", encode_b64(&atlas_png)),
+        "atlas": format!(
+            "data:image/{};base64,{}",
+            atlas_image.format,
+            encode_b64(&atlas_image.bytes)
+        ),
         "wasm": encode_b64(&runtime_wasm),
         "audio": audio_map,
         "lang": "fa",
@@ -857,7 +964,10 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
     files.push(("game.js".to_string(), request.game_js.as_bytes().to_vec()));
     files.push(("game.wasm".to_string(), runtime_wasm.clone()));
     files.push(("data.json".to_string(), data_json.as_bytes().to_vec()));
-    files.push(("assets/atlas.png".to_string(), atlas_png.clone()));
+    files.push((
+        format!("assets/atlas.{}", atlas_image.format),
+        atlas_image.bytes.clone(),
+    ));
     files.push(("index.html".to_string(), index_html(&project).into_bytes()));
     files.push((
         "CREDITS.txt".to_string(),
@@ -964,6 +1074,123 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         *categories.entry(category_of(path).to_string()).or_insert(0) += bytes.len();
         total_bytes += bytes.len();
     }
+    let source_png_bytes: usize = project
+        .assets
+        .iter()
+        .filter(|asset| {
+            used.contains(&asset.id) && asset.path.to_ascii_lowercase().ends_with(".png")
+        })
+        .filter_map(|asset| blobs.get(&asset.path).map(Vec::len))
+        .sum();
+    let audio_tiers = AudioTierEstimate {
+        high_bytes: audio_bytes_total,
+        medium_bytes: audio_bytes_total * 55 / 100,
+        low_bytes: audio_bytes_total * 30 / 100,
+        note_fa: "صدای فعلی WAV بی‌کاهشه؛ عددهای متوسط و کم سقف هدف برای فشرده‌سازی بعدی‌اند.".to_string(),
+        note_en: "Audio currently ships lossless WAV; medium/low values are target budgets for future transcoding.".to_string(),
+    };
+    let mut suggestions: Vec<OptimizerSuggestion> = Vec::new();
+    if atlas_image.width > 2048 || atlas_image.height > 2048 {
+        suggestions.push(OptimizerSuggestion {
+            id: "split-atlas".into(),
+            title_fa: "اطلس تصویرها را دو تکه کن".into(),
+            title_en: "Split the image atlas".into(),
+            detail_fa: format!(
+                "اطلس {}×{} از سقف ۲۰۴۸ گذشته؛ تصویرهای کم‌کاربرد را جدا کن.",
+                atlas_image.width, atlas_image.height
+            ),
+            detail_en: format!(
+                "Atlas {}×{} exceeds 2048; move rarely used sprites to a second atlas.",
+                atlas_image.width, atlas_image.height
+            ),
+            fix: None,
+        });
+    }
+    let mut large_assets: Vec<String> = Vec::new();
+    for asset in &project.assets {
+        if used.contains(&asset.id) && asset.path.to_ascii_lowercase().ends_with(".png") {
+            if let Some(size) = sizes.iter().find(|size| size.id == asset.id) {
+                if size.width > 512 || size.height > 512 {
+                    large_assets.push(format!("{} ({}×{})", asset.name, size.width, size.height));
+                }
+            }
+        }
+    }
+    if !large_assets.is_empty() {
+        suggestions.push(OptimizerSuggestion {
+            id: "resize-texture".into(),
+            title_fa: "تصویر بزرگ را به اندازهٔ نیاز کوچک کن".into(),
+            title_en: "Resize oversized textures to need".into(),
+            detail_fa: format!(
+                "این تصویرها از ۵۱۲ پیکسل بزرگ‌ترند: {}. در ویرایشگر پیکسل اندازه‌شان را کم کن.",
+                large_assets.join("، ")
+            ),
+            detail_en: format!(
+                "These sprites exceed 512px: {}. Resize them in the pixel editor.",
+                large_assets.join(", ")
+            ),
+            fix: None,
+        });
+    }
+    if audio_bytes_total > 512 * 1024 {
+        suggestions.push(OptimizerSuggestion {
+            id: "audio-bitrate".into(),
+            title_fa: "صدای بازی را برای هر سطح فشرده کن".into(),
+            title_en: "Compress audio per tier".into(),
+            detail_fa: format!(
+                "صداهای WAV الان {} کیلوبایته؛ سقف هدف حالت متوسط {} و حالت کم {} کیلوبایته.",
+                audio_bytes_total / 1024,
+                audio_tiers.medium_bytes / 1024,
+                audio_tiers.low_bytes / 1024
+            ),
+            detail_en: format!(
+                "Current WAV audio is {} KB; medium target is {} KB and low target is {} KB.",
+                audio_bytes_total / 1024,
+                audio_tiers.medium_bytes / 1024,
+                audio_tiers.low_bytes / 1024
+            ),
+            fix: None,
+        });
+    }
+    if !project.mobile.default_low_tier {
+        suggestions.push(OptimizerSuggestion {
+            id: "enable-low-tier".into(),
+            title_fa: "کیفیت کم را پیش‌فرض گوشی کن".into(),
+            title_en: "Default weak phones to Low tier".into(),
+            detail_fa: "با یک کلیک، حالت کم برای گوشی‌های ضعیف فعال می‌شود؛ شبیه‌سازی بازی عوض نمی‌شود.".into(),
+            detail_en: "One click enables the Low tier default for weak phones; simulation stays identical.".into(),
+            fix: Some("enableLowTier".into()),
+        });
+    }
+    if atlas_image.efficiency_pct < 55.0 {
+        suggestions.push(OptimizerSuggestion {
+            id: "atlas-efficiency".into(),
+            title_fa: "چیدمان اطلس را بازبینی کن".into(),
+            title_en: "Review atlas packing".into(),
+            detail_fa: format!(
+                "بهره‌وری اطلس {:.0}٪ است؛ تصویرهای زیادی خالی داخل اطلس مانده‌اند.",
+                atlas_image.efficiency_pct
+            ),
+            detail_en: format!(
+                "Atlas efficiency is {:.0}%; trim or split sparse sprites.",
+                atlas_image.efficiency_pct
+            ),
+            fix: None,
+        });
+    }
+    let optimizer = OptimizerReport {
+        atlas_width: atlas_image.width,
+        atlas_height: atlas_image.height,
+        atlas_format: atlas_image.format.to_string(),
+        atlas_bytes: atlas_image.bytes.len(),
+        atlas_efficiency_pct: (atlas_image.efficiency_pct * 10.0).round() / 10.0,
+        trimmed: atlas_image.trimmed,
+        source_png_bytes,
+        audio_bytes: audio_bytes_total,
+        audio_tiers,
+        suggestions,
+    };
+    let _ = (atlas_image.png_bytes, atlas_image.webp_bytes);
     let report = ExportReport {
         title: project.name.clone(),
         engine: format!("Pixia {}", project.pixia_version),
@@ -1000,6 +1227,7 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         },
         single_file_bytes,
         single_file_over_limit,
+        optimizer,
     };
     Ok(BuiltBundle {
         files,
@@ -1538,6 +1766,7 @@ pub fn build_desktop_bundle(
         warnings,
         single_file_bytes: base.report.single_file_bytes,
         single_file_over_limit: base.report.single_file_over_limit,
+        optimizer: base.report.optimizer.clone(),
     };
     let info = DesktopInfo {
         unsigned: true,
@@ -1882,6 +2111,7 @@ pub fn build_android_bundle(request: &ExportRequest) -> Result<AndroidBuild, Exp
         warnings,
         single_file_bytes: base.report.single_file_bytes,
         single_file_over_limit: base.report.single_file_over_limit,
+        optimizer: base.report.optimizer.clone(),
     };
     let mobile = &request.project.mobile;
     let info = AndroidInfo {
@@ -2026,13 +2256,17 @@ mod tests {
             "game.css",
             "game.wasm",
             "data.json",
-            "assets/atlas.png",
             "manifest.json",
             "CREDITS.txt",
             "README.txt",
         ] {
             assert!(paths.contains(needed), "missing {needed}");
         }
+        assert!(
+            paths.contains("assets/atlas.webp") || paths.contains("assets/atlas.png"),
+            "missing atlas image"
+        );
+
         let credits = bundle
             .files
             .iter()
@@ -2078,7 +2312,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pixia-export-test-{}", std::process::id()));
         write_bundle_atomic(&dir, &bundle.files).unwrap();
         assert!(dir.join("index.html").exists());
-        assert!(dir.join("assets/atlas.png").exists());
+        assert!(dir.join("assets/atlas.webp").exists() || dir.join("assets/atlas.png").exists());
         assert_eq!(
             std::fs::read(dir.join("game.wasm")).unwrap(),
             decode_b64(&request.runtime_wasm).unwrap()
@@ -2333,5 +2567,41 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.contains("8 MB") && w.contains("۸ مگابایت")));
+
+        // Stage 43 optimizer report: real atlas trim/WebP, efficiency, audio tiers, suggestions.
+        let opt = &a.report.optimizer;
+        assert_eq!(opt.atlas_format, "webp");
+        assert!(opt.trimmed, "atlas is trimmed to used sprite bounds");
+        assert!(opt.atlas_bytes > 0 && opt.atlas_bytes <= opt.source_png_bytes);
+        assert!((0.0..=100.0).contains(&opt.atlas_efficiency_pct));
+        assert_eq!(opt.audio_bytes, opt.audio_tiers.high_bytes);
+        assert!(opt.audio_tiers.medium_bytes < opt.audio_tiers.high_bytes);
+        assert!(opt.audio_tiers.low_bytes < opt.audio_tiers.medium_bytes);
+        assert!(!opt.audio_tiers.note_fa.is_empty() && !opt.audio_tiers.note_en.is_empty());
+        let webp_file = a
+            .files
+            .iter()
+            .find(|(p, _)| p == "assets/atlas.webp")
+            .expect("webp atlas");
+        assert!(webp_file.1.starts_with(b"RIFF") && &webp_file.1[8..12] == b"WEBP");
+        let game_data = read(&a, "game-data.js");
+        assert!(game_data.contains("data:image/webp;base64,"));
+        // WebP encoder is deterministic.
+        let px = vec![255_u8; 4 * 4 * 4];
+        let w1 = encode_webp_lossless(4, 4, &px).unwrap();
+        let w2 = encode_webp_lossless(4, 4, &px).unwrap();
+        assert_eq!(w1, w2);
+        assert!(w1.starts_with(b"RIFF"));
+        // Disabling low tier adds a one-click fix suggestion.
+        let mut no_low = template_request();
+        no_low.project.mobile.default_low_tier = false;
+        no_low.project.touch_controls = pixia_ir::default_touch_controls();
+        let no_low_built = build_html5_bundle(&no_low).unwrap();
+        assert!(no_low_built
+            .report
+            .optimizer
+            .suggestions
+            .iter()
+            .any(|s| s.fix.as_deref() == Some("enableLowTier")));
     }
 }

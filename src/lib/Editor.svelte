@@ -2973,6 +2973,7 @@
       {project}
       onClose={() => (exportOpen = false)}
       onImportProject={importProject}
+      onApply={applyCommands}
     ></ExportDialogComp>
   {/if}
 

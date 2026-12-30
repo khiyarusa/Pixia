@@ -1093,3 +1093,6 @@ html[dir='rtl'] .bar span { animation-direction: alternate-reverse; }
   box-shadow: 0 10px 24px rgb(0 0 0 / 0.35);
 }
 .pwa-install-btn:hover { background: rgb(28 54 82 / 0.92); }
+
+/* Stage 43: in-game quality override button */
+.quality-btn { top: 46px; font-size: 11px; padding: 5px 11px; }

@@ -404,3 +404,70 @@ fn two_thousand_particles_fit_low_and_high_tier_tick_budget() {
         "particles still alive after 1s"
     );
 }
+
+#[test]
+fn tier_changes_never_alter_simulation_hash() {
+    let build = || {
+        let mut project = base_project();
+        add_entity(
+            &mut project,
+            "Torch",
+            300.0,
+            220.0,
+            vec![Component::ParticleEmitter(ParticleEmitter {
+                preset: ParticlePreset::Sparkle,
+                rate: 240.0,
+                lifetime: 1.2,
+                speed: 80.0,
+                spread: 120.0,
+                size: 3.0,
+                color: "#ffd166".into(),
+                active: true,
+                visual_only: true,
+            })],
+        );
+        project.scenes[0].weather = Some(WeatherSettings {
+            kind: WeatherKind::Snow,
+            intensity: 0.7,
+            wind: 15.0,
+        });
+        project.validate().unwrap();
+        project
+    };
+    let project = build();
+    let (_c1, mut high) = RuntimeEngine::compile_and_start(&project, &[], Some(31)).unwrap();
+    let (_c2, mut low) = RuntimeEngine::compile_and_start(&project, &[], Some(31)).unwrap();
+    low.set_particle_quality(true);
+    for tick in 0..180 {
+        let input = if tick % 30 < 15 { ACTION_RIGHT } else { 0 };
+        high.set_input(input);
+        low.set_input(input);
+        high.step();
+        low.step();
+        assert_eq!(
+            high.tick_hash(),
+            low.tick_hash(),
+            "tier must not alter simulation at tick {tick}"
+        );
+        assert_eq!(
+            high.state_floats()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            low.state_floats()
+                .iter()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>(),
+            "tier must not alter state at tick {tick}"
+        );
+    }
+    assert!(high.particle_count() > low.particle_count());
+    // Same tier replays deterministically too.
+    let (_c3, mut high2) = RuntimeEngine::compile_and_start(&project, &[], Some(31)).unwrap();
+    for tick in 0..180 {
+        let input = if tick % 30 < 15 { ACTION_RIGHT } else { 0 };
+        high2.set_input(input);
+        high2.step();
+    }
+    assert_eq!(high.tick_hash(), high2.tick_hash());
+}

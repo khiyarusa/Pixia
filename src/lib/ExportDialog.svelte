@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { COPY, type Lang } from './i18n';
-  import type { ProjectDto } from './bridge';
+  import type { CommandDto, ProjectDto } from './bridge';
   import {
     downloadExportZip,
     downloadSingleHtml,
@@ -24,9 +24,10 @@
     project: ProjectDto;
     onClose: () => void;
     onImportProject?: (project: ProjectDto) => Promise<void>;
+    onApply?: (commands: CommandDto[], labelFa: string, labelEn: string) => Promise<void>;
   }
 
-  let { lang, project, onClose, onImportProject }: Props = $props();
+  let { lang, project, onClose, onImportProject, onApply }: Props = $props();
   const copy = $derived(COPY[lang].editor);
   const ui = $derived(copy.exportUi);
   const ANDROID_COPY = {
@@ -69,6 +70,49 @@
     },
   } as const;
   const scopy = $derived(SINGLE_COPY[lang]);
+  const OPT_COPY = {
+    fa: {
+      title: 'کارت عملکرد و بهینه‌سازی',
+      atlas: 'اطلس تصویرها',
+      efficiency: 'بهره‌وری',
+      trimmed: 'لبه‌های خالی اطلس بریده شد',
+      audio: 'صدای بازی',
+      tiers: 'سقف هدف صدا: زیاد / متوسط / کم',
+      suggestions: 'پیشنهادها',
+      noSuggestions: 'همه‌چیز مرتبه؛ پیشنهاد تازه‌ای نیست.',
+      fixLowTier: 'اعمال حالت کم برای گوشی',
+      fixed: 'اعمال شد ✓',
+    },
+    en: {
+      title: 'Performance & optimizer card',
+      atlas: 'Image atlas',
+      efficiency: 'Efficiency',
+      trimmed: 'Empty atlas edges trimmed',
+      audio: 'Game audio',
+      tiers: 'Audio targets: High / Medium / Low',
+      suggestions: 'Suggestions',
+      noSuggestions: 'All clean — no new suggestions.',
+      fixLowTier: 'Apply Low tier default',
+      fixed: 'Applied ✓',
+    },
+  } as const;
+  const ocopy = $derived(OPT_COPY[lang]);
+  let lowTierFixed = $state(false);
+
+  async function applyLowTierFix(): Promise<void> {
+    if (!onApply || lowTierFixed) return;
+    const settings = project.mobile ?? {
+      orientation: 'landscape',
+      safeAreaInset: 16,
+      defaultLowTier: true,
+    };
+    await onApply(
+      [{ type: 'setMobileSettings', settings: { ...settings, defaultLowTier: true } }],
+      'تنظیم نمایش موبایل',
+      'Tune phone display',
+    );
+    lowTierFixed = true;
+  }
 
   const ICONS = [
     { id: 'logo', labelFa: 'پیکسیا', labelEn: 'Pixia' },
@@ -129,6 +173,7 @@
 
   const CATEGORY_ORDER = ['shell', 'wasm', 'atlas', 'audio', 'data', 'fonts', 'desktop', 'android', 'docs'];
   const report = $derived(result?.report ?? null);
+  const optimizer = $derived(report?.optimizer ?? null);
 
   function formatBytes(bytes: number | undefined): string {
     if (bytes === undefined) return '—';
@@ -462,6 +507,44 @@
             </ul>
           </details>
         {/if}
+        {#if optimizer}
+          <div class="optimizer-card" data-testid="optimizer-card">
+            <span class="report-label">{ocopy.title}</span>
+            <div class="optimizer-grid">
+              <span data-testid="optimizer-atlas">{ocopy.atlas}: {optimizer.atlasWidth}×{optimizer.atlasHeight} · {optimizer.atlasFormat.toUpperCase()}</span>
+              <span data-testid="optimizer-efficiency">{ocopy.efficiency}: {optimizer.atlasEfficiencyPct.toFixed(1)}%</span>
+              <span>{formatBytes(optimizer.atlasBytes)} / {formatBytes(optimizer.sourcePngBytes)}</span>
+              <span>{optimizer.trimmed ? ocopy.trimmed : '—'}</span>
+              <span data-testid="optimizer-audio">{ocopy.audio}: {formatBytes(optimizer.audioBytes)}</span>
+              <span>{ocopy.tiers}: {formatBytes(optimizer.audioTiers.highBytes)} / {formatBytes(optimizer.audioTiers.mediumBytes)} / {formatBytes(optimizer.audioTiers.lowBytes)}</span>
+            </div>
+            <p class="save-note">{lang === 'fa' ? optimizer.audioTiers.noteFa : optimizer.audioTiers.noteEn}</p>
+            <div class="optimizer-suggestions">
+              <span class="report-label">{ocopy.suggestions}</span>
+              {#if optimizer.suggestions.length === 0}
+                <p class="save-note">{ocopy.noSuggestions}</p>
+              {:else}
+                {#each optimizer.suggestions as suggestion (suggestion.id)}
+                  <div class="optimizer-suggestion" data-testid="optimizer-suggestion-{suggestion.id}">
+                    <strong>{lang === 'fa' ? suggestion.titleFa : suggestion.titleEn}</strong>
+                    <p>{lang === 'fa' ? suggestion.detailFa : suggestion.detailEn}</p>
+                    {#if suggestion.fix === 'enableLowTier' && onApply}
+                      <button
+                        type="button"
+                        class="btn-secondary optimizer-fix"
+                        data-testid="optimizer-fix-enable-low-tier"
+                        disabled={lowTierFixed}
+                        onclick={() => void applyLowTierFix()}
+                      >
+                        {lowTierFixed ? ocopy.fixed : ocopy.fixLowTier}
+                      </button>
+                    {/if}
+                  </div>
+                {/each}
+              {/if}
+            </div>
+          </div>
+        {/if}
         {#if result.desktopInfo?.coreFilesMatch || result.androidInfo?.coreFilesMatch}
           <p class="core-match" data-testid="export-core-match">{ui.coreMatch} · {result.desktopInfo?.coreHash ?? result.androidInfo?.coreHash}</p>
         {/if}
@@ -656,6 +739,31 @@
     opacity: 0.62;
     cursor: default;
   }
+  .optimizer-card {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: rgb(255 255 255 / 0.02);
+    font-size: 12px;
+  }
+  .optimizer-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    color: var(--muted);
+  }
+  .optimizer-suggestions { display: grid; gap: 6px; }
+  .optimizer-suggestion {
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    display: grid;
+    gap: 4px;
+  }
+  .optimizer-suggestion p { margin: 0; color: var(--muted); line-height: 1.65; }
+  .optimizer-fix { justify-self: start; padding: 5px 10px; font-size: 11px; }
   .single-pill {
     margin-top: 4px;
     justify-content: flex-start;

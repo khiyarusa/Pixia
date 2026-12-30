@@ -87,6 +87,7 @@
   let ready = $state(false);
   let failed = $state(false);
   let started = $state(false);
+  let weakPc = $state(false);
   let overlayVisible = $state(false);
   let saveStore: GameSaveStore | null = null;
   let saveOpen = $state(false);
@@ -667,6 +668,7 @@
         },
       );
       runtimeRef = runtime;
+      runtime.setQuality(weakPc);
       try {
         const persistJson = await store.readPersist();
         if (persistJson) runtime.loadPersistentVariables(persistJson);
@@ -912,6 +914,8 @@
   data-prompt={story.prompt ? 'true' : 'false'}
   data-sound-serial={stats ? String(stats.soundSerial) : '0'}
   data-overlay={overlayVisible ? 'true' : 'false'}
+  data-quality={weakPc ? 'low' : 'high'}
+  data-weak-pc={weakPc ? 'true' : 'false'}
   data-save-open={saveOpen ? 'true' : 'false'}
   data-map-open={mapOpen ? 'true' : 'false'}
   data-save-message={saveMessageKind}
@@ -920,6 +924,12 @@
   data-script-error-line={scriptError?.line ? String(scriptError.line) : ''}
 >
   <canvas class="runtime-canvas" bind:this={canvasEl}></canvas>
+  {#if weakPc && ready}
+    <div class="weak-badge" data-testid="runtime-weak-badge" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+      <Icon name="sparkle" size={13} />
+      <span>{lang === 'fa' ? 'حالت کم' : 'Low tier'}</span>
+    </div>
+  {/if}
   {#if started && ready}
     <canvas
       class="runtime-minimap"
@@ -1440,6 +1450,19 @@
         <span>renderer</span>
         <strong data-testid="runtime-renderer">{rendererKind}</strong>
       </span>
+      <button
+        type="button"
+        class="overlay-weak-btn"
+        data-testid="runtime-weak-pc"
+        aria-pressed={weakPc}
+        onclick={() => {
+          weakPc = !weakPc;
+          runtimeRef?.setQuality(weakPc);
+        }}
+      >
+        <Icon name="sparkle" size={14} />
+        <span>{lang === 'fa' ? 'حالت کم (نمایش ضعیف)' : 'Weak-PC Low tier'}</span>
+      </button>
     </div>
   {/if}
 </div>
@@ -1461,6 +1484,23 @@
     image-rendering: pixelated;
   }
 
+  .weak-badge {
+    position: absolute;
+    top: 54px;
+    inset-inline-start: 12px;
+    z-index: 6;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgb(143 227 255 / 0.45);
+    background: rgb(16 30 46 / 0.86);
+    color: #d9f3ff;
+    font-size: 11px;
+    font-weight: 700;
+    pointer-events: none;
+  }
   .runtime-minimap {
     position: absolute;
     bottom: 34px;
@@ -1572,6 +1612,25 @@
     gap: 18px;
   }
 
+  .overlay-weak-btn {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid rgb(143 227 255 / 0.35);
+    background: rgb(20 34 48 / 0.75);
+    color: #d9f3ff;
+    font: inherit;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .overlay-weak-btn[aria-pressed='true'] {
+    border-color: var(--accent, #8fe3ff);
+    background: rgb(38 78 104 / 0.85);
+  }
   .overlay-row strong {
     color: var(--text);
     font-weight: 600;

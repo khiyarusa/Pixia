@@ -2394,6 +2394,10 @@ export class RuntimeShell {
     return this.engine.togglePause();
   }
 
+  setQuality(low: boolean): void {
+    this.engine.setQuality(low);
+  }
+
   start(): void {
     if (this.raf !== 0) return;
     this.lastTime = performance.now();

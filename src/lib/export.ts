@@ -34,6 +34,34 @@ export interface ExportedFileInfo {
   hash: string;
 }
 
+export interface AudioTierEstimateDto {
+  highBytes: number;
+  mediumBytes: number;
+  lowBytes: number;
+  noteFa: string;
+  noteEn: string;
+}
+export interface OptimizerSuggestionDto {
+  id: string;
+  titleFa: string;
+  titleEn: string;
+  detailFa: string;
+  detailEn: string;
+  fix?: string;
+}
+export interface OptimizerReportDto {
+  atlasWidth: number;
+  atlasHeight: number;
+  atlasFormat: string;
+  atlasBytes: number;
+  atlasEfficiencyPct: number;
+  trimmed: boolean;
+  sourcePngBytes: number;
+  audioBytes: number;
+  audioTiers: AudioTierEstimateDto;
+  suggestions: OptimizerSuggestionDto[];
+}
+
 export interface ExportReport {
   title: string;
   engine: string;
@@ -48,6 +76,7 @@ export interface ExportReport {
   warnings: string[];
   singleFileBytes?: number;
   singleFileOverLimit?: boolean;
+  optimizer?: OptimizerReportDto;
 }
 
 export interface DesktopSettings {
