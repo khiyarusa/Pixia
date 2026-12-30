@@ -3,6 +3,34 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 33 — Agent project understanding and memory (2026-12-30)
+
+- Code commit `8f655b7` (also fixes bridge schema assertion from stage-32
+  PROGRESS commit); CI run `52744920094` green.
+- Summary builder upgraded: `project_summary` now reports entities by scene,
+  tag counts, systems present (story/enemy AI/particles/camera/platform/runner/
+  topdown/puzzle/health/weather/minimap/dialogue/animation/ui/level map/
+  shooter), variables, top-5 palette tokens and agent memory, sanitized and
+  capped at 1200 chars; `query_entities` remains drill-down; test covers a
+  large puzzle project within the token budget.
+- Project memory notes: IR schema v17 adds `Project.agent_memory` (max 20
+  notes, 500 chars, no control chars) with validation, migration 16→17 in
+  `pixia-store`, typed `SetAgentMemory` command with inverse/undo/events,
+  bridge DTO/validator and command; stored in the project file (never cloud),
+  user editable/wiped in AgentPanel settings through the Command Bus with
+  Undo; imported text sanitized so it cannot inject instructions.
+- Refactor tools added to catalogue + definitions + contract tests:
+  `rename_everywhere` (RenameEntity across scenes), `replace_asset`
+  (SetComponentField sprite asset globally), `retune_feel` (global
+  PlatformerMotor move/jump/gravity), `remember_note` (SetAgentMemory);
+  tests prove refactors keep the real playtest green and memory undo restores
+  the project.
+- Tests: 3 new agent tests (bounded summary + drilldown, refactor + memory
+  undo, schema/contract updates), template/IR/store/bridge tests updated to
+  schema v17 and green; Playwright stage 33 verifies memory save/wipe with
+  Undo depth in the real panel; full goldens suite clean; budgets OK
+  (dist 4.82 MB).
+
 ## Stage 32 — Agent safety: confirmations, cost, injection defence (2026-12-30)
 
 - Code commit `fbf561b`; CI run `52739348034` green.
@@ -1456,7 +1484,7 @@ here (+ screenshots for visual stages). Newest first.
 | 30 Agent tools: full catalogue | done | commit 4b836e4, CI 52720626620 green; Rust schema v1 ToolDefinition+JSON schema for all docs/14 tools + wasm definitions/context/diagnose exports, typed ToolErrorInfo fa/en taxonomy with repairable details, context builder (summary/selection/viewport/recent history/counts), set_variable/create_scene/delete_scene/search_library/import_library_asset/edit_code/export_report implemented via Command Bus with previews+undo, SessionLog per-tool class/latency/cost metrics + agent.ts latency measurement + audit log display, contract test per tool with undo, Playwright definitions+context+metrics check, 21 tools/4 log rows green, full shots clean |
 | 31 Agent playtest-fix loop depth | done | commit 0a9c77d, CI 52733163123 green; genre goal-directed playtest planner (5 genres) on shared Rust/WASM harness, PlaytestReport genre/assertions/FailureKind taxonomy, screenshot critique checklist (blank/hero/HUD/fa/alive) via wasm + AgentPanel canvas metrics, diagnose_failure 10 seeded-bug rules + run_fix_loop capped 3 with hard cost cap/options, AgentPanel live diagnose-transaction-retest loop + before/after evidence card with Undo, seeded-bug eval 10/10 fixed + cost cap tests, Playwright playtest+critique check, full shots clean |
 | 32 Agent safety: confirmations, cost, injection defence | done | commit fbf561b, CI 52739348034 green; Rust PermissionPreset careful/balanced/fast enforced in tool layer, confirm gates mandatory for delete/export/broad, sanitize_untrusted+scan_injection injection defence, red-team corpus of malicious names/dialogue/tools/presets zero unauthorized deletes/exports, audit log JSON export+delete + preset selector UI, Playwright audit-log/presets checks, full shots clean |
-| 33 Agent project understanding and memory | not started | — |
+| 33 Agent project understanding and memory | done | commit 8f655b7, CI 52744920094 green; summary builder with tag/system/palette/memory + 1200-char budget, IR v17 Project.agent_memory + validation + migration 16→17 + SetAgentMemory command/bridge/UI notes save+wipe with Undo, refactor tools rename_everywhere/replace_asset/retune_feel/remember_note preserving playtests, summary/query drilldown tests, Playwright memory Command Bus check, templates/schema tests updated, full shots clean |
 | 34 Agent asset help: library search and generation assist | not started | — |
 | 35 Agent builds a whole game from a sentence | not started | — |
 | 36 Agent extensions: sandboxed templates and skills | not started | — |
