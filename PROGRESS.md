@@ -3,6 +3,28 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 32 — Agent safety: confirmations, cost, injection defence (2026-12-30)
+
+- Code commit `fbf561b`; CI run `52739348034` green.
+- Rust gate enforcement: `PermissionPreset` (careful/balanced/fast) parsed from
+  every `ToolRequest`; careful turns every mutating step into an explicit
+  confirmation with preview, while delete/export confirm gates are mandatory
+  under all presets and checked by callers plus `apply_plan`; prompt-only
+  bypass impossible. Injection defence `sanitize_untrusted` strips control
+  chars/whitespace/bounds untrusted project text and `scan_injection` flags
+  prompt-injection markers as data; project summary/notes sanitized.
+- Red-team corpus test plants malicious asset names, project name, dialogue
+  text, API-key exfiltration/`ignore previous instructions`/Persian injection
+  strings, tries shell/fs/net/delete_all/export_game? tools and confirms zero
+  unauthorised deletions/exports under fast/careful/balanced presets.
+- UI: permission preset selector in assistant settings; audit log viewer now
+  exports JSON (`agent-log-export`) and deletes locally (`agent-log-delete`);
+  hard cost cap + stop button and live spend already wired with provider
+  turns; target-text-only confirm previews remain mandatory.
+- Tests: Rust preset/red-team corpus tests (22 agent tests total), Playwright
+  stage 32 verifies 3 presets and audit log JSON export + local delete with
+  real entries; full goldens suite clean; budgets OK (dist 4.81 MB).
+
 ## Stage 31 — Agent playtest-fix loop depth (2026-12-30)
 
 - Code commit `0a9c77d`; CI run `52733163123` green.
@@ -1433,7 +1455,7 @@ here (+ screenshots for visual stages). Newest first.
 | 29 Template gallery polish + sample games pack | done | commit 4afba00, CI 52709293929 green; template manifest+schema with fa/en copy/genre/difficulty/time/credits/tutorials/feel numbers/sound/juice for all 5, lazy Home gallery with real captured webm+poster previews and remix copies, in-game tutorial HUD hints + puzzle lose screen, capture pipeline (Playwright video+sharp) and manifest-driven CI exported HTML5 playtest matrix all 5 green, Playwright gallery/remix/tutorial checks, gallery fa/en goldens + refreshed home/template goldens, dist 4.77MB budget OK |
 | 30 Agent tools: full catalogue | done | commit 4b836e4, CI 52720626620 green; Rust schema v1 ToolDefinition+JSON schema for all docs/14 tools + wasm definitions/context/diagnose exports, typed ToolErrorInfo fa/en taxonomy with repairable details, context builder (summary/selection/viewport/recent history/counts), set_variable/create_scene/delete_scene/search_library/import_library_asset/edit_code/export_report implemented via Command Bus with previews+undo, SessionLog per-tool class/latency/cost metrics + agent.ts latency measurement + audit log display, contract test per tool with undo, Playwright definitions+context+metrics check, 21 tools/4 log rows green, full shots clean |
 | 31 Agent playtest-fix loop depth | done | commit 0a9c77d, CI 52733163123 green; genre goal-directed playtest planner (5 genres) on shared Rust/WASM harness, PlaytestReport genre/assertions/FailureKind taxonomy, screenshot critique checklist (blank/hero/HUD/fa/alive) via wasm + AgentPanel canvas metrics, diagnose_failure 10 seeded-bug rules + run_fix_loop capped 3 with hard cost cap/options, AgentPanel live diagnose-transaction-retest loop + before/after evidence card with Undo, seeded-bug eval 10/10 fixed + cost cap tests, Playwright playtest+critique check, full shots clean |
-| 32 Agent safety: confirmations, cost, injection defence | not started | — |
+| 32 Agent safety: confirmations, cost, injection defence | done | commit fbf561b, CI 52739348034 green; Rust PermissionPreset careful/balanced/fast enforced in tool layer, confirm gates mandatory for delete/export/broad, sanitize_untrusted+scan_injection injection defence, red-team corpus of malicious names/dialogue/tools/presets zero unauthorized deletes/exports, audit log JSON export+delete + preset selector UI, Playwright audit-log/presets checks, full shots clean |
 | 33 Agent project understanding and memory | not started | — |
 | 34 Agent asset help: library search and generation assist | not started | — |
 | 35 Agent builds a whole game from a sentence | not started | — |
