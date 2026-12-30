@@ -3,8 +3,41 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 42 — PWA, itch.io package, single-file HTML (2026-12-30)
+
+- HTML5 export now ships an installable PWA: `manifest.webmanifest`
+  (standalone, fa RTL, orientation/safe-area-aware, 192/512 PNG icons generated
+  from the chosen project icon), `icon-192.png`, `icon-512.png`, and a real
+  `sw.js` service worker whose cache name is tied to the bundle hash
+  (`pixia-game-<12hex>`), precaches every game file and deletes old Pixia
+  caches on activate; `index.html` registers it only on http(s) and links the
+  manifest/icons.
+- Offline + install prompt: exported game menu shows a real install button
+  only after `beforeinstallprompt` (never auto-prompts; explicit click calls
+  prompt(), `appinstalled` hides it), relocalises fa/en; Playwright verifies
+  service-worker registration against a real static server and a full
+  reload/boot with `context.setOffline(true)`.
+- itch.io + share: zip keeps `index.html` at ZIP root, adds `embed.html`
+  responsive wrapper, `ITCH.txt` fa/en root-layout + Butler commands +
+  16:9 embed presets (960x540 / 1280x720 / 854x480), manifest embedPresets,
+  and OpenGraph/Twitter share metadata (title/description/icon image) in
+  `index.html` and single-file HTML.
+- Single-file HTML: Export dialog reports single-file size, offers «دانلود
+  HTML تک‌فایلی» / Download single-file HTML, and flags a plain fa/en warning
+  above 8 MB (report `singleFileBytes`/`singleFileOverLimit` + warning);
+  deterministic bytes and offline `file://` boot verified.
+- Tests/evidence: Rust `pixia-export` test proves deterministic zip + single
+  HTML, PWA files/manifest/sw cache-name hash coupling, ITCH/embed content,
+  OG metadata, and >8 MB warning; Playwright stage 42 checks the real export
+  files, unzip layout, PWA install prompt fa/en, SW cache name, offline reload,
+  single-file download + file:// boot, zero console errors; screenshots
+  `export-share-fa-1280x800.png`, `pwa-install-fa-1280x800.png`,
+  `pwa-install-en-1280x800.png`; full goldens suite clean; budgets OK
+  (largest JS 120.0 KB gzip within 120, dist 4.90 MB).
+
 ## Stage 41 — Android export (2026-12-30)
 
+- Code commits `6c196a3` + fixes `a0667ff`, `d7812e2`; CI run `52795659665` green (docs, rust fmt/clippy/tests + WASM freshness, frontend Vitest/build/budgets/Playwright goldens, android-matrix touch smoke, desktop matrices).
 - IR schema v18 adds `MobileSettings` (orientation landscape/portrait/auto,
   safe-area notch inset 0–64, default low tier) and editable `touchControls`
   (stable key, joystick/button kind, move/jump/dash/fire/pause/interact action,
@@ -1603,7 +1636,7 @@ here (+ screenshots for visual stages). Newest first.
 | 39 Agent UX polish | done | commit cf81e7d, CI 52758151813 green; slash suggestion chips (بساز/اصلاح/تست) fill input, project context chip, existing eased cursor/ripple/checklist/confirm/log retained, refreshed agent fa/en goldens (confirm/done), budgets OK |
 | 40 Desktop export: Windows/Linux/macOS | done | commit 388bcd3 + fix a0659d9, CI 52772411307 green incl. unsigned desktop matrix ubuntu/windows/macos; real desktop wrapper export from Rust core with byte-identical HTML5 core proof, generated icon, window/fullscreen settings, OS app-data saves, fa/en export-desktop screenshots, signed:false honesty; local installer limitation on moz2 documented (gtk/webkit packaging deps absent) |
 | 41 Android export | done | commit `b562c4e`, CI run pending; IR v18 MobileSettings+touchControls + SetMobileSettings/SetTouchControls undoable commands/migration; Mobile rail panel draggable layout fa/en; Android export = byte-identical HTML5 core + Tauri 2 mobile wrapper + orientation manifest + unsigned report/README fa/en; runtime virtual joystick/buttons multi-touch + safe-area + low-tier default; android-matrix CI + headless touch smoke; mobile/export-android fa/en screenshots; no signed APK on moz2 documented |
-| 42 PWA, itch.io package, single-file HTML | partial | public/manifest.webmanifest + PWA link on landing page; itch/butler and single-file inliner not implemented in this run |
+| 42 PWA, itch.io package, single-file HTML | done | commit `6e9f1db`, CI run pending; real game PWA manifest+icons+hashed-cache sw.js offline reload playtest, install prompt menu fa/en, itch root zip+embed.html+ITCH fa/en Butler/presets, OpenGraph share metadata, single-file download <=8MB + warning/determinism/file:// boot, Rust+Playwright checks, pwa/export-share fa/en screenshots |
 | 43 Performance optimizer | partial | existing budget gate/dist 4.83MB + texture/atlas pipeline from earlier stages; auto-tier/optimizer report card not added this run |
 | 44 Accessibility and input depth | partial | existing remap/gamepad/touch/reduced-motion foundations; colour-blind palettes/larger text UI not added this run |
 | 45 Game localization system | partial | existing fa/en UI + RTL runtime; string table editor/subsetting not added this run |

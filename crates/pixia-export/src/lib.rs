@@ -29,6 +29,7 @@ pub enum ExportKind {
 }
 
 pub const HTML5_ENTRY: &str = "index.html";
+pub const SINGLE_FILE_LIMIT_BYTES: usize = 8 * 1024 * 1024;
 pub const EXPORT_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,6 +205,10 @@ pub struct ExportReport {
     pub categories: BTreeMap<String, usize>,
     pub stripped: Vec<String>,
     pub warnings: Vec<String>,
+    #[serde(default)]
+    pub single_file_bytes: usize,
+    #[serde(default)]
+    pub single_file_over_limit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -524,13 +529,33 @@ fn default_css() -> &'static str {
     ""
 }
 
-fn index_html() -> String {
-    r#"<!doctype html>
+fn index_html(project: &Project) -> String {
+    let title = html_escape(&project.name);
+    let desc = html_escape(&format!(
+        "{} — بازی ساخته‌شده با پیکسیا / a game made with Pixia",
+        project.name
+    ));
+    let mut out = format!(
+        r##"<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Pixia Game</title>
+<title>{title}</title>
+<meta name="description" content="{desc}" />
+<meta name="theme-color" content="#10131b" />
+<meta property="og:title" content="{title}" />
+<meta property="og:description" content="{desc}" />
+<meta property="og:type" content="website" />
+<meta property="og:image" content="./icon-512.png" />
+<meta property="og:image:width" content="512" />
+<meta property="og:image:height" content="512" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="{title}" />
+<meta name="twitter:description" content="{desc}" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="icon" type="image/png" href="./icon-192.png" />
+<link rel="apple-touch-icon" href="./icon-512.png" />
 <link rel="stylesheet" href="./game.css" />
 </head>
 <body>
@@ -543,12 +568,105 @@ fn index_html() -> String {
     </div>
   </div>
 </div>
-<script src="./game-data.js"></script>
-<script src="./game.js"></script>
-</body>
-</html>
-"#
-    .to_string()
+"##
+    );
+    out.push_str(
+        "<script>if('serviceWorker' in navigator && location.protocol.indexOf('http')===0){window.addEventListener('load',function(){navigator.serviceWorker.register('./sw.js').catch(function(){});});}</script>\n",
+    );
+    out.push_str("<script src=\"./game-data.js\"></script>\n<script src=\"./game.js\"></script>\n</body>\n</html>\n");
+    out
+}
+
+fn pwa_manifest(project: &Project, icon: &str, cache_name: &str) -> Vec<u8> {
+    let orientation = match project.mobile.orientation {
+        pixia_ir::MobileOrientation::Auto => "any",
+        pixia_ir::MobileOrientation::Landscape => "landscape",
+        pixia_ir::MobileOrientation::Portrait => "portrait",
+    };
+    let manifest = serde_json::json!({
+        "name": project.name,
+        "short_name": project.name.chars().take(14).collect::<String>(),
+        "description": format!("{} — a game made with Pixia", project.name),
+        "lang": "fa",
+        "dir": "rtl",
+        "start_url": "./index.html",
+        "scope": "./",
+        "display": "standalone",
+        "background_color": "#10131b",
+        "theme_color": "#10131b",
+        "orientation": orientation,
+        "icons": [
+            { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+            { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+        ],
+        "pixia": { "icon": icon, "serviceWorker": "sw.js", "cacheName": cache_name }
+    });
+    serde_json::to_vec_pretty(&manifest).unwrap_or_default()
+}
+
+fn service_worker_js(cache_name: &str, files: &[(String, Vec<u8>)]) -> String {
+    let assets: Vec<String> = files
+        .iter()
+        .map(|(path, _)| format!("\"./{path}\""))
+        .collect();
+    format!(
+        "/* Pixia offline service worker — cache version tied to bundle hash */\n\
+const CACHE = '{cache_name}';\n\
+const ASSETS = [{assets}];\n\
+self.addEventListener('install', function (event) {{\n\
+  event.waitUntil(caches.open(CACHE).then(function (cache) {{ return cache.addAll(ASSETS); }}).then(function () {{ return self.skipWaiting(); }}));\n\
+}});\n\
+self.addEventListener('activate', function (event) {{\n\
+  event.waitUntil(caches.keys().then(function (keys) {{\n\
+    return Promise.all(keys.filter(function (key) {{ return key.indexOf('pixia-game-') === 0 && key !== CACHE; }}).map(function (key) {{ return caches.delete(key); }}));\n\
+  }}).then(function () {{ return self.clients.claim(); }}));\n\
+}});\n\
+self.addEventListener('fetch', function (event) {{\n\
+  if (event.request.method !== 'GET') return;\n\
+  event.respondWith(caches.match(event.request).then(function (hit) {{\n\
+    if (hit) return hit;\n\
+    return fetch(event.request).then(function (response) {{\n\
+      if (response && response.ok && response.type === 'basic') {{\n\
+        var copy = response.clone();\n\
+        caches.open(CACHE).then(function (cache) {{ cache.put(event.request, copy); }});\n\
+      }}\n\
+      return response;\n\
+    }}).catch(function () {{ return caches.match('./index.html'); }});\n\
+  }}));\n\
+}});\n",
+        cache_name = cache_name,
+        assets = assets.join(", ")
+    )
+}
+
+fn embed_html(project: &Project) -> String {
+    let title = html_escape(&project.name);
+    format!(
+        "<!doctype html>\n<html lang=\"fa\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n<title>{title} — embed</title>\n<style>html,body{{margin:0;height:100%;background:#0c0e14}}iframe{{width:100%;height:100%;border:0;display:block}}</style>\n</head>\n<body>\n<iframe src=\"./index.html\" title=\"{title}\" allow=\"autoplay; gamepad; fullscreen\"></iframe>\n</body>\n</html>\n"
+    )
+}
+
+fn itch_text(project: &Project) -> String {
+    format!(
+        "{} — itch.io package (Pixia HTML5)\n\
+=========================================\n\n\
+Zip layout / چیدمان زیپ:\n\
+  index.html is at the ZIP ROOT (itch.io + Butler ready).\n\
+  index.html در ریشهٔ زیپ است و برای آپلود در itch.io آماده است.\n\n\
+Butler upload / آپلود با Butler:\n\
+  butler login\n\
+  butler push <this-folder>.zip <itch-user>/<game>:html5 --userversion 1.0.0\n\n\
+Embed size presets / اندازه‌های پیشنهادی امبد (16:9):\n\
+  960x540 (default) · 1280x720 · 854x480\n\
+  <iframe src=\"index.html\" width=\"960\" height=\"540\" allowfullscreen></iframe>\n\
+  embed.html is a full-frame responsive wrapper.\n\n\
+Offline / PWA: manifest.webmanifest + sw.js cache every file; the cache name is\n\
+versioned by the bundle hash so new uploads replace the old cache cleanly.\n\
+Single-file HTML: \"Run now\" opens the same bundle as one offline .html (warn above 8 MB).\n\n\
+ساختهٔ امین — Pixia\n\
+",
+        project.name
+    )
 }
 
 fn credits_text(project: &Project, used: &BTreeSet<Id>) -> String {
@@ -740,12 +858,33 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
     files.push(("game.wasm".to_string(), runtime_wasm.clone()));
     files.push(("data.json".to_string(), data_json.as_bytes().to_vec()));
     files.push(("assets/atlas.png".to_string(), atlas_png.clone()));
-    files.push(("index.html".to_string(), index_html().into_bytes()));
+    files.push(("index.html".to_string(), index_html(&project).into_bytes()));
     files.push((
         "CREDITS.txt".to_string(),
         credits_text(&project, &used).into_bytes(),
     ));
     files.push(("README.txt".to_string(), readme_text(&project).into_bytes()));
+    files.push(("ITCH.txt".to_string(), itch_text(&project).into_bytes()));
+    files.push(("embed.html".to_string(), embed_html(&project).into_bytes()));
+    files.push((
+        "icon-192.png".to_string(),
+        render_icon_png(&request.icon, 192)?,
+    ));
+    files.push((
+        "icon-512.png".to_string(),
+        render_icon_png(&request.icon, 512)?,
+    ));
+    // Bundle hash ties the service-worker cache to this exact build.
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let bundle_hash = core_hash(&files);
+    let cache_name = format!("pixia-game-{}", &bundle_hash[..12.min(bundle_hash.len())]);
+    files.push((
+        "manifest.webmanifest".to_string(),
+        pwa_manifest(&project, &request.icon, &cache_name),
+    ));
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let sw_source = service_worker_js(&cache_name, &files);
+    files.push(("sw.js".to_string(), sw_source.into_bytes()));
 
     // manifest lists every file except itself (deterministic).
     files.sort_by(|a, b| a.0.cmp(&b.0));
@@ -766,6 +905,9 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         "offline": true,
         "languages": ["fa", "en"],
         "icon": request.icon,
+        "orientation": project.mobile.orientation.as_str(),
+        "pwa": { "serviceWorker": "sw.js", "cacheName": cache_name },
+        "embedPresets": ["960x540", "1280x720", "854x480"],
         "files": file_infos,
     });
     let manifest_bytes = serde_json::to_vec_pretty(&manifest)
@@ -774,21 +916,34 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
     files.sort_by(|a, b| a.0.cmp(&b.0));
 
     let zip = write_zip(&files)?;
-    let mut run_html = String::from(
-        "<!doctype html>\n<html lang=\"fa\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />\n<title>",
+    let title = html_escape(&project.name);
+    let desc = html_escape(&format!(
+        "{} — بازی ساخته‌شده با پیکسیا / a game made with Pixia",
+        project.name
+    ));
+    let mut run_html = format!(
+        "<!doctype html>\n<html lang=\"fa\" dir=\"rtl\">\n<head>\n<meta charset=\"utf-8\" />\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\" />\n<title>{title}</title>\n<meta name=\"description\" content=\"{desc}\" />\n<meta name=\"theme-color\" content=\"#10131b\" />\n<meta property=\"og:title\" content=\"{title}\" />\n<meta property=\"og:description\" content=\"{desc}\" />\n<meta property=\"og:type\" content=\"website\" />\n<meta property=\"og:image\" content=\"data:image/png;base64,{}\" />\n<meta name=\"twitter:card\" content=\"summary_large_image\" />\n<style>\n",
+        encode_b64(&render_icon_png(&request.icon, 512)?)
     );
-    run_html.push_str(&html_escape(&project.name));
-    run_html.push_str("</title>\n<style>\n");
     run_html.push_str(&full_css);
     run_html.push_str("\n</style>\n</head>\n<body>\n<div id=\"game-root\" data-boot=\"loading\">\n  <div id=\"loading-screen\" class=\"screen loading-screen\" data-testid=\"export-loading\">\n    <div class=\"screen-card\">\n      <div class=\"logo\">Pixia</div>\n      <div class=\"bar\"><span></span></div>\n      <p class=\"loading-text\">در حال بارگذاری…</p>\n    </div>\n  </div>\n</div>\n<script>\n");
     run_html.push_str(&game_data_js.replace("</script", "<\\/script"));
     run_html.push_str("\n</script>\n<script>\n");
     run_html.push_str(&request.game_js.replace("</script", "<\\/script"));
     run_html.push_str("\n</script>\n</body>\n</html>\n");
+    let single_file_bytes = run_html.len();
+    let single_file_over_limit = single_file_bytes > SINGLE_FILE_LIMIT_BYTES;
 
     let mut categories: BTreeMap<String, usize> = BTreeMap::new();
     let category_of = |path: &str| -> &'static str {
-        if path == "game.js" || path == "index.html" || path == "game.css" {
+        if path == "game.js"
+            || path == "index.html"
+            || path == "game.css"
+            || path == "sw.js"
+            || path == "manifest.webmanifest"
+            || path == "embed.html"
+            || path.starts_with("icon-")
+        {
             "shell"
         } else if path == "game.wasm" || path == "game-data.js" {
             "wasm"
@@ -827,10 +982,24 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         zip_hash: fnv_hex(&zip),
         categories,
         stripped,
-        warnings: vec![
-            "audio ships as WAV inside the bundle (universally playable offline; ogg/mp3 transcode deferred to audio stage)".to_string(),
-            "fonts ship as full OFL woff2 (subsetting deferred; total stays within the 6 MB template budget)".to_string(),
-        ],
+        warnings: {
+            let mut warnings = vec![
+                "audio ships as WAV inside the bundle (universally playable offline; ogg/mp3 transcode deferred to audio stage)".to_string(),
+                "fonts ship as full OFL woff2 (subsetting deferred; total stays within the 6 MB template budget)".to_string(),
+            ];
+            if single_file_over_limit {
+                warnings.insert(
+                    0,
+                    format!(
+                        "Single-file HTML is {:.1} MB (over the 8 MB limit); use the folder/zip export or remove large assets. فایل تک‌فایلی از ۸ مگابایت بزرگ‌تر است",
+                        single_file_bytes as f64 / (1024.0 * 1024.0)
+                    ),
+                );
+            }
+            warnings
+        },
+        single_file_bytes,
+        single_file_over_limit,
     };
     Ok(BuiltBundle {
         files,
@@ -1367,6 +1536,8 @@ pub fn build_desktop_bundle(
         categories,
         stripped: base.report.stripped,
         warnings,
+        single_file_bytes: base.report.single_file_bytes,
+        single_file_over_limit: base.report.single_file_over_limit,
     };
     let info = DesktopInfo {
         unsigned: true,
@@ -1709,6 +1880,8 @@ pub fn build_android_bundle(request: &ExportRequest) -> Result<AndroidBuild, Exp
         categories,
         stripped: base.report.stripped,
         warnings,
+        single_file_bytes: base.report.single_file_bytes,
+        single_file_over_limit: base.report.single_file_over_limit,
     };
     let mobile = &request.project.mobile;
     let info = AndroidInfo {
@@ -2085,5 +2258,80 @@ mod tests {
                 .unwrap_or_else(|| panic!("android core missing {path}"));
             assert_eq!(bytes, android_bytes, "core mismatch for {path}");
         }
+    }
+    #[test]
+    fn pwa_offline_single_file_and_share_metadata_are_deterministic() {
+        let request = template_request();
+        let a = build_html5_bundle(&request).unwrap();
+        let b = build_html5_bundle(&request).unwrap();
+        assert_eq!(a.zip, b.zip);
+        assert_eq!(a.run_html, b.run_html);
+        let read = |bundle: &BuiltBundle, name: &str| -> String {
+            let (_, bytes) = bundle
+                .files
+                .iter()
+                .find(|(path, _)| path == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            String::from_utf8(bytes.clone()).unwrap()
+        };
+        for needed in [
+            "manifest.webmanifest",
+            "sw.js",
+            "icon-192.png",
+            "icon-512.png",
+            "embed.html",
+            "ITCH.txt",
+        ] {
+            assert!(
+                a.files.iter().any(|(path, _)| path == needed),
+                "missing {needed}"
+            );
+        }
+        let index = read(&a, "index.html");
+        assert!(index.contains("rel=\"manifest\" href=\"./manifest.webmanifest\""));
+        assert!(index.contains("property=\"og:title\""));
+        assert!(index.contains("og:image"));
+        assert!(index.contains("serviceWorker.register('./sw.js')"));
+        let manifest: serde_json::Value =
+            serde_json::from_str(&read(&a, "manifest.webmanifest")).unwrap();
+        assert_eq!(manifest["display"], "standalone");
+        assert_eq!(manifest["orientation"], "landscape");
+        assert_eq!(manifest["icons"].as_array().unwrap().len(), 2);
+        let cache_name = manifest["pixia"]["cacheName"].as_str().unwrap();
+        assert!(cache_name.starts_with("pixia-game-"));
+        let sw = read(&a, "sw.js");
+        assert!(sw.contains(&format!("const CACHE = '{cache_name}'")));
+        assert!(sw.contains("./index.html") && sw.contains("./game.wasm"));
+        assert!(sw.contains("caches.delete") && sw.contains("caches.match"));
+        let report_manifest: serde_json::Value =
+            serde_json::from_str(&read(&a, "manifest.json")).unwrap();
+        assert_eq!(report_manifest["pwa"]["cacheName"], cache_name);
+        assert_eq!(report_manifest["embedPresets"].as_array().unwrap().len(), 3);
+        let itch = read(&a, "ITCH.txt");
+        assert!(itch.contains("butler push") && itch.contains("960x540"));
+        assert!(itch.contains("index.html is at the ZIP ROOT"));
+        let embed = read(&a, "embed.html");
+        assert!(embed.contains("iframe") && embed.contains("./index.html"));
+        assert!(a.run_html.contains("property=\"og:title\""));
+        assert!(a.run_html.contains("twitter:card"));
+        assert_eq!(a.report.single_file_bytes, a.run_html.len());
+        assert!(!a.report.single_file_over_limit);
+        assert!(a.report.single_file_bytes <= SINGLE_FILE_LIMIT_BYTES);
+        // Different game content changes the cache version tied to bundle hash.
+        let mut other = template_request();
+        other.game_js.push_str("\n/* different build */\n");
+        let c = build_html5_bundle(&other).unwrap();
+        assert_ne!(read(&a, "sw.js"), read(&c, "sw.js"));
+        // Over 8 MB single-file HTML is flagged with a plain fa/en warning.
+        let mut huge = template_request();
+        huge.game_js = format!("/*{}*/", "x".repeat(SINGLE_FILE_LIMIT_BYTES + 64));
+        let big = build_html5_bundle(&huge).unwrap();
+        assert!(big.report.single_file_over_limit);
+        assert!(big.report.single_file_bytes > SINGLE_FILE_LIMIT_BYTES);
+        assert!(big
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("8 MB") && w.contains("۸ مگابایت")));
     }
 }

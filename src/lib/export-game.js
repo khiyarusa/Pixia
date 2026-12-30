@@ -67,6 +67,8 @@
       legacy: 'ذخیرهٔ قدیمی',
       close: 'بستن',
       slotLabel: 'خانهٔ ذخیره',
+      install: 'نصب بازی',
+      installDone: 'نصب شد',
     },
     en: {
       loading: 'Loading…',
@@ -122,6 +124,8 @@
       legacy: 'Old save',
       close: 'Close',
       slotLabel: 'Save slot',
+      install: 'Install game',
+      installDone: 'Installed',
     },
   };
   var lang = 'fa';
@@ -145,6 +149,7 @@
   }
   var HEART_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.1C.9 8.3 3 5 6.4 5c2 0 3.7 1.1 4.6 2.6h2C13.9 6.1 15.6 5 17.6 5 21 5 23.1 8.3 21.6 11.9 19.5 16.4 12 21 12 21z"/></svg>';
   var COIN_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/></svg>';
+  var INSTALL_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v11"/><path d="M8 10l4 4 4-4"/><path d="M5 18h14"/></svg>';
   var PLAY_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l12-7.5-12-7.5z"/></svg>';
   var RESET_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/></svg>';
   var SPARK_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2z"/></svg>';
@@ -1113,6 +1118,7 @@
   function tr() { return T[lang]; }
   function applyLangDom() {
     touchRelabel();
+    updatePwaLabel();
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
     langBtn.textContent = tr().lang;
@@ -2919,6 +2925,45 @@
     updateStats();
   }
   function clearScreens() { layer.innerHTML = ''; }
+  var deferredInstall = null;
+  var pwaInstallButton = null;
+  function ensurePwaButton() {
+    if (pwaInstallButton) return pwaInstallButton;
+    pwaInstallButton = el('button', { class: 'pwa-install-btn', type: 'button', 'data-testid': 'pwa-install' }, INSTALL_SVG + '<span>' + tr().install + '</span>');
+    pwaInstallButton.style.display = 'none';
+    pwaInstallButton.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!deferredInstall) return;
+      var promptEvent = deferredInstall;
+      deferredInstall = null;
+      if (root) root.setAttribute('data-pwa-install-prompted', 'true');
+      try {
+        promptEvent.prompt();
+        if (promptEvent.userChoice && promptEvent.userChoice.then) {
+          promptEvent.userChoice.then(function () { pwaInstallButton.style.display = 'none'; });
+        }
+      } catch (e) {}
+      pwaInstallButton.style.display = 'none';
+    });
+    root.appendChild(pwaInstallButton);
+    return pwaInstallButton;
+  }
+  function updatePwaLabel() {
+    if (pwaInstallButton) pwaInstallButton.innerHTML = INSTALL_SVG + '<span>' + tr().install + '</span>';
+  }
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    deferredInstall = event;
+    var btn = ensurePwaButton();
+    btn.style.display = '';
+    root.setAttribute('data-pwa-install-ready', 'true');
+  });
+  window.addEventListener('appinstalled', function () {
+    deferredInstall = null;
+    if (pwaInstallButton) pwaInstallButton.style.display = 'none';
+    root.setAttribute('data-pwa-installed', 'true');
+  });
   function renderStart() {
     clearScreens();
     var card = el('div', { class: 'screen-card' });
@@ -3134,6 +3179,7 @@
       uiResetKey();
       uiSync();
       uiLayout();
+      ensurePwaButton();
       initTouchControls();
       updateStats();
     } catch (err) {

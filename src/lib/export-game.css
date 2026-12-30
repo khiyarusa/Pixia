@@ -1071,3 +1071,25 @@ html[dir='rtl'] .bar span { animation-direction: alternate-reverse; }
   .touch-control,
   .touch-stick-knob { transition: none; }
 }
+
+/* Stage 42: PWA install button in the game menu */
+.pwa-install-btn {
+  position: absolute;
+  inset-inline-end: 18px;
+  bottom: 18px;
+  z-index: 24;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: 1px solid rgb(143 227 255 / 0.55);
+  background: rgb(16 28 44 / 0.86);
+  color: #eaf7ff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 10px 24px rgb(0 0 0 / 0.35);
+}
+.pwa-install-btn:hover { background: rgb(28 54 82 / 0.92); }

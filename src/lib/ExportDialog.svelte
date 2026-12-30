@@ -5,6 +5,7 @@
   import type { ProjectDto } from './bridge';
   import {
     downloadExportZip,
+    downloadSingleHtml,
     exportAndroid,
     exportDesktop,
     exportFileName,
@@ -53,6 +54,21 @@
     },
   } as const;
   const acopy = $derived(ANDROID_COPY[lang]);
+  const SINGLE_COPY = {
+    fa: {
+      size: 'حجم HTML تک‌فایلی',
+      download: 'دانلود HTML تک‌فایلی',
+      over: 'فایل تک‌فایلی از ۸ مگابایت بزرگ‌تره؛ برای اشتراک‌گذاری از زیپ یا پوشه استفاده کن.',
+      ready: 'یک فایل آفلاین با همه‌چیز داخلش',
+    },
+    en: {
+      size: 'Single-file HTML size',
+      download: 'Download single-file HTML',
+      over: 'The single-file HTML is over 8 MB; use the zip/folder export for sharing.',
+      ready: 'One offline file with everything inside',
+    },
+  } as const;
+  const scopy = $derived(SINGLE_COPY[lang]);
 
   const ICONS = [
     { id: 'logo', labelFa: 'پیکسیا', labelEn: 'Pixia' },
@@ -407,6 +423,16 @@
             <strong>{report.files.length}</strong>
           </div>
         </div>
+        {#if report.singleFileBytes !== undefined}
+          <div class="total-pill single-pill" data-testid="export-single-info">
+            <span>{scopy.size}</span>
+            <strong>{formatBytes(report.singleFileBytes)}</strong>
+            <em>{scopy.ready}</em>
+          </div>
+        {/if}
+        {#if report.singleFileOverLimit}
+          <p class="error-line" data-testid="export-single-warning">{scopy.over}</p>
+        {/if}
         <div class="categories">
           {#each CATEGORY_ORDER as key (key)}
             <div class="category-row">
@@ -503,6 +529,12 @@
           <Icon name="export" size={16} />
           <span>{result.target === 'desktop' ? ui.downloadDesktop : result.target === 'android' ? acopy.downloadAndroid : ui.downloadZip}</span>
         </button>
+        {#if result.target === 'web'}
+          <button type="button" class="btn-secondary" data-testid="export-download-single" onclick={() => result && downloadSingleHtml(result)}>
+            <Icon name="export" size={16} />
+            <span>{scopy.download}</span>
+          </button>
+        {/if}
         <button type="button" class="btn-ghost" data-testid="export-close-done" onclick={close}>
           {ui.close}
         </button>
@@ -623,6 +655,15 @@
   .target:disabled {
     opacity: 0.62;
     cursor: default;
+  }
+  .single-pill {
+    margin-top: 4px;
+    justify-content: flex-start;
+  }
+  .single-pill em {
+    font-style: normal;
+    font-size: 11px;
+    color: var(--muted);
   }
   .android-summary {
     display: flex;

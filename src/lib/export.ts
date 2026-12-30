@@ -46,6 +46,8 @@ export interface ExportReport {
   categories: Record<string, number>;
   stripped: string[];
   warnings: string[];
+  singleFileBytes?: number;
+  singleFileOverLimit?: boolean;
 }
 
 export interface DesktopSettings {
@@ -278,6 +280,19 @@ export function downloadExportZip(result: ExportResult): void {
   const anchor = document.createElement('a');
   anchor.href = url;
   anchor.download = result.fileName;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+export function downloadSingleHtml(result: ExportResult): void {
+  const blob = new Blob([result.runHtml], { type: 'text/html;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = result.fileName.replace(/\.zip$/i, '') + '.html';
   anchor.style.display = 'none';
   document.body.appendChild(anchor);
   anchor.click();

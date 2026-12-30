@@ -6832,6 +6832,197 @@ game.on('start', (ctx: EventCtx): void => {
     await context.close();
   }
 
+
+  // ---- Stage 42: PWA offline cache, single-file HTML, share metadata ----
+  {
+    const pwaZip = '/tmp/opencode/pixia-pwa-share.zip';
+    const pwaSingle = '/tmp/opencode/pixia-pwa-share.html';
+    const pwaDir = '/tmp/opencode/pixia-pwa-share';
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`pwa42: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`pwa42: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    await waitForPaint(page);
+    const shareInfo = await page.evaluate(() => ({
+      single: document.querySelector('[data-testid="export-single-info"]')?.textContent ?? '',
+      warning: document.querySelector('[data-testid="export-single-warning"]')?.textContent ?? '',
+      singleBtn: document.querySelector('[data-testid="export-download-single"]')?.textContent ?? '',
+    }));
+    check(/HTML تک‌فایلی/.test(shareInfo.single) && /MB|KB/.test(shareInfo.single), 'export dialog shows single-file HTML size');
+    check(/HTML تک‌فایلی/.test(shareInfo.singleBtn), 'export dialog offers single-file HTML download');
+    check(shareInfo.warning === '', 'template single-file HTML is under the 8 MB warning limit');
+    captureAndCompare('export-share-fa-1280x800.png', await page.screenshot());
+    const dlSinglePromise = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download-single"]').click();
+    const dlSingle = await dlSinglePromise;
+    await dlSingle.saveAs(pwaSingle);
+    const dlZipPromise = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    const dlZip = await dlZipPromise;
+    await dlZip.saveAs(pwaZip);
+    await context.close();
+
+    execFileSync('rm', ['-rf', pwaDir]);
+    execFileSync('mkdir', ['-p', pwaDir]);
+    execFileSync('unzip', ['-q', pwaZip, '-d', pwaDir]);
+    for (const required of ['manifest.webmanifest', 'sw.js', 'icon-192.png', 'icon-512.png', 'embed.html', 'ITCH.txt']) {
+      check(existsSync(join(pwaDir, required)), `PWA export contains ${required}`);
+    }
+    const webManifest = JSON.parse(readFileSync(join(pwaDir, 'manifest.webmanifest'), 'utf8'));
+    const swSource = readFileSync(join(pwaDir, 'sw.js'), 'utf8');
+    const exportManifest = JSON.parse(readFileSync(join(pwaDir, 'manifest.json'), 'utf8'));
+    check(webManifest.display === 'standalone' && webManifest.icons.length === 2, 'PWA manifest is standalone with 192/512 icons');
+    check(
+      webManifest.pixia.cacheName === exportManifest.pwa.cacheName &&
+        swSource.includes(`const CACHE = '${webManifest.pixia.cacheName}'`),
+      'service worker cache version is tied to the bundle hash',
+    );
+    check(swSource.includes('./index.html') && swSource.includes('./game.wasm'), 'service worker precaches the full game bundle');
+    const indexSource = readFileSync(join(pwaDir, 'index.html'), 'utf8');
+    check(
+      indexSource.includes('rel="manifest"') &&
+        indexSource.includes('property="og:title"') &&
+        indexSource.includes('og:image') &&
+        indexSource.includes("serviceWorker.register('./sw.js')"),
+      'index.html has PWA manifest, service-worker registration and OpenGraph share metadata',
+    );
+    const itchSource = readFileSync(join(pwaDir, 'ITCH.txt'), 'utf8');
+    check(/butler push/.test(itchSource) && /960x540/.test(itchSource) && /ZIP ROOT/.test(itchSource), 'itch.io package docs include root layout, presets and Butler commands');
+    const embedSource = readFileSync(join(pwaDir, 'embed.html'), 'utf8');
+    check(/iframe/.test(embedSource) && /\.\/index\.html/.test(embedSource), 'embed wrapper points at the real game entry');
+    const singleSize = Number(execFileSync('stat', ['-c', '%s', pwaSingle]).toString().trim());
+    check(singleSize > 500000 && singleSize <= 8 * 1024 * 1024, `single-file HTML is self-contained and <=8 MB (${(singleSize / 1048576).toFixed(2)} MB)`);
+
+    // Single-file boots offline from file:// with OpenGraph metadata.
+    const singleCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const singlePage = await singleCtx.newPage();
+    singlePage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`single42: ${msg.text()}`);
+    });
+    singlePage.on('pageerror', (err) => errors.push(`single42: ${err.message}`));
+    await singlePage.goto('file://' + pwaSingle, { waitUntil: 'load' });
+    await singlePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const singleBoot = await singlePage.evaluate(() => ({
+      ogTitle: document.querySelector('meta[property="og:title"]')?.getAttribute('content'),
+      ogImage: document.querySelector('meta[property="og:image"]')?.getAttribute('content'),
+      renderer: document.getElementById('game-root')?.getAttribute('data-renderer'),
+      start: Boolean(document.querySelector('[data-testid="runtime-start"]')),
+    }));
+    check(Boolean(singleBoot.ogTitle) && (singleBoot.ogImage ?? '').startsWith('data:image/png;base64,'), 'single-file HTML carries share title/icon metadata');
+    check(singleBoot.renderer && singleBoot.start, 'single-file HTML boots offline from file://');
+    await singleCtx.close();
+
+    // Serve the PWA folder, install prompt, offline reload.
+    const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.wasm': 'application/wasm', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+    const staticServer = createServer((req, res) => {
+      const clean = decodeURIComponent((req.url ?? '/').split('?')[0]);
+      const file = join(pwaDir, clean === '/' ? 'index.html' : clean.replace(/^\/+/, ''));
+      if (!file.startsWith(pwaDir) || !existsSync(file)) {
+        res.writeHead(404);
+        res.end('not found');
+        return;
+      }
+      res.writeHead(200, { 'content-type': mime[file.slice(file.lastIndexOf('.'))] ?? 'application/octet-stream' });
+      res.end(readFileSync(file));
+    });
+    await new Promise((resolve) => staticServer.listen(4189, '127.0.0.1', resolve));
+    const pwaCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const pwaPage = await pwaCtx.newPage();
+    pwaPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`pwa-game: ${msg.text()}`);
+    });
+    pwaPage.on('pageerror', (err) => errors.push(`pwa-game: ${err.message}`));
+    await pwaPage.goto('http://127.0.0.1:4189/index.html', { waitUntil: 'load' });
+    await pwaPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await waitForPaint(pwaPage);
+    await pwaPage.evaluate(() => {
+      const event = new Event('beforeinstallprompt');
+      event.prompt = () => {
+        window.__pwaPrompted = true;
+      };
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+    });
+    await pwaPage.waitForFunction(
+      () => document.querySelector('[data-testid="pwa-install"]')?.style.display !== 'none',
+    );
+    const installFa = await pwaPage.evaluate(() => ({
+      text: document.querySelector('[data-testid="pwa-install"]')?.textContent?.trim(),
+      ready: document.getElementById('game-root')?.getAttribute('data-pwa-install-ready'),
+    }));
+    check(/نصب بازی/.test(installFa.text ?? '') && installFa.ready === 'true', 'exported game menu shows fa install prompt after beforeinstallprompt');
+    captureAndCompare('pwa-install-fa-1280x800.png', await pwaPage.screenshot());
+    await pwaPage.locator('[data-testid="pwa-install"]').click();
+    const prompted = await pwaPage.evaluate(() => ({
+      flag: document.getElementById('game-root')?.getAttribute('data-pwa-install-prompted'),
+      called: window.__pwaPrompted === true,
+    }));
+    check(prompted.flag === 'true' && prompted.called, 'install prompt only calls prompt() on explicit click');
+    await pwaPage.locator('[data-testid="export-lang"]').click();
+    await pwaPage.waitForFunction(() => document.documentElement.lang === 'en');
+    await pwaPage.evaluate(() => {
+      const event = new Event('beforeinstallprompt');
+      event.prompt = () => {};
+      event.userChoice = Promise.resolve({ outcome: 'accepted' });
+      window.dispatchEvent(event);
+    });
+    await pwaPage.waitForFunction(
+      () => document.querySelector('[data-testid="pwa-install"]')?.style.display !== 'none',
+    );
+    await waitForPaint(pwaPage);
+    captureAndCompare('pwa-install-en-1280x800.png', await pwaPage.screenshot());
+    const swState = await pwaPage.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      const keys = await caches.keys();
+      const manifestHref = document.querySelector('link[rel="manifest"]')?.getAttribute('href');
+      return { scope: reg.scope, keys, manifestHref };
+    });
+    check(swState.keys.some((key) => key.startsWith('pixia-game-')), `service worker cached the game with hashed cache (${swState.keys.join(',')})`);
+    check(swState.manifestHref === './manifest.webmanifest', 'exported page links the PWA manifest');
+    // Offline reload: network off, SW serves the cached bundle.
+    await pwaCtx.setOffline(true);
+    await pwaPage.reload({ waitUntil: 'domcontentloaded' });
+    await pwaPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const offlineInfo = await pwaPage.evaluate(() => ({
+      renderer: document.getElementById('game-root')?.getAttribute('data-renderer'),
+      start: Boolean(document.querySelector('[data-testid="runtime-start"]')),
+    }));
+    check(Boolean(offlineInfo.renderer) && offlineInfo.start, 'PWA reloads and boots with network offline');
+    await pwaCtx.setOffline(false);
+    await pwaCtx.close();
+    await new Promise((resolve) => staticServer.close(resolve));
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },
