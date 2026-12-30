@@ -95,6 +95,17 @@ if os.path.isfile(manifest_path):
     except Exception as exc:
         errors.append(f"template manifest invalid: {exc}")
 
+
+# Stage 37 glossary check.
+gloss = os.path.join(root, "docs", "glossary-fa-en.md")
+if not os.path.isfile(gloss):
+    errors.append("missing docs/glossary-fa-en.md")
+else:
+    gtext = open(gloss, encoding="utf-8").read()
+    for term in ["صحنه", "قهرمان", "مرحله", "رفتار", "واگرد", "دستیار"]:
+        if term not in gtext:
+            errors.append(f"glossary missing term {term}")
+
 print(f"docs={len(docs)} stages={len(stages)} skills={len(skills)} md_lines={total}")
 if errors:
     print("FAIL:"); [print(" -",e) for e in errors]; sys.exit(1)
