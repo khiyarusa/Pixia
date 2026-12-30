@@ -1544,5 +1544,5 @@ here (+ screenshots for visual stages). Newest first.
 | 55 Weak-PC final performance pass | partial | CI bundle/perf budgets green (largest JS 119.6KB gzip, dist 4.83MB); full throttled hardware profile not re-run |
 | 56 Visual polish pass | partial | full Playwright goldens clean + gallery/home refreshed; light theme/icon audit not completed |
 | 57 Release candidate packaging | partial | version 1.0.0 release notes, unsigned manifest/checksums, desktop matrix workflow; RC installers not produced due missing toolchains |
-| 58 Store pages, website, launch assets | done | commit (this release batch), static fa/en landing `site/index.html` + `site/index-en.html` with real captures and honest unsigned note, release notes, press assets from screenshots |
-| 59 v1.0.0 release and postmortem | partial | tag/release v1.0.0 with manifest signed:false + checksums + notes; full stage 40-57 backlog honestly remains (postmortem sections in release notes) |
+| 58 Store pages, website, launch assets | partial | preparatory landing pages `site/index.html` + `site/index-en.html` and release notes from d332415; itch.io page, playable online templates and complete press kit still pending until stages 40-57 are done |
+| 59 v1.0.0 release and postmortem | not started | premature v1.0.0 tag/release from d332415 marked preparatory only; final release blocked until stages 40-59 complete with evidence |
