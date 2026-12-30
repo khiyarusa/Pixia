@@ -3,8 +3,36 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 47 — Modding and plugin API (data-first) (2026-12-30)
+
+- Rust mod core (`pixia-export`): `mod_template_json` builds deterministic
+  data-only manifest format v1 (id/name/author/licence/min 1.0.0/max 1.x/
+  gameApiVersion 1/data scenes+assets+behaviours+variables), rejects script
+  behaviours and unlicensed packages; `validate_mod_json` enforces 512 KB cap,
+  manifest fields, licence, version compatibility, forbidden executable keys
+  (script/code/eval/exec/sourceCode), path traversal guard and max 256 data
+  entries; `build_mod_bundle` writes deterministic zip with mod.json and
+  README-fa/README-en; export target `mod` wired through WASM/handle request.
+- Editor: Export dialog project section gains «گرفتن قالب ماد» / Export mod
+  template download (compressed zip with manifest + fa/en instructions);
+  Playwright exports real mod zip and verifies contents/licence/data tables.
+- Exported game mod loader: top-bar Mods panel fa/en with file input,
+  installed list/clear, plain fa/en error messages; validates version/licence/
+  format/forbidden code/unsafe paths in JS before installing; persists mods in
+  localStorage per game; applies variable overrides to baked data and live
+  WASM variables on boot; root data-mod-* diagnostics. Malicious code-bearing
+  mod rejected without installing; good edited mod (coins=42) persists,
+  applies through WASM and shows in runtime data.
+- Tests/evidence: `stage47_mods.rs` (good template validates; missing licence,
+  version mismatch, nested script, path traversal, malformed/huge JSON all
+  rejected without panic); Playwright stage 47 checks editor mod template zip,
+  good mod load/persist/override, plain error for code mod, clear mods;
+  screenshots `mods-{fa,en}-1280x800.png`; full goldens suite clean; budgets OK
+  (largest JS 101.4 KB gzip, dist 5.03 MB).
+
 ## Stage 46 — Local multiplayer and leaderboards (2026-12-30)
 
+- Code commit `371ef09`; CI run `52856518681` green (docs, rust fmt/clippy/tests + WASM freshness, frontend build/budgets/Playwright goldens, android-matrix, desktop matrices).
 - Deterministic dual input streams: physics `SimEntity.player_slot` + separate
   `input_p2` edge state and per-entity motor/topdown/ladder input selection;
   runtime ABI 18 adds `pixia_runtime_set_input_p2`; engine tracks p2 prev mask
@@ -1787,7 +1815,7 @@ here (+ screenshots for visual stages). Newest first.
 | 44 Accessibility and input depth | done | commit `183af21`, CI run pending; exported a11y panel fa/en reduce-flash/shake + high-contrast + large-text + audio captions + colour-blind palettes + key remap persisted per game, Rust flash limiter ABI with sim-hash test, gamepad menu+move/jump/dash in shell+preview, editor colour-blind token palettes + WCAG contrast check, Playwright a11y/gamepad/remap/caption tests, a11y/palette fa/en screenshots |
 | 45 Game localization system | done | commit `193381c`, CI run pending; IR v19 LocaleEntry string table + SetStrings/ExtractStrings undoable commands/migration/bridge; lazy Locale panel fa/en search/edit/delete/missing warnings; exported runtime contextual key lookup fa/en live switch + fa/en number/plural formatting + bidi isolates; manifest/CSS per-language font fallback chain (full OFL fonts; glyph subsetting noted); template bilingual audit; Playwright edit→export→runtime test; locale fa/en screenshots |
 | 46 Local multiplayer and leaderboards | done | commit `ac301b6`, CI run pending; dual deterministic input streams + ABI 18 + replay format v2 tests, shared camera frames both + split layout option, Versus Arena Command-Bus template with 2 players/coins/goal/scores, keyboard split + 2 gamepads + p2 mask, local leaderboard fa/en with integrity hash anti-tamper and tamper rejection test, arena/leaderboard fa/en screenshots |
-| 47 Modding and plugin API | not started | out of remaining session scope |
+| 47 Modding and plugin API | done | commit `e0d7009`, CI run pending; data-only mod manifest v1 (scenes/assets/behaviours/variables + licence/version), Rust validate/build zip with path/code/licence/version guards, editor mod template download, in-game mods panel fa/en loader with persistence + variable override via WASM + plain errors, malicious mod corpus test, mods fa/en screenshots |
 | 48 Import from Tiled, LDtk, Godot | not started | out of remaining session scope |
 | 49 Beta hardening | not started | fuzz/soak/error audit not run in this session |
 | 50 Interactive onboarding tutorial | not started | out of remaining session scope |

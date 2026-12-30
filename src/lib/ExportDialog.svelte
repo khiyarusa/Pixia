@@ -5,10 +5,12 @@
   import type { CommandDto, ProjectDto } from './bridge';
   import {
     downloadExportZip,
+    downloadModZip,
     downloadSingleHtml,
     exportAndroid,
     exportDesktop,
     exportFileName,
+    exportMod,
     exportHtml5,
     openExportedGame,
     type ExportResult,
@@ -136,6 +138,20 @@
   let zipNote = $state('');
   let zipError = $state('');
   let zipInput = $state<HTMLInputElement | null>(null);
+  const MOD_COPY = {
+    fa: { button: 'گرفتن قالب ماد', done: 'قالب ماد آماده شد' },
+    en: { button: 'Export mod template', done: 'Mod template ready' },
+  } as const;
+  const mcopy = $derived(MOD_COPY[lang]);
+  async function exportModNow(): Promise<void> {
+    try {
+      const built = await exportMod(project, outputName);
+      downloadModZip(built);
+      zipNote = `${mcopy.done} · ${built.fileName}`;
+    } catch (err) {
+      zipError = `${ui.projectZipError}${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
 
   async function exportProjectZipNow(): Promise<void> {
     if (zipBusy) return;
@@ -580,6 +596,16 @@
         >
           <Icon name="assets" size={16} />
           <span>{ui.projectZipImport}</span>
+        </button>
+        <button
+          type="button"
+          class="btn-secondary"
+          data-testid="export-mod"
+          disabled={zipBusy}
+          onclick={() => void exportModNow()}
+        >
+          <Icon name="export" size={16} />
+          <span>{mcopy.button}</span>
         </button>
         <input
           bind:this={zipInput}

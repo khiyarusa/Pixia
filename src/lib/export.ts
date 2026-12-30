@@ -316,6 +316,66 @@ export function downloadExportZip(result: ExportResult): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+export interface ExportModResult {
+  zipBytes: Uint8Array;
+  modJson: string;
+  fileName: string;
+}
+
+export async function exportMod(
+  project: ProjectDto,
+  outputName?: string,
+): Promise<ExportModResult> {
+  const wasm = await loadExportWasm();
+  const request = {
+    project,
+    assetFiles: {},
+    runtimeWasm: '',
+    gameJs: '',
+    fonts: {},
+    icon: 'logo',
+    target: 'mod',
+  };
+  const encoded = new TextEncoder().encode(JSON.stringify(request));
+  const inPtr = wasm.pixia_alloc(encoded.length);
+  new Uint8Array(wasm.memory.buffer, inPtr, encoded.length).set(encoded);
+  const outPtr = wasm.pixia_export_call(inPtr, encoded.length);
+  const view = new DataView(wasm.memory.buffer);
+  const length = view.getUint32(outPtr, true);
+  const payload = new Uint8Array(wasm.memory.buffer, outPtr + 4, length);
+  const text = new TextDecoder().decode(payload);
+  wasm.pixia_free(outPtr, 4 + length);
+  const response = JSON.parse(text) as {
+    ok: boolean;
+    zipBase64?: string;
+    runHtml?: string;
+    error?: { message: string };
+  };
+  if (!response.ok || !response.zipBase64 || response.runHtml === undefined) {
+    throw new Error(response.error?.message ?? 'Mod export failed');
+  }
+  const title = outputName?.trim() || project.name;
+  const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  return {
+    zipBytes: base64ToBytes(response.zipBase64),
+    modJson: response.runHtml,
+    fileName: `${slug || 'pixia-mod'}-mod.zip`,
+  };
+}
+
+export function downloadModZip(result: ExportModResult): void {
+  const blob = new Blob([result.zipBytes.buffer as ArrayBuffer], { type: 'application/zip' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = result.fileName;
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
 export function downloadSingleHtml(result: ExportResult): void {
   const blob = new Blob([result.runHtml], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);

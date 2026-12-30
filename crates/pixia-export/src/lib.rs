@@ -2154,9 +2154,219 @@ pub fn build_android_bundle(request: &ExportRequest) -> Result<AndroidBuild, Exp
     })
 }
 
+/// Validated data-only mod metadata (stage 47). Mods cannot run code in v1.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ModInfo {
+    pub id: String,
+    pub name: String,
+    pub licence: String,
+    pub min_game_version: String,
+    pub max_game_version: String,
+    pub game_api_version: u32,
+}
+
+fn has_forbidden_mod_keys(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => map.iter().any(|(key, item)| {
+            let lower = key.to_ascii_lowercase();
+            lower == "script"
+                || lower == "code"
+                || lower == "sourcecode"
+                || lower == "exec"
+                || lower == "eval"
+                || has_forbidden_mod_keys(item)
+        }),
+        serde_json::Value::Array(items) => items.iter().any(has_forbidden_mod_keys),
+        _ => false,
+    }
+}
+
+fn has_unsafe_mod_path(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => map.iter().any(|(key, item)| {
+            if key == "path" {
+                if let Some(path) = item.as_str() {
+                    if path.starts_with('/') || path.contains("..") || path.contains('\\') {
+                        return true;
+                    }
+                }
+            }
+            has_unsafe_mod_path(item)
+        }),
+        serde_json::Value::Array(items) => items.iter().any(has_unsafe_mod_path),
+        _ => false,
+    }
+}
+
+/// Validates one data-only mod JSON package (stage 47): size caps, manifest
+/// fields, licence presence, version compatibility and no executable code.
+pub fn validate_mod_json(raw: &str) -> Result<ModInfo, String> {
+    if raw.len() > 512 * 1024 {
+        return Err("mod file is larger than 512 KB".to_string());
+    }
+    let value: serde_json::Value =
+        serde_json::from_str(raw).map_err(|e| format!("mod is not valid JSON: {e}"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "mod root must be a JSON object".to_string())?;
+    if object.get("formatVersion").and_then(|v| v.as_u64()) != Some(1) {
+        return Err("unsupported mod formatVersion (expected 1)".to_string());
+    }
+    let read = |key: &str| -> Result<String, String> {
+        object
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| format!("mod manifest is missing '{key}'"))
+    };
+    let id = read("id")?;
+    if id.len() > 48
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err("mod id must be 1-48 letters, digits, '-' or '_'".to_string());
+    }
+    let name = read("name")?;
+    if name.chars().count() > 80 {
+        return Err("mod name is too long".to_string());
+    }
+    let licence = read("licence")?;
+    if licence.len() > 32 || licence.len() < 3 {
+        return Err("mod licence must be recorded (e.g. CC0-1.0)".to_string());
+    }
+    let min_game_version = read("minGameVersion")?;
+    let max_game_version = read("maxGameVersion").unwrap_or_else(|_| "1.x".to_string());
+    if !min_game_version.starts_with("1.") {
+        return Err(format!(
+            "mod needs a different game version (min {min_game_version}, this game is 1.0.0)"
+        ));
+    }
+    if !(max_game_version.starts_with("1.") || max_game_version == "1.x") {
+        return Err(format!(
+            "mod is not compatible with this game version (max {max_game_version})"
+        ));
+    }
+    let game_api_version = object
+        .get("gameApiVersion")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(1) as u32;
+    if game_api_version != 1 {
+        return Err(format!(
+            "mod needs game API {game_api_version}, this game supports API 1"
+        ));
+    }
+    if has_forbidden_mod_keys(&value) {
+        return Err("mods cannot contain executable code or scripts in v1".to_string());
+    }
+    if has_unsafe_mod_path(&value) {
+        return Err("mod contains an unsafe asset path".to_string());
+    }
+    if let Some(data) = object.get("data").and_then(|v| v.as_object()) {
+        for key in ["scenes", "assets", "behaviours"] {
+            if let Some(items) = data.get(key).and_then(|v| v.as_array()) {
+                if items.len() > 256 {
+                    return Err(format!("mod has too many {key} entries (max 256)"));
+                }
+            }
+        }
+    }
+    Ok(ModInfo {
+        id,
+        name,
+        licence,
+        min_game_version,
+        max_game_version,
+        game_api_version,
+    })
+}
+
+/// Builds a deterministic data-only mod template for the current project.
+pub fn mod_template_json(project: &Project) -> Result<String, ExportError> {
+    project
+        .validate()
+        .map_err(|error| ExportError::Compile(CompileError::InvalidProject(error)))?;
+    if project
+        .behaviours
+        .iter()
+        .any(|behaviour| behaviour.script.is_some())
+    {
+        return Err(ExportError::Input(
+            "mods are data-only in v1 and cannot contain executable scripts".to_string(),
+        ));
+    }
+    let licence = if !project.assets.is_empty()
+        && project
+            .assets
+            .iter()
+            .all(|asset| asset.licence.to_ascii_uppercase().contains("CC0"))
+    {
+        "CC0-1.0"
+    } else {
+        "project-recorded"
+    };
+    let manifest = serde_json::json!({
+        "formatVersion": 1,
+        "id": slug_identifier(&project.name),
+        "name": project.name,
+        "author": "Pixia user",
+        "licence": licence,
+        "minGameVersion": "1.0.0",
+        "maxGameVersion": "1.x",
+        "gameApiVersion": project.game_api_version,
+        "schemaVersion": project.schema_version,
+        "data": {
+            "scenes": project.scenes,
+            "assets": project.assets,
+            "behaviours": project.behaviours,
+            "variables": project.variables
+        }
+    });
+    let text = serde_json::to_string_pretty(&manifest)
+        .map_err(|error| ExportError::Serialize(error.to_string()))?;
+    validate_mod_json(&text).map_err(ExportError::Input)?;
+    Ok(text)
+}
+
+pub fn build_mod_bundle(
+    project: &Project,
+) -> Result<(Vec<(String, Vec<u8>)>, Vec<u8>), ExportError> {
+    let json = mod_template_json(project)?;
+    let mut files: Vec<(String, Vec<u8>)> = vec![
+        ("mod.json".to_string(), json.into_bytes()),
+        (
+            "README-fa.txt".to_string(),
+            "بستهٔ ماد پیکسیا (فقط داده)\nاین زیپ شامل mod.json است؛ فایل mod.json را در بخش «مادها» در بازی خروجی بارگذاری کن.\nماد نمی‌تواند کد اجرا کند؛ مجوز و نسخهٔ بازی داخل mod.json بررسی می‌شود.\n".to_string().into_bytes(),
+        ),
+        (
+            "README-en.txt".to_string(),
+            "Pixia data-only mod package\nThis zip contains mod.json; load mod.json in the Mods panel of an exported game.\nMods cannot execute code; licence and game-version compatibility are validated from mod.json.\n".to_string().into_bytes(),
+        ),
+    ];
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let zip = write_zip(&files)?;
+    Ok((files, zip))
+}
+
 /// JSON request used by the WASM bridge / Tauri command.
 pub fn handle_export_request(request: &ExportRequest) -> ExportResponse {
     let target = request.target.trim().to_ascii_lowercase();
+    if target == "mod" {
+        return match build_mod_bundle(&request.project) {
+            Ok((_, zip)) => ExportResponse {
+                ok: true,
+                zip_base64: Some(encode_b64(&zip)),
+                run_html: Some(mod_template_json(&request.project).unwrap_or_default()),
+                report: None,
+                desktop_info: None,
+                android_info: None,
+                error: None,
+            },
+            Err(error) => export_error_response(error),
+        };
+    }
     if target == "android" {
         return match build_android_bundle(request) {
             Ok(built) => ExportResponse {

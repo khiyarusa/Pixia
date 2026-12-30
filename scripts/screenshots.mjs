@@ -7778,6 +7778,129 @@ game.on('start', (ctx: EventCtx): void => {
     await playCtx.close();
   }
 
+
+  // ---- Stage 47: data-only mods, editor mod template, in-game loader ----
+  {
+    const modCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const modPage = await modCtx.newPage();
+    modPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`mods47: ${msg.text()}`);
+    });
+    modPage.on('pageerror', (err) => errors.push(`mods47: ${err.message}`));
+    await modPage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(modPage);
+    await openEditorFromHome(modPage, 'template', 12);
+    await modPage.locator('[data-testid="export-btn"]').click();
+    await modPage.locator('[data-testid="export-dialog"]').waitFor();
+    await modPage.locator('[data-testid="export-mod"]').scrollIntoViewIfNeeded();
+    const modDl = modPage.waitForEvent('download');
+    await modPage.locator('[data-testid="export-mod"]').click();
+    const modDownload = await modDl;
+    await modDownload.saveAs('/tmp/opencode/pixia-mod.zip');
+    await modCtx.close();
+
+    const modDir = '/tmp/opencode/pixia-mod';
+    execFileSync('rm', ['-rf', modDir]);
+    execFileSync('mkdir', ['-p', modDir]);
+    execFileSync('unzip', ['-q', '/tmp/opencode/pixia-mod.zip', '-d', modDir]);
+    for (const required of ['mod.json', 'README-fa.txt', 'README-en.txt']) {
+      check(existsSync(join(modDir, required)), `mod template zip contains ${required}`);
+    }
+    const modJson = JSON.parse(readFileSync(join(modDir, 'mod.json'), 'utf8'));
+    check(
+      modJson.formatVersion === 1 &&
+        modJson.licence === 'CC0-1.0' &&
+        modJson.minGameVersion === '1.0.0' &&
+        modJson.gameApiVersion === 1 &&
+        Array.isArray(modJson.data?.scenes) &&
+        Array.isArray(modJson.data?.assets) &&
+        Array.isArray(modJson.data?.behaviours),
+      'editor mod template carries manifest, licence, version and data tables',
+    );
+    // Edit the exported mod template (coins = 42) and load it in the real game.
+    const coins = (modJson.data.variables ?? []).find((v) => v.name === 'coins');
+    check(Boolean(coins), 'mod template includes project variables');
+    if (coins) coins.value = { type: 'number', value: 42 };
+    writeFileSync('/tmp/opencode/pixia-mod-good.json', JSON.stringify(modJson));
+    writeFileSync(
+      '/tmp/opencode/pixia-mod-bad.json',
+      JSON.stringify({
+        formatVersion: 1,
+        id: 'evil-mod',
+        name: 'Evil',
+        licence: 'CC0-1.0',
+        minGameVersion: '1.0.0',
+        gameApiVersion: 1,
+        data: { behaviours: [{ script: { source: 'alert(1)' } }] },
+      }),
+    );
+
+    const gameCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const gamePage = await gameCtx.newPage();
+    gamePage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`mods-game47: ${msg.text()}`);
+    });
+    gamePage.on('pageerror', (err) => errors.push(`mods-game47: ${err.message}`));
+    await gamePage.goto('file:///tmp/opencode/pixia-export-stage08/index.html', { waitUntil: 'load' });
+    await gamePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await gamePage.locator('[data-testid="export-mods"]').click();
+    await gamePage.waitForSelector('[data-testid="mods-panel"]');
+    await gamePage.locator('[data-testid="mod-file-input"]').setInputFiles('/tmp/opencode/pixia-mod-good.json');
+    await gamePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-mod-count') === '1',
+    );
+    await gamePage.reload({ waitUntil: 'load' });
+    await gamePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await gamePage.locator('[data-testid="export-mods"]').click();
+    await gamePage.waitForSelector('[data-testid="mods-panel"]');
+    const loadedMod = await gamePage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return {
+        count: root?.getAttribute('data-mod-count'),
+        vars: root?.getAttribute('data-variables') ?? '',
+        row: document.querySelector('[data-testid="mod-row-0"]')?.textContent ?? '',
+        listText: document.querySelector('[data-testid="mods-panel"]')?.textContent ?? '',
+      };
+    });
+    check(loadedMod.count === '1' && /CC0-1\.0/.test(loadedMod.row), 'good data-only mod persists and lists installed package');
+    check(loadedMod.vars.startsWith('42'), `loaded mod overrides game variable through wasm (${loadedMod.vars.slice(0, 30)})`);
+    await waitForPaint(gamePage);
+    captureAndCompare('mods-fa-1280x800.png', await gamePage.screenshot());
+    await gamePage.locator('[data-testid="export-lang"]').click();
+    await gamePage.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(gamePage);
+    captureAndCompare('mods-en-1280x800.png', await gamePage.screenshot());
+    // Malicious mod with executable code is rejected with a plain error.
+    await gamePage.locator('[data-testid="mod-file-input"]').setInputFiles('/tmp/opencode/pixia-mod-bad.json');
+    await gamePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-mod-error') === 'true',
+    );
+    const modErr = await gamePage.evaluate(() => ({
+      text: document.querySelector('[data-testid="mod-error"]')?.textContent ?? '',
+      count: document.getElementById('game-root')?.getAttribute('data-mod-count'),
+    }));
+    check(/executable code/i.test(modErr.text) && modErr.count === '1', 'code-bearing mod is rejected with plain en error and not installed');
+    await gamePage.locator('[data-testid="export-lang"]').click();
+    await gamePage.waitForFunction(() => document.documentElement.lang === 'fa');
+    await gamePage.locator('[data-testid="mods-clear"]').click();
+    const clearedMods = await gamePage.evaluate(() => document.getElementById('game-root')?.getAttribute('data-mod-count'));
+    check(clearedMods === '0', 'mods can be cleared locally');
+    await gameCtx.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

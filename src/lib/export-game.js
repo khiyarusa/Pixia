@@ -314,6 +314,10 @@
   var leaderboardBtn = el('button', { class: 'lang-btn leaderboard-btn', type: 'button', 'data-testid': 'export-leaderboard' }, TROPHY_SVG + '<span></span>');
   var leaderboardPanel = el('div', { class: 'a11y-panel leaderboard-panel', 'data-testid': 'leaderboard-panel', role: 'dialog' });
   leaderboardPanel.style.display = 'none';
+  var PUZZLE_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4h4v3a2 2 0 1 0 4 0V4h3v5h-3a2 2 0 1 0 0 4h3v5h-5v-3a2 2 0 1 0-4 0v3H6v-5h3a2 2 0 1 0 0-4H6V4Z"/></svg>';
+  var modsBtn = el('button', { class: 'lang-btn mods-btn', type: 'button', 'data-testid': 'export-mods' }, PUZZLE_SVG + '<span></span>');
+  var modsPanel = el('div', { class: 'a11y-panel mods-panel', 'data-testid': 'mods-panel', role: 'dialog' });
+  modsPanel.style.display = 'none';
   var captionEl = el('div', { class: 'audio-caption', 'data-testid': 'audio-caption', role: 'status', 'aria-live': 'polite' });
   captionEl.style.display = 'none';
   var captionTimer = null;
@@ -330,6 +334,8 @@
   root.appendChild(a11yPanel);
   root.appendChild(leaderboardBtn);
   root.appendChild(leaderboardPanel);
+  root.appendChild(modsBtn);
+  root.appendChild(modsPanel);
   root.appendChild(captionEl);
   root.appendChild(hud);
   root.appendChild(hint);
@@ -1475,6 +1481,158 @@
     event.stopPropagation();
     toggleLeaderboard(!leaderboardOpen);
   });
+  var MODS_TEXT = {
+    fa: { button: 'مادها', title: 'مادهای بازی (فقط داده)', load: 'بارگذاری فایل ماد', clear: 'پاک کردن مادها', empty: 'مادی نصب نشده.', close: 'بستن', installed: 'نصب‌شده', errSize: 'فایل ماد از ۵۱۲ کیلوبایت بزرگ‌تره.', errJson: 'فایل ماد JSON سالمی نیست.', errVersion: 'این ماد با نسخهٔ بازی سازگار نیست.', errLicence: 'ماد مجوز مشخصی نداره؛ نصب نشد.', errCode: 'ماد نمی‌تونه کد یا اسکریپت اجرا کنه.', errPath: 'مسیر فایل داخل ماد امن نیست.', errFormat: 'فرمت ماد پشتیبانی نمی‌شه.' },
+    en: { button: 'Mods', title: 'Game mods (data-only)', load: 'Load mod file', clear: 'Clear mods', empty: 'No mods installed.', close: 'Close', installed: 'installed', errSize: 'Mod file is larger than 512 KB.', errJson: 'That mod file is not valid JSON.', errVersion: 'This mod is not compatible with this game version.', errLicence: 'The mod has no licence; not installed.', errCode: 'Mods cannot contain executable code or scripts in v1.', errPath: 'The mod contains an unsafe file path.', errFormat: 'Unsupported mod format.' }
+  };
+  var modsOpen = false;
+  function modsStorageKey() { return 'pixia.mods.' + (data.projectName || 'Pixia Game'); }
+  function modHasForbiddenKey(value) {
+    if (Array.isArray(value)) return value.some(modHasForbiddenKey);
+    if (value && typeof value === 'object') {
+      return Object.keys(value).some(function (key) {
+        var lower = key.toLowerCase();
+        return lower === 'script' || lower === 'code' || lower === 'sourcecode' || lower === 'exec' || lower === 'eval' || modHasForbiddenKey(value[key]);
+      });
+    }
+    return false;
+  }
+  function modHasUnsafePath(value) {
+    if (Array.isArray(value)) return value.some(modHasUnsafePath);
+    if (value && typeof value === 'object') {
+      return Object.keys(value).some(function (key) {
+        if (key === 'path' && typeof value[key] === 'string') {
+          var path = value[key];
+          if (path.indexOf('..') >= 0 || path.indexOf('\\') >= 0 || path.charAt(0) === '/') return true;
+        }
+        return modHasUnsafePath(value[key]);
+      });
+    }
+    return false;
+  }
+  function cachedMods() {
+    try {
+      var raw = window.localStorage.getItem(modsStorageKey());
+      var parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) { return []; }
+  }
+  function applyModVariables(mod) {
+    var vars = mod && mod.data && Array.isArray(mod.data.variables) ? mod.data.variables : [];
+    for (var i = 0; i < vars.length; i += 1) {
+      var incoming = vars[i];
+      if (!incoming || typeof incoming.name !== 'string') continue;
+      for (var vi = 0; vi < (data.variables || []).length; vi += 1) {
+        if (data.variables[vi].name !== incoming.name) continue;
+        data.variables[vi].value = incoming.value;
+        if (wasm && wasm.pixia_runtime_set_variable && incoming.value && typeof incoming.value.value === 'number') {
+          wasm.pixia_runtime_set_variable(vi, incoming.value.value);
+        }
+        if (wasm && wasm.pixia_runtime_set_variable && incoming.value && typeof incoming.value.value === 'boolean') {
+          wasm.pixia_runtime_set_variable(vi, incoming.value.value ? 1 : 0);
+        }
+      }
+    }
+  }
+  function applyInstalledMods() {
+    var mods = cachedMods();
+    for (var i = 0; i < mods.length; i += 1) applyModVariables(mods[i]);
+    root.setAttribute('data-mod-count', String(mods.length));
+    if (renderer && wasm) updateStats();
+  }
+  function setModError(message) {
+    root.setAttribute('data-mod-error', message ? 'true' : 'false');
+    var elErr = modsPanel.querySelector('[data-testid="mod-error"]');
+    if (elErr) elErr.textContent = message || '';
+  }
+  function validateMod(object) {
+    var t = MODS_TEXT[lang];
+    if (!object || typeof object !== 'object' || Array.isArray(object)) return t.errFormat;
+    if (object.formatVersion !== 1) return t.errFormat;
+    if (typeof object.id !== 'string' || object.id.length < 1 || !/^[A-Za-z0-9_-]+$/.test(object.id)) return t.errFormat;
+    if (typeof object.name !== 'string' || object.name.length < 1) return t.errFormat;
+    if (typeof object.licence !== 'string' || object.licence.trim().length < 3) return t.errLicence;
+    if (typeof object.minGameVersion !== 'string' || object.minGameVersion.indexOf('1.') !== 0) return t.errVersion;
+    var maxV = typeof object.maxGameVersion === 'string' ? object.maxGameVersion : '1.x';
+    if (maxV.indexOf('1.') !== 0 && maxV !== '1.x') return t.errVersion;
+    if ((object.gameApiVersion || 1) !== 1) return t.errVersion;
+    if (modHasForbiddenKey(object)) return t.errCode;
+    if (modHasUnsafePath(object)) return t.errPath;
+    return '';
+  }
+  function toggleMods(open) {
+    modsOpen = open;
+    modsPanel.style.display = open ? 'grid' : 'none';
+    if (open) renderModsPanel();
+    root.setAttribute('data-mods-open', open ? 'true' : 'false');
+  }
+  function renderModsPanel() {
+    var t = MODS_TEXT[lang];
+    modsPanel.innerHTML = '';
+    modsPanel.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    modsPanel.setAttribute('aria-label', t.title);
+    var head = el('div', { class: 'a11y-head' });
+    head.appendChild(el('strong', null, t.title));
+    var closeBtn = el('button', { type: 'button', class: 'a11y-close', 'data-testid': 'mods-close', 'aria-label': t.close }, '×');
+    closeBtn.addEventListener('click', function () { toggleMods(false); });
+    head.appendChild(closeBtn);
+    modsPanel.appendChild(head);
+    var mods = cachedMods();
+    var list = el('div', { class: 'leaderboard-list', 'data-testid': 'mods-list' });
+    if (!mods.length) list.appendChild(el('p', { class: 'a11y-note' }, t.empty));
+    mods.forEach(function (mod, index) {
+      var row = el('div', { class: 'leaderboard-row', 'data-testid': 'mod-row-' + index });
+      row.appendChild(el('span', { class: 'leaderboard-rank' }, 'M' + (index + 1)));
+      row.appendChild(el('span', { class: 'leaderboard-name' }, String(mod.name || mod.id || '')));
+      row.appendChild(el('span', { class: 'a11y-note' }, String(mod.licence || '')));
+      list.appendChild(row);
+    });
+    modsPanel.appendChild(list);
+    var input = el('input', { type: 'file', accept: '.json,application/json', 'data-testid': 'mod-file-input', 'aria-label': t.load });
+    input.style.display = 'none';
+    input.addEventListener('change', function () {
+      var file = input.files && input.files[0];
+      if (!file) return;
+      if (file.size > 512 * 1024) { setModError(t.errSize); input.value = ''; return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        var text = String(reader.result || '');
+        var parsed = null;
+        try { parsed = JSON.parse(text); } catch (e) { setModError(t.errJson); input.value = ''; return; }
+        var err = validateMod(parsed);
+        if (err) { setModError(err); root.setAttribute('data-mod-status', 'error'); input.value = ''; return; }
+        var next = cachedMods().filter(function (item) { return item.id !== parsed.id; });
+        next.push(parsed);
+        try { window.localStorage.setItem(modsStorageKey(), JSON.stringify(next)); } catch (e) {}
+        setModError('');
+        root.setAttribute('data-mod-status', 'installed');
+        applyInstalledMods();
+        renderModsPanel();
+        input.value = '';
+      };
+      reader.readAsText(file);
+    });
+    modsPanel.appendChild(input);
+    var row = el('div', { class: 'leaderboard-save-row' });
+    var loadBtn = el('button', { type: 'button', class: 'a11y-reset', 'data-testid': 'mods-load' }, t.load);
+    loadBtn.addEventListener('click', function () { input.click(); });
+    row.appendChild(loadBtn);
+    var clearBtn = el('button', { type: 'button', class: 'a11y-reset', 'data-testid': 'mods-clear' }, t.clear);
+    clearBtn.addEventListener('click', function () {
+      try { window.localStorage.removeItem(modsStorageKey()); } catch (e) {}
+      root.setAttribute('data-mod-count', '0');
+      root.setAttribute('data-mod-status', 'cleared');
+      setModError('');
+      renderModsPanel();
+    });
+    row.appendChild(clearBtn);
+    modsPanel.appendChild(row);
+    modsPanel.appendChild(el('p', { class: 'a11y-note', 'data-testid': 'mod-error' }, ''));
+  }
+  modsBtn.addEventListener('click', function (event) {
+    event.stopPropagation();
+    toggleMods(!modsOpen);
+  });
   function renderA11yPanel() {
     var t = A11Y_TEXT[lang];
     a11yPanel.innerHTML = '';
@@ -1594,6 +1752,12 @@
     leaderboardBtn.setAttribute('aria-label', lbLabel);
     leaderboardBtn.setAttribute('title', lbLabel);
     if (leaderboardOpen) renderLeaderboardPanel();
+    var modsLabel = MODS_TEXT[lang].button;
+    var modsSpan = modsBtn.querySelector('span');
+    if (modsSpan) modsSpan.textContent = modsLabel;
+    modsBtn.setAttribute('aria-label', modsLabel);
+    modsBtn.setAttribute('title', modsLabel);
+    if (modsOpen) renderModsPanel();
     if (a11yOpen) renderA11yPanel();
     hint.textContent = tr().hint;
     hud.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
@@ -2217,6 +2381,7 @@
     var resolvedQuality = resolveInitialQuality();
     applyQuality(resolvedQuality.low, resolvedQuality.source);
     applyA11y();
+    applyInstalledMods();
     statePtr = wasm.pixia_runtime_state_ptr();
     stateLen = wasm.pixia_runtime_state_len();
     stateView = null;
@@ -3729,6 +3894,8 @@
       state = 'start';
       root.setAttribute('data-export-ready', 'true');
       root.setAttribute('data-leaderboard-count', String(loadLeaderboard().length));
+      root.setAttribute('data-mod-count', String(cachedMods().length));
+      root.setAttribute('data-mod-error', 'false');
       root.setAttribute('data-dual-player', hasPlayer2 ? 'true' : 'false');
       root.setAttribute('data-started', 'false');
       root.setAttribute('data-renderer', renderer.kind);
