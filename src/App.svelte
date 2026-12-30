@@ -17,6 +17,8 @@
   let editorChoice = $state<ChoiceId>('empty');
   let pendingProject = $state<ProjectDto | null>(null);
   let pendingProjectId = $state<string | null>(null);
+  let editorTemplate = $state<string | null>(null);
+  let editorRemix = $state(false);
 
   function toggleLang(): void {
     lang = lang === 'fa' ? 'en' : 'fa';
@@ -25,13 +27,26 @@
   function openEditor(choice: ChoiceId): void {
     pendingProject = null;
     pendingProjectId = null;
+    editorTemplate = null;
+    editorRemix = false;
     editorChoice = choice;
+    screen = 'editor';
+  }
+
+  function openTemplate(id: string, remix: boolean): void {
+    pendingProject = null;
+    pendingProjectId = null;
+    editorTemplate = id;
+    editorRemix = remix;
+    editorChoice = 'template';
     screen = 'editor';
   }
 
   function openEditorWithProject(project: ProjectDto, id: string): void {
     pendingProject = project;
     pendingProjectId = id;
+    editorTemplate = null;
+    editorRemix = false;
     editorChoice = 'continue';
     screen = 'editor';
   }
@@ -61,6 +76,7 @@
     onToggleLang={toggleLang}
     onOpen={openEditor}
     onOpenProject={openEditorWithProject}
+    onOpenTemplate={openTemplate}
   />
 {:else}
   <Editor
@@ -70,5 +86,7 @@
     onHome={goHome}
     initialProject={pendingProject}
     initialProjectId={pendingProjectId}
+    initialTemplate={editorTemplate}
+    remix={editorRemix}
   />
 {/if}

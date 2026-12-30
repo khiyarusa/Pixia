@@ -16,7 +16,79 @@
   }
 
   let { lang, project, onApply }: Props = $props();
-  const s = $derived(COPY[lang].editor.storyUi.saveUi);
+  const SAVE_COPY = {
+    fa: {
+
+    title: 'ذخیره و نقشهٔ مراحل',
+    subtitle: 'چک‌پوینت خودکار، خانه‌های ذخیره و نقشهٔ مرحله‌ها رو تنظیم کن؛ هر تغییر با یک واگرد برمی‌گرده.',
+    slotsTitle: 'خانه‌های ذخیره',
+    slotsHint: 'بازیکن توی این تعداد خانه می‌تونه بازی رو ذخیره و بعد ادامه بده؛ نسخهٔ پشتیبان خانهٔ قبلی نگه داشته می‌شه.',
+    persistScene: 'نگه‌داشتن وضعیت صحنه',
+    persistSceneHint: 'جای بازیکن، جان، دشمن‌ها و سکه‌ها هم توی ذخیره می‌مونه.',
+    persistStory: 'نگه‌داشتن مأموریت و وسایل',
+    persistStoryHint: 'مأموریت‌های شروع‌شده، وسایل کیف و تجهیزات هم ذخیره می‌شن.',
+    autosave: 'ذخیرهٔ خودکار در چک‌پوینت',
+    autosaveHint: 'وقتی بازیکن به چک‌پوینت می‌رسه، بازی خودش ذخیره می‌شه تا بعد از بستن هم ادامه بده.',
+    saveSlots: 'تعداد خانه‌ها',
+    saveSlotsHint: 'بین ۱ تا ۵ خانه؛ سه تا برای بیشتر بازی‌ها کافیه.',
+    mapTitle: 'نقشهٔ مرحله‌ها',
+    mapHint: 'هر مرحله یک کارت روی نقشه می‌شه؛ بازیکن با رسیدن ستاره‌ها مرحلهٔ بعد رو باز می‌کنه.',
+    mapNameFa: 'عنوان نقشه (فارسی)',
+    mapNameEn: 'عنوان نقشه (انگلیسی)',
+    createMap: 'ساختن نقشهٔ مرحله‌ها',
+    nodesTitle: 'مرحله‌های نقشه',
+    addNode: 'افزودن مرحله',
+    removeNode: 'برداشتن',
+    nodeScene: 'صحنه',
+    nodeTitleFa: 'نام فارسی',
+    nodeTitleEn: 'نام انگلیسی',
+    unlockVariable: 'با این متغیر باز می‌شه',
+    unlockNone: 'از اول باز است',
+    starsVariable: 'ستاره‌ها از این متغیر',
+    starsNone: 'بدون ستاره',
+    previewTitle: 'پیش‌نمایش نقشه',
+    previewLocked: 'قفله',
+    previewStars: 'ستاره',
+    mapEmpty: 'هنوز مرحله‌ای روی نقشه نیست؛ یک صحنه اضافه کن.',
+
+    },
+    en: {
+
+    title: 'Saves and level map',
+    subtitle: 'Set up autosave checkpoints, save slots and the level map; every change is one Undo step.',
+    slotsTitle: 'Save slots',
+    slotsHint: 'Players can save into these slots and continue later; the previous save stays as a backup copy.',
+    persistScene: 'Keep scene state',
+    persistSceneHint: 'Hero position, health, enemies and coins stay in the save.',
+    persistStory: 'Keep quests and inventory',
+    persistStoryHint: 'Started quests, bag items and equipment stay in the save.',
+    autosave: 'Autosave at checkpoints',
+    autosaveHint: 'Touching a checkpoint saves automatically so players can continue after closing.',
+    saveSlots: 'Slot count',
+    saveSlotsHint: 'Between 1 and 5 slots; three suits most games.',
+    mapTitle: 'Level map',
+    mapHint: 'Each level becomes a card on the map; earning stars unlocks the next level.',
+    mapNameFa: 'Map title (Persian)',
+    mapNameEn: 'Map title (English)',
+    createMap: 'Create level map',
+    nodesTitle: 'Map levels',
+    addNode: 'Add level',
+    removeNode: 'Remove',
+    nodeScene: 'Scene',
+    nodeTitleFa: 'Persian name',
+    nodeTitleEn: 'English name',
+    unlockVariable: 'Unlocks with variable',
+    unlockNone: 'Open from the start',
+    starsVariable: 'Stars from variable',
+    starsNone: 'No stars',
+    previewTitle: 'Map preview',
+    previewLocked: 'Locked',
+    previewStars: 'stars',
+    mapEmpty: 'No levels on the map yet; add a scene.',
+
+    },
+  } as const;
+  const s = $derived(SAVE_COPY[lang]);
   const scenes = $derived(project.scenes);
   const numericVariables = $derived(
     project.variables.filter((variable) => variable.value.type === 'number'),

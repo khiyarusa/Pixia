@@ -87,6 +87,9 @@ jobs:
         name: Home screen screenshots + smoke checks (fa/en, 1280/1920)
         run: npm run shots
       - if: steps.check.outputs.run == 'true'
+        name: Template manifest + exported HTML5 playtest matrix
+        run: npm run templates:matrix
+      - if: steps.check.outputs.run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: pixia-screenshots

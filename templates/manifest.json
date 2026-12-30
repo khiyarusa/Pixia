@@ -1,0 +1,295 @@
+{
+  "schemaVersion": 1,
+  "templates": [
+    {
+      "id": "platformer",
+      "folder": "platformer",
+      "nameFa": "پلتفرمر کوچولو",
+      "nameEn": "Tiny Platformer",
+      "taglineFa": "بپر، سکه جمع کن و به پرچم برس",
+      "taglineEn": "Jump, collect coins and reach the flag",
+      "genre": "platformer",
+      "genreFa": "پلتفرمر",
+      "genreEn": "Platformer",
+      "difficulty": "easy",
+      "difficultyFa": "آسان",
+      "difficultyEn": "Easy",
+      "minutes": 3,
+      "accent": "#ffb020",
+      "poster": "platformer.png",
+      "video": "platformer.webm",
+      "tutorialFa": [
+        "با ← → حرکت کن و با Space بپر.",
+        "روی دشمن نپر؛ از بالاش رد شو.",
+        "Shift رو نگه دار تا سریع‌تر بدوی."
+      ],
+      "tutorialEn": [
+        "Move with ← → and jump with Space.",
+        "Don't land on enemies — jump over them.",
+        "Hold Shift to sprint."
+      ],
+      "creditsFa": [
+        "اسپرایت‌ها و صداهای اصلی Pixia (CC0)",
+        "کاشی‌های CC0 از مجموعهٔ Kenney",
+        "موتور و بسته‌بندی: Pixia"
+      ],
+      "creditsEn": [
+        "Original Pixia sprites and sounds (CC0)",
+        "CC0 tiles from the Kenney pack",
+        "Engine and packaging: Pixia"
+      ],
+      "licence": "CC0-1.0",
+      "feel": {
+        "moveSpeed": 190,
+        "jumpPower": 420,
+        "gravity": 1400,
+        "coyoteTime": 0.12,
+        "jumpBuffer": 0.14,
+        "dashSpeed": 520
+      },
+      "sound": [
+        "jump",
+        "coin",
+        "hurt",
+        "checkpoint",
+        "win",
+        "level2 music"
+      ],
+      "juice": [
+        "coyote time + jump buffer",
+        "squash on jump",
+        "checkpoint flag + sound",
+        "level 3 dash trails"
+      ]
+    },
+    {
+      "id": "topdown",
+      "folder": "topdown",
+      "nameFa": "ماجراجویی از بالا",
+      "nameEn": "Top-Down Adventure",
+      "taglineFa": "کلید رو بردار، از دشمن‌ها جا خالی بده و گنج رو پیدا کن",
+      "taglineEn": "Grab the key, dodge enemies and find the treasure",
+      "genre": "adventure",
+      "genreFa": "ماجراجویی",
+      "genreEn": "Adventure",
+      "difficulty": "medium",
+      "difficultyFa": "متوسط",
+      "difficultyEn": "Medium",
+      "minutes": 6,
+      "accent": "#4da3ff",
+      "poster": "topdown.png",
+      "video": "topdown.webm",
+      "tutorialFa": [
+        "کلید رو بردار و سمت در قفل‌شده برو.",
+        "با E با پیر دهکده حرف بزن و مأموریت بگیر.",
+        "از دشمن‌ها فاصله بگیر و گنج رو پیدا کن."
+      ],
+      "tutorialEn": [
+        "Grab the key and head for the locked door.",
+        "Press E to talk to the village elder and take the quest.",
+        "Keep away from enemies and find the treasure."
+      ],
+      "creditsFa": [
+        "اسپرایت‌ها و صداهای اصلی Pixia (CC0)",
+        "کاشی‌های CC0 از مجموعهٔ Kenney",
+        "موتور و بسته‌بندی: Pixia"
+      ],
+      "creditsEn": [
+        "Original Pixia sprites and sounds (CC0)",
+        "CC0 tiles from the Kenney pack",
+        "Engine and packaging: Pixia"
+      ],
+      "licence": "CC0-1.0",
+      "feel": {
+        "moveSpeed": 170,
+        "acceleration": 1400,
+        "friction": 1600,
+        "radius": 11
+      },
+      "sound": [
+        "jump",
+        "coin",
+        "hurt",
+        "checkpoint",
+        "win",
+        "level2 music"
+      ],
+      "juice": [
+        "enemy chase + boss phases",
+        "screen shake on hit",
+        "Y-sort by feet",
+        "minimap rooms"
+      ]
+    },
+    {
+      "id": "runner",
+      "folder": "runner",
+      "nameFa": "دوندهٔ بی‌پایان",
+      "nameEn": "Endless Runner",
+      "taglineFa": "بپر، سرسره کن، سکه جمع کن و تا می‌تونی دور برو",
+      "taglineEn": "Jump, slide and grab coins — see how far you can run",
+      "genre": "runner",
+      "genreFa": "دونده",
+      "genreEn": "Runner",
+      "difficulty": "easy",
+      "difficultyFa": "آسان",
+      "difficultyEn": "Easy",
+      "minutes": 2,
+      "accent": "#3ecf6e",
+      "poster": "runner.png",
+      "video": "runner.webm",
+      "tutorialFa": [
+        "Space یا بالا بپر، پایین سرسره کن.",
+        "سکه‌ها امتیاز می‌دن؛ نزدیک موانع رد شدن امتیاز اضافه می‌ده."
+      ],
+      "tutorialEn": [
+        "Space or Up to jump, Down to slide.",
+        "Coins add score; near misses give bonus points."
+      ],
+      "creditsFa": [
+        "اسپرایت‌ها و صداهای اصلی Pixia (CC0)",
+        "کاشی‌های CC0 از مجموعهٔ Kenney",
+        "موتور و بسته‌بندی: Pixia"
+      ],
+      "creditsEn": [
+        "Original Pixia sprites and sounds (CC0)",
+        "CC0 tiles from the Kenney pack",
+        "Engine and packaging: Pixia"
+      ],
+      "licence": "CC0-1.0",
+      "feel": {
+        "baseSpeed": 220,
+        "maxSpeed": 520,
+        "gravity": 1500,
+        "jumpPower": 460,
+        "slideTicks": 24
+      },
+      "sound": [
+        "jump",
+        "coin",
+        "hurt",
+        "win",
+        "level2 music"
+      ],
+      "juice": [
+        "near-miss bonus",
+        "pooled dust and speed lines",
+        "best score persistence"
+      ]
+    },
+    {
+      "id": "puzzle",
+      "folder": "puzzle",
+      "nameFa": "معمای جعبه‌ها",
+      "nameEn": "Crate Puzzle",
+      "taglineFa": "هر جعبه رو روی هدفش بذار؛ هرچی کمتر حرکت کنی ستارهٔ بیشتری می‌گیری",
+      "taglineEn": "Push every crate onto its target — fewer moves earn more stars",
+      "genre": "puzzle",
+      "genreFa": "معما",
+      "genreEn": "Puzzle",
+      "difficulty": "medium",
+      "difficultyFa": "متوسط",
+      "difficultyEn": "Medium",
+      "minutes": 5,
+      "accent": "#b78cff",
+      "poster": "puzzle.png",
+      "video": "puzzle.webm",
+      "tutorialFa": [
+        "هر جعبه رو روی هدفش بذار.",
+        "حرکت کمتر یعنی ستارهٔ بیشتر.",
+        "اگه گیر کردی از واگرد استفاده کن."
+      ],
+      "tutorialEn": [
+        "Push every crate onto its target.",
+        "Fewer moves earn more stars.",
+        "Stuck? Use Undo to step back."
+      ],
+      "creditsFa": [
+        "اسپرایت‌ها و صداهای اصلی Pixia (CC0)",
+        "کاشی‌های CC0 از مجموعهٔ Kenney",
+        "موتور و بسته‌بندی: Pixia"
+      ],
+      "creditsEn": [
+        "Original Pixia sprites and sounds (CC0)",
+        "CC0 tiles from the Kenney pack",
+        "Engine and packaging: Pixia"
+      ],
+      "licence": "CC0-1.0",
+      "feel": {
+        "cellSize": 32,
+        "playerSpeed": 0,
+        "maxMovesBonus": 3,
+        "levels": 10,
+        "solverNodes": 200000
+      },
+      "sound": [
+        "coin",
+        "win",
+        "step"
+      ],
+      "juice": [
+        "star rating per move count",
+        "undo/restart",
+        "level map with locked cards"
+      ]
+    },
+    {
+      "id": "shooter",
+      "folder": "shooter",
+      "nameFa": "میدان آتش",
+      "nameEn": "Arena Shooter",
+      "taglineFa": "سه موج دشمن رو رد کن و نگهبان میدان رو با دو فاز شکست بده",
+      "taglineEn": "Beat three enemy waves, then take down the two-phase arena warden",
+      "genre": "shooter",
+      "genreFa": "تیراندازی",
+      "genreEn": "Shooter",
+      "difficulty": "hard",
+      "difficultyFa": "سخت",
+      "difficultyEn": "Hard",
+      "minutes": 4,
+      "accent": "#ff5d7a",
+      "poster": "shooter.png",
+      "video": "shooter.webm",
+      "tutorialFa": [
+        "با WASD یا جهت‌ها برو و با ماوس نشانه بگیر.",
+        "کلیک کن تا شلیک کنی؛ بین امواج آیتم بردار.",
+        "نگهبان میدان دو فازه؛ جای خالی رو پیدا کن."
+      ],
+      "tutorialEn": [
+        "Move with WASD or arrows and aim with the mouse.",
+        "Click to fire; grab pickups between waves.",
+        "The arena warden has two phases — find openings."
+      ],
+      "creditsFa": [
+        "اسپرایت‌ها و صداهای اصلی Pixia (CC0)",
+        "کاشی‌های CC0 از مجموعهٔ Kenney",
+        "موتور و بسته‌بندی: Pixia"
+      ],
+      "creditsEn": [
+        "Original Pixia sprites and sounds (CC0)",
+        "CC0 tiles from the Kenney pack",
+        "Engine and packaging: Pixia"
+      ],
+      "licence": "CC0-1.0",
+      "feel": {
+        "moveSpeed": 220,
+        "bulletSpeed": 720,
+        "fireTickRate": 9,
+        "poolSize": 64,
+        "iFrames": 48
+      },
+      "sound": [
+        "laser",
+        "explosion",
+        "hit",
+        "powerup",
+        "win"
+      ],
+      "juice": [
+        "hit-stop and camera shake",
+        "pooled bullets + near-miss",
+        "two-phase boss patterns"
+      ]
+    }
+  ]
+}

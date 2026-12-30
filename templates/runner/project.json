@@ -3,7 +3,7 @@
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Endless Runner",
-  "nextId": 108,
+  "nextId": 109,
   "scenes": [
     {
       "id": 34,
@@ -2382,6 +2382,24 @@
           "style": "secondary",
           "fontSize": 15.0,
           "visible": true
+        },
+        {
+          "id": 89,
+          "name": "tutorial-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 90.0,
+          "width": 400.0,
+          "height": 24.0,
+          "anchor": "topCenter",
+          "text": "Space یا بالا بپر · پایین سرسره کن",
+          "textEn": "Space or Up to jump · Down to slide",
+          "action": {
+            "type": "none"
+          },
+          "style": "ghost",
+          "fontSize": 12.0,
+          "visible": true
         }
       ]
     },
@@ -2391,7 +2409,7 @@
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 89,
+          "id": 90,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -2409,7 +2427,7 @@
           "visible": true
         },
         {
-          "id": 90,
+          "id": 91,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -2427,7 +2445,7 @@
           "visible": true
         },
         {
-          "id": 91,
+          "id": 92,
           "name": "menu-hint",
           "kind": "text",
           "x": 0.0,
@@ -2445,7 +2463,7 @@
           "visible": true
         },
         {
-          "id": 92,
+          "id": 93,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -2463,7 +2481,7 @@
           "visible": true
         },
         {
-          "id": 93,
+          "id": 94,
           "name": "open-settings",
           "kind": "button",
           "x": 0.0,
@@ -2489,7 +2507,7 @@
       "kind": "pause",
       "widgets": [
         {
-          "id": 94,
+          "id": 95,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -2507,7 +2525,7 @@
           "visible": true
         },
         {
-          "id": 95,
+          "id": 96,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -2525,7 +2543,7 @@
           "visible": true
         },
         {
-          "id": 96,
+          "id": 97,
           "name": "restart",
           "kind": "button",
           "x": 0.0,
@@ -2543,7 +2561,7 @@
           "visible": true
         },
         {
-          "id": 97,
+          "id": 98,
           "name": "pause-menu",
           "kind": "button",
           "x": 0.0,
@@ -2569,7 +2587,7 @@
       "kind": "lose",
       "widgets": [
         {
-          "id": 98,
+          "id": 99,
           "name": "lose-title",
           "kind": "text",
           "x": 0.0,
@@ -2587,7 +2605,7 @@
           "visible": true
         },
         {
-          "id": 99,
+          "id": 100,
           "name": "lose-score",
           "kind": "text",
           "x": 0.0,
@@ -2609,7 +2627,7 @@
           "visible": true
         },
         {
-          "id": 100,
+          "id": 101,
           "name": "lose-best",
           "kind": "text",
           "x": 0.0,
@@ -2631,7 +2649,7 @@
           "visible": true
         },
         {
-          "id": 101,
+          "id": 102,
           "name": "retry",
           "kind": "button",
           "x": 0.0,
@@ -2649,7 +2667,7 @@
           "visible": true
         },
         {
-          "id": 102,
+          "id": 103,
           "name": "lose-menu",
           "kind": "button",
           "x": 0.0,
@@ -2675,7 +2693,7 @@
       "kind": "settings",
       "widgets": [
         {
-          "id": 103,
+          "id": 104,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -2693,7 +2711,7 @@
           "visible": true
         },
         {
-          "id": 104,
+          "id": 105,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -2711,7 +2729,7 @@
           "visible": true
         },
         {
-          "id": 105,
+          "id": 106,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -2729,7 +2747,7 @@
           "visible": true
         },
         {
-          "id": 106,
+          "id": 107,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -2747,7 +2765,7 @@
           "visible": true
         },
         {
-          "id": 107,
+          "id": 108,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,

@@ -62,6 +62,39 @@ if os.path.isfile(os.path.join(root, "package.json")):
     if len(shots) < 2:
         errors.append(f"expected committed home screenshots, found {len(shots)} png")
 
+
+# Stage 29: template manifest schema + real preview captures.
+import json as _json
+manifest_path = os.path.join(root, "templates", "manifest.json")
+schema_path = os.path.join(root, "templates", "manifest.schema.json")
+for pth in (manifest_path, schema_path):
+    if not os.path.isfile(pth):
+        errors.append(f"missing {os.path.relpath(pth, root)}")
+if os.path.isfile(manifest_path):
+    try:
+        manifest = _json.load(open(manifest_path, encoding="utf-8"))
+        ids = [t.get("id") for t in manifest.get("templates", [])]
+        if manifest.get("schemaVersion") != 1:
+            errors.append("template manifest schemaVersion must be 1")
+        if sorted(ids) != ["platformer", "puzzle", "runner", "shooter", "topdown"]:
+            errors.append(f"template manifest ids wrong: {ids}")
+        for tpl in manifest.get("templates", []):
+            for key in ("nameFa","nameEn","genreFa","genreEn","difficultyFa","difficultyEn",
+                        "taglineFa","taglineEn","tutorialFa","tutorialEn","creditsFa","creditsEn",
+                        "poster","video","feel","sound","juice","licence"):
+                if key not in tpl or not tpl[key]:
+                    errors.append(f"template {tpl.get('id')} manifest missing {key}")
+            if tpl.get("licence") != "CC0-1.0":
+                errors.append(f"template {tpl.get('id')} licence must be CC0-1.0")
+            folder = os.path.join(root, "templates", str(tpl.get("folder", "")))
+            if not os.path.isfile(os.path.join(folder, "project.json")):
+                errors.append(f"template {tpl.get('id')} project.json missing")
+            for media in (tpl.get("poster"), tpl.get("video")):
+                if not os.path.isfile(os.path.join(root, "src", "assets", "gallery", str(media))):
+                    errors.append(f"template {tpl.get('id')} preview asset missing: {media}")
+    except Exception as exc:
+        errors.append(f"template manifest invalid: {exc}")
+
 print(f"docs={len(docs)} stages={len(stages)} skills={len(skills)} md_lines={total}")
 if errors:
     print("FAIL:"); [print(" -",e) for e in errors]; sys.exit(1)

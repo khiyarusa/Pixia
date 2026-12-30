@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, type Component } from 'svelte';
   import Icon from './Icon.svelte';
   import {
     CHOICES,
@@ -31,9 +31,10 @@
     onToggleLang: () => void;
     onOpen?: (choice: ChoiceId) => void;
     onOpenProject?: (project: ProjectDto, id: string) => void;
+    onOpenTemplate?: (id: string, remix: boolean) => void;
   }
 
-  let { lang, onToggleLang, onOpen, onOpenProject }: Props = $props();
+  let { lang, onToggleLang, onOpen, onOpenProject, onOpenTemplate }: Props = $props();
   let toast = $state('');
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let recent = $state<RecentProject[]>([]);
@@ -43,6 +44,7 @@
   let renameValue = $state('');
   let deleteId = $state<string | null>(null);
   let homeBusy = $state(false);
+  let GalleryComp = $state<Component<{ lang: Lang; onOpen: (id: string, remix: boolean) => void }> | null>(null);
 
   const t = $derived(COPY[lang]);
 
@@ -127,6 +129,12 @@
 
   onMount(() => {
     void refreshRecent();
+    void import('./TemplateGallery.svelte').then((module) => {
+      GalleryComp = module.default as unknown as Component<{
+        lang: Lang;
+        onOpen: (id: string, remix: boolean) => void;
+      }>;
+    });
     return () => {
       if (toastTimer) clearTimeout(toastTimer);
     };
@@ -208,6 +216,16 @@
         </button>
       {/each}
     </section>
+
+    {#if GalleryComp}
+      <GalleryComp
+        {lang}
+        onOpen={(id, remix) => {
+          if (onOpenTemplate) onOpenTemplate(id, remix);
+          else onOpen?.('template');
+        }}
+      />
+    {/if}
 
     {#if recovery}
       <section class="recovery-banner" data-testid="recovery-banner" role="status">

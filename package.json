@@ -2,7 +2,7 @@
   "name": "pixia",
   "private": true,
   "version": "0.1.0",
-  "description": "Pixia — 2D game maker (Rust cores + Svelte 5 UI + Tauri 2 shell)",
+  "description": "Pixia \u2014 2D game maker (Rust cores + Svelte 5 UI + Tauri 2 shell)",
   "type": "module",
   "scripts": {
     "dev": "vite --port 1420",
@@ -13,7 +13,9 @@
     "budget": "node scripts/check_budget.mjs",
     "shots": "node scripts/screenshots.mjs",
     "tauri": "tauri",
-    "shots:update": "node scripts/screenshots.mjs --update"
+    "shots:update": "node scripts/screenshots.mjs --update",
+    "templates:matrix": "node scripts/template_matrix.mjs",
+    "gallery:capture": "node scripts/capture_gallery.mjs"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "6.2.5",

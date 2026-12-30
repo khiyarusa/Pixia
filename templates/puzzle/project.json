@@ -3,7 +3,7 @@
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Crate Puzzle",
-  "nextId": 130,
+  "nextId": 134,
   "scenes": [
     {
       "id": 31,
@@ -10580,6 +10580,24 @@
           "style": "secondary",
           "fontSize": 16.0,
           "visible": true
+        },
+        {
+          "id": 92,
+          "name": "tutorial-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 16.0,
+          "width": 540.0,
+          "height": 24.0,
+          "anchor": "bottomCenter",
+          "text": "جعبه‌ها رو روی هدف بذار · هرچی حرکت کمتر، ستارهٔ بیشتر",
+          "textEn": "Push every crate onto its target · fewer moves earn more stars",
+          "action": {
+            "type": "none"
+          },
+          "style": "ghost",
+          "fontSize": 12.0,
+          "visible": true
         }
       ]
     },
@@ -10589,7 +10607,7 @@
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 92,
+          "id": 93,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -10607,7 +10625,7 @@
           "visible": true
         },
         {
-          "id": 93,
+          "id": 94,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -10625,7 +10643,7 @@
           "visible": true
         },
         {
-          "id": 94,
+          "id": 95,
           "name": "level-1",
           "kind": "button",
           "x": -520.0,
@@ -10644,7 +10662,7 @@
           "visible": true
         },
         {
-          "id": 95,
+          "id": 96,
           "name": "stars-1",
           "kind": "text",
           "x": -520.0,
@@ -10666,7 +10684,7 @@
           "visible": true
         },
         {
-          "id": 96,
+          "id": 97,
           "name": "level-2",
           "kind": "button",
           "x": -260.0,
@@ -10685,7 +10703,7 @@
           "visible": true
         },
         {
-          "id": 97,
+          "id": 98,
           "name": "stars-2",
           "kind": "text",
           "x": -260.0,
@@ -10707,7 +10725,7 @@
           "visible": true
         },
         {
-          "id": 98,
+          "id": 99,
           "name": "level-3",
           "kind": "button",
           "x": 0.0,
@@ -10726,7 +10744,7 @@
           "visible": true
         },
         {
-          "id": 99,
+          "id": 100,
           "name": "stars-3",
           "kind": "text",
           "x": 0.0,
@@ -10748,7 +10766,7 @@
           "visible": true
         },
         {
-          "id": 100,
+          "id": 101,
           "name": "level-4",
           "kind": "button",
           "x": 260.0,
@@ -10767,7 +10785,7 @@
           "visible": true
         },
         {
-          "id": 101,
+          "id": 102,
           "name": "stars-4",
           "kind": "text",
           "x": 260.0,
@@ -10789,7 +10807,7 @@
           "visible": true
         },
         {
-          "id": 102,
+          "id": 103,
           "name": "level-5",
           "kind": "button",
           "x": 520.0,
@@ -10808,7 +10826,7 @@
           "visible": true
         },
         {
-          "id": 103,
+          "id": 104,
           "name": "stars-5",
           "kind": "text",
           "x": 520.0,
@@ -10830,7 +10848,7 @@
           "visible": true
         },
         {
-          "id": 104,
+          "id": 105,
           "name": "level-6",
           "kind": "button",
           "x": -520.0,
@@ -10849,7 +10867,7 @@
           "visible": true
         },
         {
-          "id": 105,
+          "id": 106,
           "name": "stars-6",
           "kind": "text",
           "x": -520.0,
@@ -10871,7 +10889,7 @@
           "visible": true
         },
         {
-          "id": 106,
+          "id": 107,
           "name": "level-7",
           "kind": "button",
           "x": -260.0,
@@ -10890,7 +10908,7 @@
           "visible": true
         },
         {
-          "id": 107,
+          "id": 108,
           "name": "stars-7",
           "kind": "text",
           "x": -260.0,
@@ -10912,7 +10930,7 @@
           "visible": true
         },
         {
-          "id": 108,
+          "id": 109,
           "name": "level-8",
           "kind": "button",
           "x": 0.0,
@@ -10931,7 +10949,7 @@
           "visible": true
         },
         {
-          "id": 109,
+          "id": 110,
           "name": "stars-8",
           "kind": "text",
           "x": 0.0,
@@ -10953,7 +10971,7 @@
           "visible": true
         },
         {
-          "id": 110,
+          "id": 111,
           "name": "level-9",
           "kind": "button",
           "x": 260.0,
@@ -10972,7 +10990,7 @@
           "visible": true
         },
         {
-          "id": 111,
+          "id": 112,
           "name": "stars-9",
           "kind": "text",
           "x": 260.0,
@@ -10994,7 +11012,7 @@
           "visible": true
         },
         {
-          "id": 112,
+          "id": 113,
           "name": "level-10",
           "kind": "button",
           "x": 520.0,
@@ -11013,7 +11031,7 @@
           "visible": true
         },
         {
-          "id": 113,
+          "id": 114,
           "name": "stars-10",
           "kind": "text",
           "x": 520.0,
@@ -11035,7 +11053,7 @@
           "visible": true
         },
         {
-          "id": 114,
+          "id": 115,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -11053,7 +11071,7 @@
           "visible": true
         },
         {
-          "id": 115,
+          "id": 116,
           "name": "open-settings",
           "kind": "button",
           "x": 0.0,
@@ -11079,7 +11097,7 @@
       "kind": "pause",
       "widgets": [
         {
-          "id": 116,
+          "id": 117,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -11097,7 +11115,7 @@
           "visible": true
         },
         {
-          "id": 117,
+          "id": 118,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -11115,7 +11133,7 @@
           "visible": true
         },
         {
-          "id": 118,
+          "id": 119,
           "name": "pause-restart",
           "kind": "button",
           "x": 0.0,
@@ -11133,7 +11151,7 @@
           "visible": true
         },
         {
-          "id": 119,
+          "id": 120,
           "name": "pause-undo",
           "kind": "button",
           "x": 0.0,
@@ -11158,7 +11176,7 @@
       "kind": "win",
       "widgets": [
         {
-          "id": 120,
+          "id": 121,
           "name": "win-title",
           "kind": "text",
           "x": 0.0,
@@ -11176,7 +11194,7 @@
           "visible": true
         },
         {
-          "id": 121,
+          "id": 122,
           "name": "win-stars",
           "kind": "text",
           "x": 0.0,
@@ -11198,7 +11216,7 @@
           "visible": true
         },
         {
-          "id": 122,
+          "id": 123,
           "name": "win-moves",
           "kind": "text",
           "x": 0.0,
@@ -11220,7 +11238,7 @@
           "visible": true
         },
         {
-          "id": 123,
+          "id": 124,
           "name": "next-level",
           "kind": "button",
           "x": 0.0,
@@ -11238,7 +11256,7 @@
           "visible": true
         },
         {
-          "id": 124,
+          "id": 125,
           "name": "replay",
           "kind": "button",
           "x": 0.0,
@@ -11263,7 +11281,7 @@
       "kind": "settings",
       "widgets": [
         {
-          "id": 125,
+          "id": 126,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -11281,7 +11299,7 @@
           "visible": true
         },
         {
-          "id": 126,
+          "id": 127,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -11299,7 +11317,7 @@
           "visible": true
         },
         {
-          "id": 127,
+          "id": 128,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -11317,7 +11335,7 @@
           "visible": true
         },
         {
-          "id": 128,
+          "id": 129,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -11335,7 +11353,7 @@
           "visible": true
         },
         {
-          "id": 129,
+          "id": 130,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,
@@ -11347,6 +11365,49 @@
           "textEn": "Back",
           "action": {
             "type": "closeScreen"
+          },
+          "style": "primary",
+          "fontSize": 16.0,
+          "visible": true
+        }
+      ]
+    },
+    {
+      "id": 133,
+      "name": "Lose",
+      "kind": "lose",
+      "widgets": [
+        {
+          "id": 131,
+          "name": "lose-title",
+          "kind": "text",
+          "x": 0.0,
+          "y": 200.0,
+          "width": 520.0,
+          "height": 58.0,
+          "anchor": "topCenter",
+          "text": "این مرحله گیر کرد!",
+          "textEn": "This level is stuck!",
+          "action": {
+            "type": "none"
+          },
+          "style": "primary",
+          "fontSize": 38.0,
+          "visible": true
+        },
+        {
+          "id": 132,
+          "name": "retry",
+          "kind": "button",
+          "x": 0.0,
+          "y": 330.0,
+          "width": 240.0,
+          "height": 54.0,
+          "anchor": "topCenter",
+          "text": "از اول",
+          "textEn": "Try again",
+          "action": {
+            "type": "restart"
           },
           "style": "primary",
           "fontSize": 16.0,

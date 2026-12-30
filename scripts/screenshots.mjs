@@ -183,6 +183,26 @@ async function waitForGameSaveKey(page, key, predicate = (value) => value !== nu
   return null;
 }
 
+async function settleGallery(page) {
+  await page.waitForSelector('[data-testid="template-gallery"]', { timeout: 15000 });
+  await page.waitForFunction(() => {
+    const videos = [...document.querySelectorAll('[data-testid^="gallery-video-"]')];
+    return videos.length === 5 && videos.every((video) => video.readyState >= 2);
+  });
+  await page.evaluate(() => {
+    for (const video of document.querySelectorAll('[data-testid^="gallery-video-"]')) {
+      video.pause();
+      try {
+        video.currentTime = 0;
+      } catch {
+        // keep poster frame
+      }
+    }
+  });
+  await page.waitForTimeout(160);
+  await waitForPaint(page);
+}
+
 async function startRuntime(page) {
   await page.waitForFunction(
     () =>
@@ -348,6 +368,7 @@ try {
 
     await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
     await waitForPaint(page);
+    await settleGallery(page);
 
     // fa home (default) — RTL
     const faInfo = await page.evaluate(() => ({
@@ -378,7 +399,7 @@ try {
     // Toggle home to English — LTR
     await page.getByRole('button', { name: 'تغییر زبان' }).click();
     await page.waitForFunction(() => document.documentElement.lang === 'en');
-    await waitForPaint(page);
+    await settleGallery(page);
     const enInfo = await page.evaluate(() => ({
       lang: document.documentElement.lang,
       dir: document.documentElement.dir,
@@ -6291,6 +6312,129 @@ game.on('start', (ctx: EventCtx): void => {
       { timeout: 5000 },
     );
     check(true, 'exported level map switches scenes from file://');
+    await context.close();
+  }
+
+  // ---- Stage 29: template gallery, remix copies, tutorial hints ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`gallery29: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`gallery29: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-testid="template-gallery"]');
+    await page.waitForFunction(() => {
+      const videos = [...document.querySelectorAll('[data-testid^="gallery-video-"]')];
+      return videos.length === 5 && videos.every((video) => video.readyState >= 2);
+    });
+    const galleryInfo = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('[data-testid^="gallery-card-"]')];
+      return {
+        cards: cards.length,
+        videos: document.querySelectorAll('[data-testid^="gallery-video-"]').length,
+        chips: cards.map((card) => card.querySelectorAll('.g-chip').length),
+        tips: cards.map((card) => card.querySelectorAll('.gallery-tips li').length),
+        credits: cards.map((card) => (card.querySelector('.gallery-credits')?.textContent ?? '').trim().length),
+        ids: cards.map((card) => card.getAttribute('data-testid') ?? ''),
+      };
+    });
+    check(
+      galleryInfo.cards === 5 &&
+        galleryInfo.videos === 5 &&
+        galleryInfo.chips.every((n) => n >= 3) &&
+        galleryInfo.tips.every((n) => n >= 2) &&
+        galleryInfo.credits.every((n) => n > 20),
+      `gallery shows 5 animated templates with genre/difficulty/time chips, tips and credits (${galleryInfo.cards})`,
+    );
+    check(
+      ['platformer', 'topdown', 'runner', 'puzzle', 'shooter'].every((id) =>
+        galleryInfo.ids.includes(`gallery-card-${id}`),
+      ),
+      'gallery lists all five real templates',
+    );
+    await page.evaluate(() => {
+      for (const video of document.querySelectorAll('[data-testid^="gallery-video-"]')) {
+        video.pause();
+        video.currentTime = 0;
+      }
+    });
+    await page.waitForTimeout(150);
+    await page.locator('[data-testid="template-gallery"]').scrollIntoViewIfNeeded();
+    await waitForPaint(page);
+    captureAndCompare('gallery-fa-1280x800.png', await page.screenshot());
+    await page.locator('.lang-toggle').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.evaluate(() => {
+      for (const video of document.querySelectorAll('[data-testid^="gallery-video-"]')) {
+        video.pause();
+        video.currentTime = 0;
+      }
+    });
+    await page.waitForTimeout(150);
+    await waitForPaint(page);
+    captureAndCompare('gallery-en-1280x800.png', await page.screenshot());
+
+    // Remix opens a fresh copy with a remix suffix; the original stays untouched.
+    await page.locator('[data-testid="gallery-remix-topdown"]').click();
+    await page.locator('.editor-root').waitFor();
+    await page.waitForFunction(
+      () => document.querySelector('.editor-root')?.getAttribute('data-project-ready') === 'true',
+      undefined,
+      { timeout: 30000 },
+    );
+    const remixName = (
+      await page.locator('[data-testid="project-name"]').textContent()
+    )?.trim();
+    check(
+      Boolean(remixName?.includes('Top-Down Adventure') && remixName?.includes('Remix')),
+      `remix creates a named copy (${remixName})`,
+    );
+    await page.locator('[data-testid="back-home"]').click();
+    await page.waitForSelector('[data-testid="template-gallery"]');
+    await page.locator('[data-testid="gallery-open-topdown"]').click();
+    await page.locator('.editor-root').waitFor();
+    await page.waitForFunction(
+      () => document.querySelector('.editor-root')?.getAttribute('data-project-ready') === 'true',
+      undefined,
+      { timeout: 30000 },
+    );
+    const originalName = (
+      await page.locator('[data-testid="project-name"]').textContent()
+    )?.trim();
+    check(
+      originalName === 'Top-Down Adventure',
+      `original template stays untouched after remix (${originalName})`,
+    );
+    // In-game tutorial hint widget renders in the real runtime.
+    await page.locator('[data-testid="back-home"]').click();
+    await page.waitForSelector('[data-testid="template-gallery"]');
+    await page.locator('[data-testid="gallery-open-puzzle"]').click();
+    await page.locator('.editor-root').waitFor();
+    await page.waitForFunction(
+      () => document.querySelector('.editor-root')?.getAttribute('data-project-ready') === 'true',
+      undefined,
+      { timeout: 30000 },
+    );
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+      window.__PIXIA_FREEZE_TICKS__ = 6;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await startRuntime(page);
+    const hintText = await page.evaluate(() => {
+      const hint = document.querySelector('[data-testid="ui-widget-tutorial-hint"]');
+      return { exists: Boolean(hint), text: hint?.textContent ?? '' };
+    });
+    check(
+      hintText.exists && hintText.text.length > 8,
+      `template shows its in-game tutorial hint (${hintText.text.slice(0, 32)})`,
+    );
     await context.close();
   }
 

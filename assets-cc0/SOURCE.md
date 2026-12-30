@@ -80,3 +80,7 @@ without a complete record ships in Pixia or its templates.
 Existing CC0 sound/music files in `pixia-original/audio/` are the built-in sound library (jump, coin, hurt, checkpoint, win, music, level2) and are listed with their licence in the project asset tray.
 
 Bundle note (stage 16): `kenney-match3/sprites/backgrounds/background.png` is re-encoded as a lossless 256-colour PNG (pixel-identical, 347 KB -> 150 KB) to keep the editor dist under the docs/10 6 MB budget; CC0 source unchanged.
+
+## Stage 29 gallery captures
+
+`src/assets/gallery/*.png` and `*.webm` are original Pixia captures of the CC0 template games (recorded by `scripts/capture_gallery.mjs` from the real built preview). Licence: CC0-1.0, source: Original Pixia work.

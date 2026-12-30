@@ -56,6 +56,8 @@
     onHome: () => void;
     initialProject?: ProjectDto | null;
     initialProjectId?: string | null;
+    initialTemplate?: string | null;
+    remix?: boolean;
   }
 
   let {
@@ -65,6 +67,8 @@
     onHome,
     initialProject = null,
     initialProjectId = null,
+    initialTemplate = null,
+    remix = false,
   }: Props = $props();
   const t = $derived(COPY[lang].editor);
 
@@ -1555,7 +1559,7 @@
       ? coreUseProject(initialProject)
       : (() => {
           const params = new URLSearchParams(window.location.search);
-          const rawTemplate = params.get('template');
+          const rawTemplate = initialTemplate ?? params.get('template');
           const templateKind:
             | 'platformer'
             | 'topdown'
@@ -1570,7 +1574,7 @@
             rawTemplate === 'shooter'
               ? rawTemplate
               : undefined;
-          const chosenName =
+          const baseName =
             choice !== 'template'
               ? COPY[lang].editor.emptyName
               : templateKind === 'platformer'
@@ -1584,6 +1588,10 @@
                     : templateKind === 'shooter'
                       ? 'Arena Shooter'
                       : COPY[lang].editor.templateName;
+          const chosenName =
+            choice === 'template' && remix
+              ? `${baseName} — ${lang === 'fa' ? 'ریمیکس' : 'Remix'}`
+              : baseName;
           const create = choice === 'template' ? coreNewTemplate : coreNewProject;
           return choice === 'template'
             ? coreNewTemplate(chosenName, templateKind)

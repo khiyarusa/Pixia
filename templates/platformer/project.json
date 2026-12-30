@@ -3,7 +3,7 @@
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Tiny Platformer",
-  "nextId": 125,
+  "nextId": 126,
   "scenes": [
     {
       "id": 1,
@@ -4989,6 +4989,24 @@
           "style": "secondary",
           "fontSize": 15.0,
           "visible": true
+        },
+        {
+          "id": 100,
+          "name": "tutorial-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 56.0,
+          "width": 460.0,
+          "height": 24.0,
+          "anchor": "topCenter",
+          "text": "با ← → بدو، Space بپر، Shift سریع‌تر بدو",
+          "textEn": "Run with ← → · Space jump · Shift sprint",
+          "action": {
+            "type": "none"
+          },
+          "style": "ghost",
+          "fontSize": 12.0,
+          "visible": true
         }
       ]
     },
@@ -4998,7 +5016,7 @@
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 100,
+          "id": 101,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -5016,7 +5034,7 @@
           "visible": true
         },
         {
-          "id": 101,
+          "id": 102,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -5034,7 +5052,7 @@
           "visible": true
         },
         {
-          "id": 102,
+          "id": 103,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -5052,7 +5070,7 @@
           "visible": true
         },
         {
-          "id": 103,
+          "id": 104,
           "name": "level-3",
           "kind": "button",
           "x": 0.0,
@@ -5071,7 +5089,7 @@
           "visible": true
         },
         {
-          "id": 104,
+          "id": 105,
           "name": "settings",
           "kind": "button",
           "x": 0.0,
@@ -5090,7 +5108,7 @@
           "visible": true
         },
         {
-          "id": 105,
+          "id": 106,
           "name": "audio-start-hint",
           "kind": "text",
           "x": 0.0,
@@ -5108,7 +5126,7 @@
           "visible": true
         },
         {
-          "id": 106,
+          "id": 107,
           "name": "menu-controls",
           "kind": "text",
           "x": 0.0,
@@ -5133,7 +5151,7 @@
       "kind": "pause",
       "widgets": [
         {
-          "id": 107,
+          "id": 108,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -5151,7 +5169,7 @@
           "visible": true
         },
         {
-          "id": 108,
+          "id": 109,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -5169,7 +5187,7 @@
           "visible": true
         },
         {
-          "id": 109,
+          "id": 110,
           "name": "restart",
           "kind": "button",
           "x": 0.0,
@@ -5187,7 +5205,7 @@
           "visible": true
         },
         {
-          "id": 110,
+          "id": 111,
           "name": "pause-settings",
           "kind": "button",
           "x": 0.0,
@@ -5206,7 +5224,7 @@
           "visible": true
         },
         {
-          "id": 111,
+          "id": 112,
           "name": "pause-menu",
           "kind": "button",
           "x": 0.0,
@@ -5232,7 +5250,7 @@
       "kind": "win",
       "widgets": [
         {
-          "id": 112,
+          "id": 113,
           "name": "win-title",
           "kind": "text",
           "x": 0.0,
@@ -5250,7 +5268,7 @@
           "visible": true
         },
         {
-          "id": 113,
+          "id": 114,
           "name": "win-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -5268,7 +5286,7 @@
           "visible": true
         },
         {
-          "id": 114,
+          "id": 115,
           "name": "win-coins",
           "kind": "text",
           "x": 0.0,
@@ -5290,7 +5308,7 @@
           "visible": true
         },
         {
-          "id": 115,
+          "id": 116,
           "name": "replay",
           "kind": "button",
           "x": 0.0,
@@ -5308,7 +5326,7 @@
           "visible": true
         },
         {
-          "id": 116,
+          "id": 117,
           "name": "win-menu",
           "kind": "button",
           "x": 0.0,
@@ -5334,7 +5352,7 @@
       "kind": "lose",
       "widgets": [
         {
-          "id": 117,
+          "id": 118,
           "name": "lose-title",
           "kind": "text",
           "x": 0.0,
@@ -5352,7 +5370,7 @@
           "visible": true
         },
         {
-          "id": 118,
+          "id": 119,
           "name": "retry",
           "kind": "button",
           "x": 0.0,
@@ -5370,7 +5388,7 @@
           "visible": true
         },
         {
-          "id": 119,
+          "id": 120,
           "name": "lose-menu",
           "kind": "button",
           "x": 0.0,
@@ -5396,7 +5414,7 @@
       "kind": "settings",
       "widgets": [
         {
-          "id": 120,
+          "id": 121,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -5414,7 +5432,7 @@
           "visible": true
         },
         {
-          "id": 121,
+          "id": 122,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -5432,7 +5450,7 @@
           "visible": true
         },
         {
-          "id": 122,
+          "id": 123,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -5450,7 +5468,7 @@
           "visible": true
         },
         {
-          "id": 123,
+          "id": 124,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -5468,7 +5486,7 @@
           "visible": true
         },
         {
-          "id": 124,
+          "id": 125,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,

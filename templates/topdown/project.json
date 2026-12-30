@@ -3,7 +3,7 @@
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Top-Down Adventure",
-  "nextId": 91,
+  "nextId": 92,
   "scenes": [
     {
       "id": 27,
@@ -8896,6 +8896,24 @@
           "style": "secondary",
           "fontSize": 15.0,
           "visible": true
+        },
+        {
+          "id": 71,
+          "name": "tutorial-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 58.0,
+          "width": 500.0,
+          "height": 24.0,
+          "anchor": "topCenter",
+          "text": "E برای صحبت و برداشتن · کلید رو بردار و سمت در برو",
+          "textEn": "E to talk and pick up · grab the key and head for the door",
+          "action": {
+            "type": "none"
+          },
+          "style": "ghost",
+          "fontSize": 12.0,
+          "visible": true
         }
       ]
     },
@@ -8905,7 +8923,7 @@
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 71,
+          "id": 72,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -8923,7 +8941,7 @@
           "visible": true
         },
         {
-          "id": 72,
+          "id": 73,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -8941,7 +8959,7 @@
           "visible": true
         },
         {
-          "id": 73,
+          "id": 74,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -8959,7 +8977,7 @@
           "visible": true
         },
         {
-          "id": 74,
+          "id": 75,
           "name": "open-settings",
           "kind": "button",
           "x": 0.0,
@@ -8985,7 +9003,7 @@
       "kind": "pause",
       "widgets": [
         {
-          "id": 75,
+          "id": 76,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -9003,7 +9021,7 @@
           "visible": true
         },
         {
-          "id": 76,
+          "id": 77,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -9021,7 +9039,7 @@
           "visible": true
         },
         {
-          "id": 77,
+          "id": 78,
           "name": "restart",
           "kind": "button",
           "x": 0.0,
@@ -9039,7 +9057,7 @@
           "visible": true
         },
         {
-          "id": 78,
+          "id": 79,
           "name": "pause-menu",
           "kind": "button",
           "x": 0.0,
@@ -9065,7 +9083,7 @@
       "kind": "win",
       "widgets": [
         {
-          "id": 79,
+          "id": 80,
           "name": "win-title",
           "kind": "text",
           "x": 0.0,
@@ -9083,7 +9101,7 @@
           "visible": true
         },
         {
-          "id": 80,
+          "id": 81,
           "name": "win-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -9101,7 +9119,7 @@
           "visible": true
         },
         {
-          "id": 81,
+          "id": 82,
           "name": "replay",
           "kind": "button",
           "x": 0.0,
@@ -9119,7 +9137,7 @@
           "visible": true
         },
         {
-          "id": 82,
+          "id": 83,
           "name": "win-menu",
           "kind": "button",
           "x": 0.0,
@@ -9145,7 +9163,7 @@
       "kind": "lose",
       "widgets": [
         {
-          "id": 83,
+          "id": 84,
           "name": "lose-title",
           "kind": "text",
           "x": 0.0,
@@ -9163,7 +9181,7 @@
           "visible": true
         },
         {
-          "id": 84,
+          "id": 85,
           "name": "retry",
           "kind": "button",
           "x": 0.0,
@@ -9181,7 +9199,7 @@
           "visible": true
         },
         {
-          "id": 85,
+          "id": 86,
           "name": "lose-menu",
           "kind": "button",
           "x": 0.0,
@@ -9207,7 +9225,7 @@
       "kind": "settings",
       "widgets": [
         {
-          "id": 86,
+          "id": 87,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -9225,7 +9243,7 @@
           "visible": true
         },
         {
-          "id": 87,
+          "id": 88,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -9243,7 +9261,7 @@
           "visible": true
         },
         {
-          "id": 88,
+          "id": 89,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -9261,7 +9279,7 @@
           "visible": true
         },
         {
-          "id": 89,
+          "id": 90,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -9279,7 +9297,7 @@
           "visible": true
         },
         {
-          "id": 90,
+          "id": 91,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,

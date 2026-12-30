@@ -3,7 +3,7 @@
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Arena Shooter",
-  "nextId": 146,
+  "nextId": 147,
   "scenes": [
     {
       "id": 27,
@@ -5628,6 +5628,24 @@
           "style": "secondary",
           "fontSize": 16.0,
           "visible": true
+        },
+        {
+          "id": 126,
+          "name": "tutorial-hint",
+          "kind": "text",
+          "x": 0.0,
+          "y": 16.0,
+          "width": 560.0,
+          "height": 24.0,
+          "anchor": "bottomCenter",
+          "text": "با WASD برو · با ماوس نشانه بگیر و کلیک کن",
+          "textEn": "WASD to move · aim with the mouse and click to fire",
+          "action": {
+            "type": "none"
+          },
+          "style": "ghost",
+          "fontSize": 12.0,
+          "visible": true
         }
       ]
     },
@@ -5637,7 +5655,7 @@
       "kind": "mainMenu",
       "widgets": [
         {
-          "id": 126,
+          "id": 127,
           "name": "menu-title",
           "kind": "text",
           "x": 0.0,
@@ -5655,7 +5673,7 @@
           "visible": true
         },
         {
-          "id": 127,
+          "id": 128,
           "name": "menu-subtitle",
           "kind": "text",
           "x": 0.0,
@@ -5673,7 +5691,7 @@
           "visible": true
         },
         {
-          "id": 128,
+          "id": 129,
           "name": "menu-hint",
           "kind": "text",
           "x": 0.0,
@@ -5691,7 +5709,7 @@
           "visible": true
         },
         {
-          "id": 129,
+          "id": 130,
           "name": "start",
           "kind": "button",
           "x": 0.0,
@@ -5709,7 +5727,7 @@
           "visible": true
         },
         {
-          "id": 130,
+          "id": 131,
           "name": "open-settings",
           "kind": "button",
           "x": 0.0,
@@ -5735,7 +5753,7 @@
       "kind": "pause",
       "widgets": [
         {
-          "id": 131,
+          "id": 132,
           "name": "pause-title",
           "kind": "text",
           "x": 0.0,
@@ -5753,7 +5771,7 @@
           "visible": true
         },
         {
-          "id": 132,
+          "id": 133,
           "name": "resume",
           "kind": "button",
           "x": 0.0,
@@ -5771,7 +5789,7 @@
           "visible": true
         },
         {
-          "id": 133,
+          "id": 134,
           "name": "pause-restart",
           "kind": "button",
           "x": 0.0,
@@ -5789,7 +5807,7 @@
           "visible": true
         },
         {
-          "id": 134,
+          "id": 135,
           "name": "pause-menu",
           "kind": "button",
           "x": 0.0,
@@ -5815,7 +5833,7 @@
       "kind": "win",
       "widgets": [
         {
-          "id": 135,
+          "id": 136,
           "name": "win-title",
           "kind": "text",
           "x": 0.0,
@@ -5833,7 +5851,7 @@
           "visible": true
         },
         {
-          "id": 136,
+          "id": 137,
           "name": "win-score",
           "kind": "text",
           "x": 0.0,
@@ -5855,7 +5873,7 @@
           "visible": true
         },
         {
-          "id": 137,
+          "id": 138,
           "name": "replay",
           "kind": "button",
           "x": 0.0,
@@ -5880,7 +5898,7 @@
       "kind": "lose",
       "widgets": [
         {
-          "id": 138,
+          "id": 139,
           "name": "lose-title",
           "kind": "text",
           "x": 0.0,
@@ -5898,7 +5916,7 @@
           "visible": true
         },
         {
-          "id": 139,
+          "id": 140,
           "name": "lose-score",
           "kind": "text",
           "x": 0.0,
@@ -5920,7 +5938,7 @@
           "visible": true
         },
         {
-          "id": 140,
+          "id": 141,
           "name": "retry",
           "kind": "button",
           "x": 0.0,
@@ -5945,7 +5963,7 @@
       "kind": "settings",
       "widgets": [
         {
-          "id": 141,
+          "id": 142,
           "name": "settings-title",
           "kind": "text",
           "x": 0.0,
@@ -5963,7 +5981,7 @@
           "visible": true
         },
         {
-          "id": 142,
+          "id": 143,
           "name": "toggle-language",
           "kind": "button",
           "x": 0.0,
@@ -5981,7 +5999,7 @@
           "visible": true
         },
         {
-          "id": 143,
+          "id": 144,
           "name": "volume-down",
           "kind": "button",
           "x": -90.0,
@@ -5999,7 +6017,7 @@
           "visible": true
         },
         {
-          "id": 144,
+          "id": 145,
           "name": "volume-up",
           "kind": "button",
           "x": 90.0,
@@ -6017,7 +6035,7 @@
           "visible": true
         },
         {
-          "id": 145,
+          "id": 146,
           "name": "settings-back",
           "kind": "button",
           "x": 0.0,

@@ -184,6 +184,33 @@ fn ui_widget(
     }
 }
 
+/// Small in-game tutorial hint strip (stage 29 template product polish).
+fn tutorial_hint(
+    id: Id,
+    anchor: UiAnchor,
+    x: f32,
+    y: f32,
+    width: f32,
+    text: &str,
+    text_en: &str,
+) -> UiWidget {
+    let mut widget = ui_widget(
+        id,
+        "tutorial-hint",
+        UiWidgetKind::Text,
+        x,
+        y,
+        width,
+        24.0,
+        anchor,
+        text,
+        text_en,
+    );
+    widget.style = UiStyle::Ghost;
+    widget.font_size = 12.0;
+    widget
+}
+
 #[allow(clippy::too_many_arguments)]
 fn attach(
     bus: &mut CommandBus,
@@ -1622,6 +1649,15 @@ pub fn platformer_template(name: impl Into<String>) -> Result<Project, CommandEr
     timer_hud.binding = Some(UiBinding::Timer);
     timer_hud.font_size = 15.0;
     hud_widgets.push(timer_hud);
+    hud_widgets.push(tutorial_hint(
+        alloc_ui(),
+        UiAnchor::TopCenter,
+        0.0,
+        56.0,
+        460.0,
+        "با ← → بدو، Space بپر، Shift سریع‌تر بدو",
+        "Run with ← → · Space jump · Shift sprint",
+    ));
 
     let mut menu_widgets = Vec::new();
     let mut menu_title = ui_widget(
@@ -3039,6 +3075,15 @@ pub fn topdown_template(name: impl Into<String>) -> Result<Project, CommandError
     );
     quest_hud.font_size = 15.0;
     hud_widgets.push(quest_hud);
+    hud_widgets.push(tutorial_hint(
+        alloc_ui(),
+        UiAnchor::TopCenter,
+        0.0,
+        58.0,
+        500.0,
+        "E برای صحبت و برداشتن · کلید رو بردار و سمت در برو",
+        "E to talk and pick up · grab the key and head for the door",
+    ));
 
     let mut menu_widgets = Vec::new();
     let mut menu_title = ui_widget(
@@ -3844,6 +3889,15 @@ pub fn runner_template(name: impl Into<String>) -> Result<Project, CommandError>
     coins_hud.binding = Some(UiBinding::Variable { variable: coins_id });
     coins_hud.font_size = 15.0;
     hud_widgets.push(coins_hud);
+    hud_widgets.push(tutorial_hint(
+        alloc_ui(),
+        UiAnchor::TopCenter,
+        0.0,
+        90.0,
+        400.0,
+        "Space یا بالا بپر · پایین سرسره کن",
+        "Space or Up to jump · Down to slide",
+    ));
 
     let mut menu_widgets = Vec::new();
     let mut menu_title = ui_widget(
@@ -4689,6 +4743,15 @@ pub fn puzzle_template(name: impl Into<String>) -> Result<Project, CommandError>
     );
     restart_btn.action = UiAction::Restart;
     hud_widgets.push(restart_btn);
+    hud_widgets.push(tutorial_hint(
+        alloc_ui(),
+        UiAnchor::BottomCenter,
+        0.0,
+        16.0,
+        540.0,
+        "جعبه‌ها رو روی هدف بذار · هرچی حرکت کمتر، ستارهٔ بیشتر",
+        "Push every crate onto its target · fewer moves earn more stars",
+    ));
 
     let fa_digits = ["۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹", "۱۰"];
     let column_offsets = [-520.0_f32, -260.0, 0.0, 260.0, 520.0];
@@ -5011,12 +5074,50 @@ pub fn puzzle_template(name: impl Into<String>) -> Result<Project, CommandError>
     settings_back.style = UiStyle::Primary;
     settings_widgets.push(settings_back);
 
+    let mut lose_widgets = Vec::new();
+    let mut lose_title = ui_widget(
+        alloc_ui(),
+        "lose-title",
+        UiWidgetKind::Text,
+        0.0,
+        200.0,
+        520.0,
+        58.0,
+        UiAnchor::TopCenter,
+        "این مرحله گیر کرد!",
+        "This level is stuck!",
+    );
+    lose_title.font_size = 38.0;
+    lose_title.style = UiStyle::Primary;
+    lose_widgets.push(lose_title);
+    let mut lose_retry = ui_widget(
+        alloc_ui(),
+        "retry",
+        UiWidgetKind::Button,
+        0.0,
+        330.0,
+        240.0,
+        54.0,
+        UiAnchor::TopCenter,
+        "از اول",
+        "Try again",
+    );
+    lose_retry.action = UiAction::Restart;
+    lose_retry.style = UiStyle::Primary;
+    lose_widgets.push(lose_retry);
+
     let screens = vec![
         UiScreen {
             id: settings_id,
             name: "Settings".into(),
             kind: UiScreenKind::Settings,
             widgets: settings_widgets,
+        },
+        UiScreen {
+            id: alloc_ui(),
+            name: "Lose".into(),
+            kind: UiScreenKind::Lose,
+            widgets: lose_widgets,
         },
         UiScreen {
             id: main_menu_id,
@@ -5518,6 +5619,15 @@ pub fn shooter_template(name: impl Into<String>) -> Result<Project, CommandError
     );
     pause_btn.action = UiAction::Pause;
     hud_widgets.push(pause_btn);
+    hud_widgets.push(tutorial_hint(
+        alloc_ui(),
+        UiAnchor::BottomCenter,
+        0.0,
+        16.0,
+        560.0,
+        "با WASD برو · با ماوس نشانه بگیر و کلیک کن",
+        "WASD to move · aim with the mouse and click to fire",
+    ));
 
     let mut menu_widgets = Vec::new();
     let mut menu_title = ui_widget(
