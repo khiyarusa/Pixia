@@ -1915,7 +1915,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 16'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 17'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -6589,6 +6589,46 @@ game.on('start', (ctx: EventCtx): void => {
     check(
       beforeLog >= 1 && Array.isArray(exportedLog.entries) && exportedLog.entries.length === beforeLog && afterDelete === 0,
       `audit log exports JSON and deletes locally (${beforeLog} entries)`,
+    );
+    await context.close();
+  }
+
+  // ---- Stage 33: project understanding, editable project memory, refactors ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`agent33: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`agent33: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=platformer', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="ai"]').click();
+    await page.waitForSelector('[data-testid="agent-panel"]');
+    await page.locator('[data-testid="agent-settings-toggle"]').click();
+    await page.waitForSelector('[data-testid="agent-settings"]');
+    const undoBefore = await undoDepth(page);
+    await page.locator('[data-testid="agent-memory"]').fill('سبک بازی گرم و سریع باشه');
+    await page.locator('[data-testid="agent-memory-save"]').click();
+    await page.waitForFunction(
+      (before) => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth') ?? '0') > before,
+      undoBefore,
+    );
+    const undoAfterSave = await undoDepth(page);
+    await page.locator('[data-testid="agent-memory-wipe"]').click();
+    await page.waitForFunction(
+      (target) => Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth') ?? '0') > target,
+      undoAfterSave,
+    );
+    const memoryValue = await page.locator('[data-testid="agent-memory"]').inputValue();
+    check(
+      memoryValue === '' && undoAfterSave > undoBefore,
+      `project memory notes save and wipe through the Command Bus with Undo (depth ${undoAfterSave})`,
     );
     await context.close();
   }

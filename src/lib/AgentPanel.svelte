@@ -95,6 +95,7 @@
   let toolSchema = $state(1);
   let contextChars = $state(0);
   let preset = $state<'careful' | 'balanced' | 'fast'>('balanced');
+  let memoryText = $state('');
 
   const reducedMotion = $derived(
     typeof window !== 'undefined' &&
@@ -112,6 +113,7 @@
   }
 
   onMount(() => {
+    memoryText = (project.agentMemory ?? []).join('\n');
     keyMode = keyStorageMode();
     void loadApiKey('default').then((key) => {
       hasKey = key.length > 0;
@@ -236,6 +238,11 @@
       exportLog: 'خروجی گزارش',
       deleteLog: 'پاک کردن گزارش',
       logExported: 'گزارش توی فایل ذخیره شد.',
+      memory: 'یادداشت assistant برای این پروژه',
+      memoryHint: 'داخل خود پروژه ذخیره می‌شه، جایی آپلود نمی‌شه؛ هر وقت خواستی پاکش کن.',
+      memorySave: 'ذخیرهٔ یادداشت',
+      memoryWipe: 'پاک کردن همه',
+      memorySaved: 'یادداشت‌ها توی پروژه ذخیره شد.',
     },
     en: {
       preset: 'Permission preset',
@@ -245,6 +252,11 @@
       exportLog: 'Export log',
       deleteLog: 'Delete log',
       logExported: 'Log downloaded.',
+      memory: 'Assistant notes for this project',
+      memoryHint: 'Kept inside this project file, never uploaded; wipe any time.',
+      memorySave: 'Save notes',
+      memoryWipe: 'Wipe all',
+      memorySaved: 'Notes saved inside the project.',
     },
   } as const;
   const safetyCopy = $derived(SAFETY_COPY[lang]);
@@ -261,6 +273,15 @@
     anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 4000);
     notice = safetyCopy.logExported;
+  }
+
+  async function saveMemory(notes: string[]): Promise<void> {
+    try {
+      await onApply([{ type: 'setAgentMemory', notes }], 'دستیار: حافظهٔ پروژه', 'Assistant: project memory');
+      notice = safetyCopy.memorySaved;
+    } catch {
+      notice = ui.errorPrefix;
+    }
   }
 
   function deleteAuditLog(): void {
@@ -740,6 +761,39 @@
           <option value="fast">{safetyCopy.fast}</option>
         </select>
       </label>
+      <label class="agent-field">
+        <span>{safetyCopy.memory}</span>
+        <textarea
+          rows="3"
+          data-testid="agent-memory"
+          value={memoryText}
+          oninput={(event) => {
+            memoryText = event.currentTarget.value;
+          }}
+        ></textarea>
+        <small class="agent-note">{safetyCopy.memoryHint}</small>
+      </label>
+      <div class="agent-row">
+        <button
+          type="button"
+          class="agent-btn small"
+          data-testid="agent-memory-save"
+          onclick={() => void saveMemory(memoryText.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 20))}
+        >
+          {safetyCopy.memorySave}
+        </button>
+        <button
+          type="button"
+          class="agent-btn small"
+          data-testid="agent-memory-wipe"
+          onclick={() => {
+            memoryText = '';
+            void saveMemory([]);
+          }}
+        >
+          {safetyCopy.memoryWipe}
+        </button>
+      </div>
       <label class="agent-field">
         <span>{ui.providerUrl}</span>
         <input

@@ -1306,6 +1306,11 @@ pub struct LevelMap {
     pub nodes: Vec<LevelMapNode>,
 }
 
+/// Project-local agent memory notes (stage 33). Stored in the project, never
+/// in the cloud; bounded and sanitized so imported projects cannot poison it.
+pub const MAX_AGENT_MEMORY_NOTES: usize = 20;
+pub const MAX_AGENT_MEMORY_CHARS: usize = 500;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {

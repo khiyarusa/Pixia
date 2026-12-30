@@ -498,6 +498,10 @@ pub enum Command {
     SetLevelMap {
         level_map: Option<LevelMap>,
     },
+    /// Replaces or wipes project-local assistant memory notes (stage 33).
+    SetAgentMemory {
+        notes: Vec<String>,
+    },
     AddDialogue {
         dialogue: Dialogue,
     },
@@ -1310,6 +1314,12 @@ impl Command {
                 }
                 project.level_map = level_map.clone();
             }
+            Self::SetAgentMemory { notes } => {
+                if project.agent_memory == *notes {
+                    return Err(CommandError::NoChange);
+                }
+                project.agent_memory = notes.clone();
+            }
             Self::AddDialogue { dialogue } => {
                 if dialogue.id.is_zero() {
                     return Err(CommandError::Validation(ValidationError::InvalidId(
@@ -1621,6 +1631,7 @@ impl IrCommand for Command {
             Self::SetNpc { .. } => "تنظیم گفت‌وگوی NPC".to_string(),
             Self::SetPersistence { .. } => "تنظیم ذخیرهٔ بازی".to_string(),
             Self::SetLevelMap { .. } => "تنظیم نقشهٔ مراحل".to_string(),
+            Self::SetAgentMemory { .. } => "تنظیم حافظهٔ دستیار".to_string(),
             Self::AddDialogue { dialogue } => format!("ساختن گفت‌وگو «{}»", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("برداشتن گفت‌وگوی «{}»", dialogue.name)
@@ -1708,6 +1719,7 @@ impl IrCommand for Command {
             Self::SetNpc { .. } => "Tune NPC dialogue".to_string(),
             Self::SetPersistence { .. } => "Tune game save options".to_string(),
             Self::SetLevelMap { .. } => "Tune level map".to_string(),
+            Self::SetAgentMemory { .. } => "Tune assistant memory".to_string(),
             Self::AddDialogue { dialogue } => format!("Create dialogue \"{}\"", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("Remove dialogue \"{}\"", dialogue.name)
@@ -2126,6 +2138,9 @@ impl IrCommand for Command {
             Self::SetLevelMap { .. } => Ok(Self::SetLevelMap {
                 level_map: before.level_map.clone(),
             }),
+            Self::SetAgentMemory { .. } => Ok(Self::SetAgentMemory {
+                notes: before.agent_memory.clone(),
+            }),
             Self::AddDialogue { dialogue } => Ok(Self::RemoveDialogue {
                 dialogue: dialogue.clone(),
                 restore_next_id: Some(before.next_id),
@@ -2445,6 +2460,9 @@ impl IrCommand for Command {
             }
             Self::SetLevelMap { .. } => {
                 vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("levelMap")]
+            }
+            Self::SetAgentMemory { .. } => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("agentMemory")]
             }
             Self::AddDialogue { dialogue } => {
                 vec![ChangeEvent::new(ChangeKind::DialogueAdded).on_dialogue(dialogue.id)]

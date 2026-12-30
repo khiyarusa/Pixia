@@ -187,7 +187,7 @@ fn story_commands_undo_redo_and_serialize_schema_15() {
     assert!(warnings.iter().any(|line| line.contains("dead end")));
     let text = serialize_project(bus.project()).unwrap();
     let parsed = deserialize_project(&text).unwrap();
-    assert_eq!(parsed.schema_version, 16);
+    assert_eq!(parsed.schema_version, 17);
     assert_eq!(parsed, *bus.project());
     assert_eq!(parsed.dialogues, vec![dialogue.clone()]);
     // Removing the dialogue restores next_id and leaves other tables intact.

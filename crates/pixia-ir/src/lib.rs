@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 16;
+pub const SCHEMA_VERSION: u32 = 17;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -157,6 +157,9 @@ pub struct Project {
     pub persistence: PersistenceSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_map: Option<LevelMap>,
+    /// User-editable local agent memory notes (stage 33).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agent_memory: Vec<String>,
 }
 
 fn is_default_difficulty(value: &f32) -> bool {
@@ -196,6 +199,7 @@ impl Project {
             items: Vec::new(),
             persistence: PersistenceSettings::default(),
             level_map: None,
+            agent_memory: Vec::new(),
         }
     }
 
@@ -257,6 +261,20 @@ impl Project {
             });
         }
 
+        if self.agent_memory.len() > MAX_AGENT_MEMORY_NOTES {
+            return Err(ValidationError::InvalidPersistence {
+                reason: "agent memory has too many notes (max 20)".to_string(),
+            });
+        }
+        for note in &self.agent_memory {
+            if note.chars().count() > MAX_AGENT_MEMORY_CHARS
+                || note.chars().any(|ch| ch.is_control())
+            {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: "agent memory note is too long or has control characters".to_string(),
+                });
+            }
+        }
         let mut seen_ids = BTreeSet::new();
         let mut max_id = 0_u64;
         let mut scene_ids = BTreeSet::new();

@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 16;
+export const IR_SCHEMA_VERSION = 17;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -768,6 +768,7 @@ export interface ProjectDto {
   items?: ItemDefDto[];
   persistence?: PersistenceSettingsDto;
   levelMap?: LevelMapDto | null;
+  agentMemory?: string[];
   difficulty?: number;
 }
 
@@ -826,6 +827,7 @@ export type CommandDto =
   | { type: 'setNpc'; entity: IdDto; npc: NpcDto }
   | { type: 'setPersistence'; settings: PersistenceSettingsDto }
   | { type: 'setLevelMap'; levelMap: LevelMapDto | null }
+  | { type: 'setAgentMemory'; notes: string[] }
   | { type: 'addDialogue'; dialogue: DialogueDto }
   | { type: 'removeDialogue'; dialogue: DialogueDto; restoreNextId?: number }
   | { type: 'setDialogue'; dialogue: DialogueDto }
@@ -1904,6 +1906,8 @@ export function isProjectDto(value: unknown): value is ProjectDto {
       (Array.isArray(value.items) && value.items.every(isItemDefDto))) &&
     (value.persistence === undefined || isPersistenceSettingsDto(value.persistence)) &&
     (value.levelMap === undefined || value.levelMap === null || isLevelMapDto(value.levelMap)) &&
+    (value.agentMemory === undefined ||
+      (Array.isArray(value.agentMemory) && value.agentMemory.every(isString))) &&
     (value.runnerChunks === undefined ||
       (Array.isArray(value.runnerChunks) &&
         value.runnerChunks.every(
@@ -2122,6 +2126,8 @@ export function isCommandDto(value: unknown): value is CommandDto {
       return isPersistenceSettingsDto(value.settings);
     case 'setLevelMap':
       return value.levelMap === null || isLevelMapDto(value.levelMap);
+    case 'setAgentMemory':
+      return Array.isArray(value.notes) && value.notes.every(isString);
     case 'addDialogue':
       return isDialogueDto(value.dialogue);
     case 'removeDialogue':
