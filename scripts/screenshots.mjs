@@ -7101,7 +7101,11 @@ game.on('start', (ctx: EventCtx): void => {
     );
     check(true, 'one-click optimizer fix flips mobile low-tier default back on');
 
-    // Weak-PC mode in editor preview simulates Low tier.
+    // Weak-PC mode in editor preview simulates Low tier (frozen deterministic frame for golden).
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+      window.__PIXIA_FREEZE_TICKS__ = 30;
+    });
     await page.locator('[data-section="mobile"]').click();
     await page.locator('[data-testid="play-btn"]').click();
     await page.waitForSelector('[data-testid="runtime-shell"]');
