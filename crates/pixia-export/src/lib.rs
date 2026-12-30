@@ -2330,6 +2330,7 @@ pub fn mod_template_json(project: &Project) -> Result<String, ExportError> {
     Ok(text)
 }
 
+#[allow(clippy::type_complexity)]
 pub fn build_mod_bundle(
     project: &Project,
 ) -> Result<(Vec<(String, Vec<u8>)>, Vec<u8>), ExportError> {
