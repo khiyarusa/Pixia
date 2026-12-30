@@ -255,10 +255,11 @@ export async function planAgentTool(
   tool: string,
   args: Record<string, unknown>,
   lang: string,
+  preset: 'careful' | 'balanced' | 'fast' = 'balanced',
 ): Promise<PlanResponse> {
   const started = typeof performance !== 'undefined' ? performance.now() : 0;
   const response = JSON.parse(
-    await wasmTextCall('pixia_agent_tool', { project, tool, args, lang }),
+    await wasmTextCall('pixia_agent_tool', { project, tool, args, lang, preset }),
   ) as PlanResponse;
   response.latencyMs =
     typeof performance !== 'undefined' ? Math.max(0, performance.now() - started) : 0;

@@ -6543,6 +6543,56 @@ game.on('start', (ctx: EventCtx): void => {
     await context.close();
   }
 
+  // ---- Stage 32: safety presets, audit log export/delete, red-team gate ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`agent32: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`agent32: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=platformer', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="ai"]').click();
+    await page.waitForSelector('[data-testid="agent-panel"]');
+    await page.locator('[data-testid="agent-settings-toggle"]').click();
+    await page.waitForSelector('[data-testid="agent-settings"]');
+    const presets = await page.locator('[data-testid="agent-preset"] option').count();
+    await page.locator('[data-testid="agent-preset"]').selectOption('careful');
+    check(presets === 3, `permission presets available (${presets}: careful/balanced/fast)`);
+    await page.locator('[data-testid="agent-settings-toggle"]').click();
+    await page.locator('[data-testid="agent-input"]').fill('یه سکو بساز');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false',
+      undefined,
+      { timeout: 20000 },
+    );
+    await page.locator('[data-testid="agent-log-toggle"]').click();
+    await page.waitForSelector('[data-testid="agent-log"]');
+    const beforeLog = await page.locator('[data-testid="agent-log"] li').count();
+    const logDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="agent-log-export"]').click();
+    const savedLog = '/tmp/opencode/pixia-agent-log.json';
+    await (await logDownload).saveAs(savedLog);
+    const exportedLog = JSON.parse(readFileSync(savedLog, 'utf8'));
+    await page.locator('[data-testid="agent-log-delete"]').click();
+    const afterDelete = await page.evaluate(
+      () => document.querySelectorAll('[data-testid="agent-log"] li').length,
+    );
+    check(
+      beforeLog >= 1 && Array.isArray(exportedLog.entries) && exportedLog.entries.length === beforeLog && afterDelete === 0,
+      `audit log exports JSON and deletes locally (${beforeLog} entries)`,
+    );
+    await context.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

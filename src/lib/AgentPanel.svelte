@@ -94,6 +94,7 @@
   let toolCount = $state(0);
   let toolSchema = $state(1);
   let contextChars = $state(0);
+  let preset = $state<'careful' | 'balanced' | 'fast'>('balanced');
 
   const reducedMotion = $derived(
     typeof window !== 'undefined' &&
@@ -226,6 +227,46 @@
     },
   } as const;
   const fixCopy = $derived(FIX_COPY[lang]);
+  const SAFETY_COPY = {
+    fa: {
+      preset: 'سطح اجازه',
+      careful: 'محتاط (همهٔ تغییرها تأیید می‌خوان)',
+      balanced: 'متعادل',
+      fast: 'سریع (فقط حذف/خروجی تأیید می‌خوان)',
+      exportLog: 'خروجی گزارش',
+      deleteLog: 'پاک کردن گزارش',
+      logExported: 'گزارش توی فایل ذخیره شد.',
+    },
+    en: {
+      preset: 'Permission preset',
+      careful: 'Careful (every change needs confirmation)',
+      balanced: 'Balanced',
+      fast: 'Fast (only delete/export need confirmation)',
+      exportLog: 'Export log',
+      deleteLog: 'Delete log',
+      logExported: 'Log downloaded.',
+    },
+  } as const;
+  const safetyCopy = $derived(SAFETY_COPY[lang]);
+
+  function exportAuditLog(): void {
+    const payload = JSON.stringify({ schemaVersion: 1, exportedAt: Date.now(), entries: logs }, null, 2);
+    const blob = new Blob([payload], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'pixia-agent-audit-log.json';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    notice = safetyCopy.logExported;
+  }
+
+  function deleteAuditLog(): void {
+    logs = [];
+    logSeq = 0;
+  }
 
   function reportLine(report: PlaytestReport): string {
     return `${report.ticks} ticks · ${report.coins.toFixed(1)} coins · scene ${report.activeScene + 1}${report.goalReached ? ' · goal' : ''}${report.passed ? ' · pass' : ' · fail'}`;
@@ -522,7 +563,7 @@
         let firstTool = true;
         for (const call of turn.toolCalls) {
           if (stopRequested) break;
-          const planned = await planAgentTool(current, call.tool, call.args, lang);
+          const planned = await planAgentTool(current, call.tool, call.args, lang, preset);
           if (!planned.ok) {
             const detail =
               (lang === 'fa' ? planned.errorInfo?.messageFa : planned.errorInfo?.messageEn) ??
@@ -685,6 +726,20 @@
 
   {#if settingsOpen}
     <div class="agent-settings" data-testid="agent-settings">
+      <label class="agent-field">
+        <span>{safetyCopy.preset}</span>
+        <select
+          data-testid="agent-preset"
+          value={preset}
+          onchange={(event) => {
+            preset = event.currentTarget.value as 'careful' | 'balanced' | 'fast';
+          }}
+        >
+          <option value="careful">{safetyCopy.careful}</option>
+          <option value="balanced">{safetyCopy.balanced}</option>
+          <option value="fast">{safetyCopy.fast}</option>
+        </select>
+      </label>
       <label class="agent-field">
         <span>{ui.providerUrl}</span>
         <input
@@ -914,6 +969,26 @@
     <summary data-testid="agent-log-toggle">
       {ui.log} ({logs.length})
     </summary>
+    <div class="agent-row">
+      <button
+        type="button"
+        class="agent-btn small"
+        data-testid="agent-log-export"
+        disabled={logs.length === 0}
+        onclick={exportAuditLog}
+      >
+        {safetyCopy.exportLog}
+      </button>
+      <button
+        type="button"
+        class="agent-btn small"
+        data-testid="agent-log-delete"
+        disabled={logs.length === 0}
+        onclick={deleteAuditLog}
+      >
+        {safetyCopy.deleteLog}
+      </button>
+    </div>
     {#if logs.length === 0}
       <p class="agent-note">{ui.logEmpty}</p>
     {:else}
