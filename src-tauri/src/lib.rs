@@ -5,6 +5,7 @@
 //! - Bridge messages are typed and versioned; heavy work lives in Rust core crates.
 //! - No secrets in the repository; the AI key is stored in the OS keyring.
 
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use pixia_commands::{
@@ -12,7 +13,7 @@ use pixia_commands::{
     CommandSession, CoreRequest, CoreResponse,
 };
 use pixia_ir::Project;
-use tauri::State;
+use tauri::{Manager, State};
 
 /// Desktop core session state (project + bounded history).
 #[derive(Default)]
@@ -107,6 +108,95 @@ fn ai_key_delete(provider: String) -> Result<(), String> {
     }
 }
 
+/// Validates one storage path segment (scope or save key). Only ASCII letters,
+/// digits, '-', '_' and '.' are accepted; no traversal is possible (stage 28).
+fn sanitize_save_part(part: &str) -> Result<String, String> {
+    let trimmed = part.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 96
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains("..")
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+    {
+        return Err("save key must be 1-96 letters, digits, '-', '_' or '.'".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn game_save_path(dir: &Path, scope: &str, key: &str) -> Result<PathBuf, String> {
+    let scope = sanitize_save_part(scope)?;
+    let key = sanitize_save_part(key)?;
+    Ok(dir.join(format!("{scope}__{key}.json")))
+}
+
+fn game_save_read_in(dir: &Path, scope: &str, key: &str) -> Result<Option<String>, String> {
+    let path = game_save_path(dir, scope, key)?;
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn game_save_write_in(dir: &Path, scope: &str, key: &str, content: &str) -> Result<(), String> {
+    let path = game_save_path(dir, scope, key)?;
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, content).map_err(|error| error.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|error| error.to_string())
+}
+
+fn game_save_remove_in(dir: &Path, scope: &str, key: &str) -> Result<(), String> {
+    let path = game_save_path(dir, scope, key)?;
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn game_saves_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| error.to_string())?
+        .join("game_saves");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    Ok(dir)
+}
+
+/// Desktop game-save transport: writes slot JSON files under the app config
+/// directory atomically. Serialization/versioning stays in the Rust runtime.
+#[tauri::command]
+fn game_save_write(
+    app: tauri::AppHandle,
+    scope: String,
+    key: String,
+    content: String,
+) -> Result<(), String> {
+    let dir = game_saves_dir(&app)?;
+    game_save_write_in(&dir, &scope, &key, &content)
+}
+
+#[tauri::command]
+fn game_save_read(
+    app: tauri::AppHandle,
+    scope: String,
+    key: String,
+) -> Result<Option<String>, String> {
+    let dir = game_saves_dir(&app)?;
+    game_save_read_in(&dir, &scope, &key)
+}
+
+#[tauri::command]
+fn game_save_remove(app: tauri::AppHandle, scope: String, key: String) -> Result<(), String> {
+    let dir = game_saves_dir(&app)?;
+    game_save_remove_in(&dir, &scope, &key)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -119,7 +209,10 @@ pub fn run() {
             core_call,
             ai_key_save,
             ai_key_get,
-            ai_key_delete
+            ai_key_delete,
+            game_save_write,
+            game_save_read,
+            game_save_remove
         ])
         .run(tauri::generate_context!())
         .expect("error while running Pixia");
@@ -205,5 +298,26 @@ mod tests {
             applied.snapshot.unwrap().project.scenes[0].layers[0].get_tile(2, 2),
             1
         );
+    }
+
+    #[test]
+    fn game_save_files_are_sandboxed_and_roundtrip() {
+        assert!(sanitize_save_part("").is_err());
+        assert!(sanitize_save_part("../etc").is_err());
+        assert!(sanitize_save_part("a/b").is_err());
+        assert!(sanitize_save_part("slot.1.bak").is_ok());
+        let dir = std::env::temp_dir().join(format!("pixia-save-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(game_save_read_in(&dir, "game", "slot.1").unwrap(), None);
+        game_save_write_in(&dir, "game", "slot.1", r#"{"saveVersion":2}"#).unwrap();
+        assert_eq!(
+            game_save_read_in(&dir, "game", "slot.1")
+                .unwrap()
+                .as_deref(),
+            Some(r#"{"saveVersion":2}"#)
+        );
+        game_save_remove_in(&dir, "game", "slot.1").unwrap();
+        assert_eq!(game_save_read_in(&dir, "game", "slot.1").unwrap(), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

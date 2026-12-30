@@ -6,7 +6,7 @@
   var B = window.__PIXIA_BUNDLE__;
   if (!B) return;
   var data = B.data;
-  var ABI = 16;
+  var ABI = 17;
   var SCRIPT_WORKER_SOURCE = /*__PIXIA_SCRIPT_WORKER__*/ '';
   var FIXED_DT = 1 / 60;
   var MAX_VERTICES = 16384;
@@ -44,6 +44,29 @@
       equipped: 'تجهیز شده',
       kinds: { consumable: 'مصرفی', equip: 'قابل تجهیز', key: 'کلید' },
       emptyBag: 'کیف خالیه؛ هنوز وسیله‌ای نداری.',
+      saves: 'ذخیره',
+      map: 'نقشهٔ مراحل',
+      saveHere: 'ذخیره کن',
+      load: 'بارگذاری',
+      exportSave: 'خروجی فایل',
+      importSave: 'آوردن فایل ذخیره',
+      emptySlot: 'این خانه خالیه؛ اول بازی رو ذخیره کن.',
+      savedMsg: 'بازی توی این خانه ذخیره شد.',
+      loadedMsg: 'بازی از همین جا ادامه پیدا کرد.',
+      migratedMsg: 'این ذخیره از نسخهٔ قدیمی‌تر بازی درست شد.',
+      corruptMsg: 'این فایل ذخیره خراب است.',
+      recoverBackupMsg: 'ذخیرهٔ خراب بود؛ نسخهٔ پشتیبان قبلی بارگذاری شد.',
+      recoverAutoMsg: 'ذخیرهٔ خراب بود؛ آخرین ذخیرهٔ خودکار بارگذاری شد.',
+      recoverOtherMsg: 'ذخیرهٔ خراب بود؛ از خانهٔ سالم دیگه‌ای ادامه دادیم.',
+      corruptLostMsg: 'ذخیره خراب بود و نسخهٔ سالمی پیدا نشد.',
+      saveFailMsg: 'ذخیره نشد؛ حافظهٔ مرورگر در دسترس نیست.',
+      importFailMsg: 'این فایل ذخیره خونده نشد؛ فایل خراب یا نسخهٔ ناشناسه.',
+      checkpoint: 'چک‌پوینت خودکار',
+      locked: 'قفله',
+      stars: 'ستاره',
+      legacy: 'ذخیرهٔ قدیمی',
+      close: 'بستن',
+      slotLabel: 'خانهٔ ذخیره',
     },
     en: {
       loading: 'Loading…',
@@ -76,6 +99,29 @@
       equipped: 'Equipped',
       kinds: { consumable: 'Consumable', equip: 'Equip', key: 'Key' },
       emptyBag: 'Your bag is empty — no items yet.',
+      saves: 'Saves',
+      map: 'Level map',
+      saveHere: 'Save here',
+      load: 'Load',
+      exportSave: 'Export file',
+      importSave: 'Import save file',
+      emptySlot: 'This slot is empty; save the game first.',
+      savedMsg: 'Game saved in this slot.',
+      loadedMsg: 'Game resumed from this slot.',
+      migratedMsg: 'This older save was upgraded to the current format.',
+      corruptMsg: 'This save file is corrupt.',
+      recoverBackupMsg: 'That save was corrupt; the previous backup was loaded.',
+      recoverAutoMsg: 'That save was corrupt; the last autosave checkpoint was loaded.',
+      recoverOtherMsg: 'That save was corrupt; we continued from another healthy slot.',
+      corruptLostMsg: 'The save was corrupt and no healthy copy was found.',
+      saveFailMsg: 'Could not save; browser storage is unavailable.',
+      importFailMsg: 'That save file could not be read; it is corrupt or from an unknown version.',
+      checkpoint: 'Autosave checkpoint',
+      locked: 'Locked',
+      stars: 'stars',
+      legacy: 'Old save',
+      close: 'Close',
+      slotLabel: 'Save slot',
     },
   };
   var lang = 'fa';
@@ -129,6 +175,28 @@
   root.appendChild(storyDialogue);
   root.appendChild(storyInventoryBtn);
   root.appendChild(storyInventory);
+  var LOCK_SVG = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg>';
+  var STAR_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z"/></svg>';
+  var SAVE_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
+  var MAP_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6.5 9 4l6 2.5L20 4v13.5L15 20l-6-2.5L4 20V6.5Z"/><path d="M9 4v13.5M15 6.5V20"/></svg>';
+  var saveTools = el('div', { class: 'export-tools', 'data-testid': 'runtime-tools' });
+  var saveToggleBtn = el('button', { class: 'export-tool-btn', type: 'button', 'data-testid': 'runtime-save-toggle' });
+  var mapToggleBtn = el('button', { class: 'export-tool-btn', type: 'button', 'data-testid': 'runtime-map-toggle' });
+  saveToggleBtn.innerHTML = SAVE_SVG + '<span>' + '</span>';
+  mapToggleBtn.innerHTML = MAP_SVG + '<span>' + '</span>';
+  saveTools.appendChild(saveToggleBtn);
+  saveTools.appendChild(mapToggleBtn);
+  var savePanel = el('div', { class: 'export-saves', 'data-testid': 'runtime-saves' });
+  var mapPanel = el('div', { class: 'export-map', 'data-testid': 'runtime-level-map' });
+  var importInput = el('input', { type: 'file', accept: '.json,application/json', 'data-testid': 'runtime-import-input' });
+  importInput.style.display = 'none';
+  root.appendChild(saveTools);
+  root.appendChild(savePanel);
+  root.appendChild(mapPanel);
+  root.appendChild(importInput);
+  saveTools.style.display = 'none';
+  savePanel.style.display = 'none';
+  mapPanel.style.display = 'none';
   storyQuests.style.display = 'none';
   storyPrompt.style.display = 'none';
   storyDialogue.style.display = 'none';
@@ -136,6 +204,7 @@
   storyInventory.style.display = 'none';
   hud.style.display = 'none';
   hint.style.display = 'none';
+  initSaveScope();
 
   /* ---------------- Direct-code scripts (sandboxed worker, stage 19) ---------------- */
   var SCRIPT_BUDGET_MS = 50;
@@ -470,6 +539,418 @@
     storyInventoryOpen = !storyInventoryOpen;
     renderStory(true);
   });
+  /* ---------------- Saves, checkpoints, persistent vars, level map (stage 28) ---------------- */
+  var saveMem = {};
+  var saveScope = '';
+  var savePanelOpen = false;
+  var mapPanelOpen = false;
+  var lastPersistJson = '';
+  var lastCheckpointSerial = 0;
+  var checkpointPending = false;
+  var saveMessage = '';
+  var saveMessageError = false;
+
+  function initSaveScope() {
+    var name = String(data.projectName || data.name || 'pixia');
+    var hash = 2166136261;
+    for (var i = 0; i < name.length; i += 1) {
+      hash ^= name.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    saveScope = 'game-' + ((hash >>> 0).toString(16));
+  }
+  function gameKey(part) { return 'pixia.game.' + saveScope + '.' + part; }
+  function saveRead(part) {
+    var key = gameKey(part);
+    try {
+      var value = window.localStorage.getItem(key);
+      if (value !== null) return value;
+    } catch (e) { /* fall through to memory */ }
+    return Object.prototype.hasOwnProperty.call(saveMem, key) ? saveMem[key] : null;
+  }
+  function saveWrite(part, value) {
+    var key = gameKey(part);
+    saveMem[key] = value;
+    try { window.localStorage.setItem(key, value); } catch (e) { /* session-only fallback */ }
+    return true;
+  }
+  function saveSlotCount() {
+    var p = data.persistence || {};
+    var n = Number(p.saveSlots || 3);
+    return Math.max(1, Math.min(5, Math.floor(n)));
+  }
+  function writeSlot(slot, raw) {
+    var key = 'slot.' + slot;
+    var old = saveRead(key);
+    if (old && old !== raw) saveWrite(key + '.bak', old);
+    return saveWrite(key, raw);
+  }
+  function wasmSaveImport(text) {
+    if (!wasm || !wasm.pixia_runtime_save_import) return 0;
+    try {
+      var bytes = new TextEncoder().encode(text);
+      var ptr = wasm.pixia_alloc(bytes.length);
+      new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+      return wasm.pixia_runtime_save_import(ptr, bytes.length);
+    } catch (e) { return 0; }
+  }
+  function wasmSaveExport(slot, checkpoint) {
+    if (!wasm || !wasm.pixia_runtime_save_export) return '';
+    try {
+      var meta = JSON.stringify({ slot: slot, timestampMs: Date.now(), thumbnail: null, checkpoint: !!checkpoint });
+      var bytes = new TextEncoder().encode(meta);
+      var ptr = wasm.pixia_alloc(bytes.length);
+      new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+      var out = wasm.pixia_runtime_save_export(ptr, bytes.length);
+      if (!out) return '';
+      var view = new DataView(wasm.memory.buffer);
+      var len = view.getUint32(out, true);
+      var text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, out + 4, len));
+      wasm.pixia_runtime_story_free(out, 4 + len);
+      return text;
+    } catch (e) { return ''; }
+  }
+  function saveMeta(raw) {
+    try {
+      var v = JSON.parse(raw);
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
+      var version = typeof v.saveVersion === 'number' ? v.saveVersion : 1;
+      if (version !== 1 && version !== 2) return null;
+      return {
+        saveVersion: version,
+        slot: typeof v.slot === 'number' ? v.slot : 0,
+        timestampMs: typeof v.timestampMs === 'number' ? v.timestampMs : 0,
+        sceneName: typeof v.sceneName === 'string' ? v.sceneName : '',
+        checkpoint: v.checkpoint === true
+      };
+    } catch (e) { return null; }
+  }
+  function formatSaveTime(ms) {
+    if (!isFinite(ms) || ms <= 0) return '—';
+    try {
+      return new Intl.DateTimeFormat(lang === 'fa' ? 'fa-IR' : 'en-US', {
+        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
+      }).format(new Date(ms));
+    } catch (e) { return '—'; }
+  }
+  function faNum(value) {
+    if (lang !== 'fa') return String(value);
+    return String(value).replace(/[0-9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[Number(d)]; });
+  }
+  function syncAfterSaveLoad() {
+    if (!wasm || !renderer) return;
+    var active = wasm.pixia_runtime_active_scene ? wasm.pixia_runtime_active_scene() : 0;
+    if (renderer.sceneIndex !== active) renderer.setScene(active);
+    lastScene = active;
+    readState();
+    prev.set(current);
+    resetCamera();
+    syncCamera(0);
+    lastCoin = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
+    root.setAttribute('data-goal', 'false');
+    ui.settingsOpen = false;
+    uiSync();
+    syncPersistProfile();
+    updateStats();
+    refreshStory();
+  }
+  function syncPersistProfile() {
+    if (!wasm || !wasm.pixia_runtime_persistent_vars_json) return;
+    try {
+      var json = readWasmJson(wasm.pixia_runtime_persistent_vars_json, wasm.pixia_runtime_story_free);
+      if (json && json !== lastPersistJson) {
+        lastPersistJson = json;
+        saveWrite('persist', json);
+      }
+    } catch (e) { /* best effort */ }
+  }
+  function loadPersistProfile() {
+    lastPersistJson = '';
+    if (!wasm || !wasm.pixia_runtime_persistent_vars_load) return;
+    var raw = saveRead('persist');
+    if (!raw) return;
+    try {
+      var bytes = new TextEncoder().encode(raw);
+      var ptr = wasm.pixia_alloc(bytes.length);
+      new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+      wasm.pixia_runtime_persistent_vars_load(ptr, bytes.length);
+    } catch (e) { /* ignore corrupt profile */ }
+  }
+  function setSaveMessage(message, isError) {
+    saveMessage = message || '';
+    saveMessageError = !!isError;
+  }
+  function loadSlotWithRecovery(slot) {
+    var primary = saveRead('slot.' + slot);
+    if (primary === null) return { ok: false, source: 'empty' };
+    var code = wasmSaveImport(primary);
+    if (code !== 0) return { ok: true, source: 'slot', migrated: code === 2 };
+    var backup = saveRead('slot.' + slot + '.bak');
+    if (backup !== null) {
+      code = wasmSaveImport(backup);
+      if (code !== 0) {
+        saveWrite('slot.' + slot, backup);
+        return { ok: true, source: 'backup', migrated: code === 2 };
+      }
+    }
+    var auto = saveRead('autosave');
+    if (auto !== null) {
+      code = wasmSaveImport(auto);
+      if (code !== 0) return { ok: true, source: 'autosave', migrated: code === 2 };
+    }
+    var count = saveSlotCount();
+    for (var other = 1; other <= count; other += 1) {
+      if (other === slot) continue;
+      var raw = saveRead('slot.' + other);
+      if (raw === null) continue;
+      code = wasmSaveImport(raw);
+      if (code !== 0) return { ok: true, source: 'other', migrated: code === 2, slot: other };
+    }
+    return { ok: false, source: 'corrupt' };
+  }
+  function saveToSlot(slot) {
+    if (!wasm || state !== 'play') return;
+    var raw = wasmSaveExport(slot, false);
+    if (!raw) { setSaveMessage(tr().saveFailMsg, true); renderSavePanel(); return; }
+    writeSlot(slot, raw);
+    setSaveMessage(tr().savedMsg, false);
+    syncPersistProfile();
+    renderSavePanel();
+  }
+  function loadFromSlot(slot) {
+    if (!wasm || state !== 'play') return;
+    var result = loadSlotWithRecovery(slot);
+    if (!result.ok) {
+      setSaveMessage(result.source === 'empty' ? tr().emptySlot : tr().corruptLostMsg, true);
+      renderSavePanel();
+      return;
+    }
+    if (result.source === 'slot') setSaveMessage(result.migrated ? tr().migratedMsg : tr().loadedMsg, false);
+    else if (result.source === 'backup') setSaveMessage(tr().recoverBackupMsg, false);
+    else if (result.source === 'autosave') setSaveMessage(tr().recoverAutoMsg, false);
+    else setSaveMessage(tr().recoverOtherMsg, false);
+    syncAfterSaveLoad();
+    renderSavePanel();
+  }
+  function loadAutosave() {
+    if (!wasm || state !== 'play') return;
+    var raw = saveRead('autosave');
+    if (!raw) { setSaveMessage(tr().emptySlot, true); renderSavePanel(); return; }
+    var code = wasmSaveImport(raw);
+    if (code === 0) { setSaveMessage(tr().corruptLostMsg, true); renderSavePanel(); return; }
+    setSaveMessage(code === 2 ? tr().migratedMsg : tr().loadedMsg, false);
+    syncAfterSaveLoad();
+    renderSavePanel();
+  }
+  function exportSaveFile(slot) {
+    var raw = saveRead('slot.' + slot);
+    if (!raw) { setSaveMessage(tr().emptySlot, true); renderSavePanel(); return; }
+    try {
+      var blob = new Blob([raw], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'pixia-save-' + slot + '.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    } catch (e) { setSaveMessage(tr().saveFailMsg, true); renderSavePanel(); }
+  }
+  function openImportPicker() { importInput.value = ''; importInput.click(); }
+  importInput.addEventListener('change', function () {
+    var file = importInput.files && importInput.files[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { setSaveMessage(tr().importFailMsg, true); renderSavePanel(); return; }
+    file.text().then(function (text) {
+      var code = wasmSaveImport(text);
+      if (code === 0) { setSaveMessage(tr().importFailMsg, true); renderSavePanel(); return; }
+      var target = 1;
+      for (var s = 1; s <= saveSlotCount(); s += 1) {
+        if (saveRead('slot.' + s) === null) { target = s; break; }
+      }
+      writeSlot(target, text);
+      setSaveMessage(code === 2 ? tr().migratedMsg : tr().loadedMsg, false);
+      syncAfterSaveLoad();
+      renderSavePanel();
+    }).catch(function () {
+      setSaveMessage(tr().importFailMsg, true);
+      renderSavePanel();
+    });
+  });
+  function queueCheckpointAutosave() {
+    var p = data.persistence || {};
+    if (checkpointPending || p.autosaveCheckpoints === false || state !== 'play') return;
+    checkpointPending = true;
+    window.setTimeout(function () {
+      checkpointPending = false;
+      if (!wasm || state !== 'play') return;
+      var raw = wasmSaveExport(0, true);
+      if (raw) saveWrite('autosave', raw);
+      if (savePanelOpen) renderSavePanel();
+    }, 0);
+  }
+  function makeButton(className, testId, label, handler) {
+    var btn = el('button', { type: 'button', class: className, 'data-testid': testId }, label);
+    btn.addEventListener('click', function (event) { event.stopPropagation(); handler(); });
+    return btn;
+  }
+  function renderSavePanel() {
+    savePanel.innerHTML = '';
+    savePanel.style.display = savePanelOpen ? 'flex' : 'none';
+    savePanel.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    savePanel.setAttribute('data-open', savePanelOpen ? 'true' : 'false');
+    if (!savePanelOpen) return;
+    var head = el('div', { class: 'export-saves-head' });
+    head.appendChild(el('strong', null, tr().saves));
+    head.appendChild(makeButton('export-panel-close', 'runtime-save-close', tr().close, function () {
+      savePanelOpen = false; renderSavePanel();
+    }));
+    savePanel.appendChild(head);
+    if (saveMessage) {
+      savePanel.appendChild(el('p', { class: 'export-save-msg' + (saveMessageError ? ' error' : ''), 'data-testid': 'runtime-save-message' }, saveMessage));
+    }
+    var auto = saveRead('autosave');
+    var autoMeta = auto ? saveMeta(auto) : null;
+    if (auto) {
+      var autoCard = el('div', { class: 'export-save-card autosave', 'data-testid': 'runtime-autosave-card' });
+      var autoInfo = el('span', { class: 'export-save-info' });
+      autoInfo.appendChild(el('strong', null, tr().checkpoint));
+      autoInfo.appendChild(el('em', null, (autoMeta && (autoMeta.sceneName || tr().legacy)) || tr().legacy));
+      autoInfo.appendChild(el('small', null, formatSaveTime(autoMeta ? autoMeta.timestampMs : 0)));
+      autoCard.appendChild(autoInfo);
+      autoCard.appendChild(makeButton('export-save-action primary', 'runtime-autosave-load', tr().load, loadAutosave));
+      savePanel.appendChild(autoCard);
+    }
+    var count = saveSlotCount();
+    for (var slot = 1; slot <= count; slot += 1) {
+      var raw = saveRead('slot.' + slot);
+      var meta = raw ? saveMeta(raw) : null;
+      var corrupt = raw !== null && meta === null;
+      var card = el('div', {
+        class: 'export-save-card' + (corrupt ? ' corrupt' : ''),
+        'data-testid': 'runtime-save-slot-' + slot,
+        'data-empty': raw === null ? 'true' : 'false',
+        'data-corrupt': corrupt ? 'true' : 'false'
+      });
+      var info = el('span', { class: 'export-save-info' });
+      info.appendChild(el('strong', null, tr().slotLabel + ' ' + faNum(slot)));
+      if (corrupt) info.appendChild(el('em', { class: 'bad' }, tr().corruptMsg));
+      else if (meta) {
+        info.appendChild(el('em', null, meta.sceneName || tr().legacy));
+        info.appendChild(el('small', null, formatSaveTime(meta.timestampMs) + (meta.saveVersion === 1 ? ' · ' + tr().legacy : '')));
+      } else info.appendChild(el('em', null, tr().emptySlot));
+      card.appendChild(info);
+      var actions = el('span', { class: 'export-save-actions' });
+      actions.appendChild(makeButton('export-save-action primary', 'runtime-save-slot-btn-' + slot, tr().saveHere, function (s) { return function () { saveToSlot(s); }; }(slot)));
+      var loadBtn = makeButton('export-save-action', 'runtime-load-slot-' + slot, tr().load, function (s) { return function () { loadFromSlot(s); }; }(slot));
+      if (raw === null) loadBtn.disabled = true;
+      actions.appendChild(loadBtn);
+      var exportBtn = makeButton('export-save-action', 'runtime-export-slot-' + slot, tr().exportSave, function (s) { return function () { exportSaveFile(s); }; }(slot));
+      if (raw === null) exportBtn.disabled = true;
+      actions.appendChild(exportBtn);
+      card.appendChild(actions);
+      savePanel.appendChild(card);
+    }
+    var importBtn = makeButton('export-import-btn', 'runtime-import-btn', tr().importSave, openImportPicker);
+    savePanel.appendChild(importBtn);
+  }
+  function levelMapData() {
+    return data.levelMap && data.levelMap.nodes && data.levelMap.nodes.length ? data.levelMap : null;
+  }
+  function variableValueById(id) {
+    if (id === null || id === undefined || !wasm) return 0;
+    for (var i = 0; i < data.variables.length; i += 1) {
+      if (data.variables[i].id === id) return wasm.pixia_runtime_variable_value(i);
+    }
+    return 0;
+  }
+  function nodeUnlocked(node) {
+    if (node.unlockVariable === null || node.unlockVariable === undefined) return true;
+    return variableValueById(node.unlockVariable) >= 1;
+  }
+  function nodeStars(node) {
+    if (node.starsVariable === null || node.starsVariable === undefined) return 0;
+    return Math.max(0, Math.min(3, Math.round(variableValueById(node.starsVariable))));
+  }
+  function openSceneFromMap(sceneId) {
+    if (!wasm || !wasm.pixia_runtime_start_scene) return;
+    if (wasm.pixia_runtime_start_scene(sceneId)) {
+      mapPanelOpen = false;
+      renderMapPanel();
+      syncAfterSaveLoad();
+    }
+  }
+  function renderMapPanel() {
+    mapPanel.innerHTML = '';
+    mapPanel.style.display = mapPanelOpen ? 'flex' : 'none';
+    mapPanel.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    if (!mapPanelOpen) return;
+    var lm = levelMapData();
+    if (!lm) { mapPanelOpen = false; mapPanel.style.display = 'none'; return; }
+    var head = el('div', { class: 'export-saves-head' });
+    head.appendChild(el('strong', null, lang === 'fa' ? lm.titleFa : lm.titleEn));
+    head.appendChild(makeButton('export-panel-close', 'runtime-map-close', tr().close, function () {
+      mapPanelOpen = false; renderMapPanel();
+    }));
+    mapPanel.appendChild(head);
+    var grid = el('div', { class: 'export-level-grid' });
+    for (var i = 0; i < lm.nodes.length; i += 1) {
+      var node = lm.nodes[i];
+      var unlocked = nodeUnlocked(node);
+      var stars = nodeStars(node);
+      var card = el('button', {
+        type: 'button',
+        class: 'export-level-card ' + (unlocked ? 'open' : 'locked'),
+        'data-testid': 'runtime-level-node-' + i,
+        'data-locked': unlocked ? 'false' : 'true',
+        'data-stars': String(stars)
+      });
+      card.disabled = !unlocked;
+      var art = el('span', { class: 'export-level-art' });
+      art.appendChild(el('span', { class: 'export-level-num' }, faNum(i + 1)));
+      if (!unlocked) art.appendChild(el('span', { class: 'export-level-lock' }, LOCK_SVG + ' ' + tr().locked));
+      card.appendChild(art);
+      card.appendChild(el('span', { class: 'export-level-name' }, lang === 'fa' ? node.titleFa : node.titleEn));
+      var row = el('span', { class: 'export-level-stars' });
+      for (var st = 0; st < 3; st += 1) {
+        row.appendChild(el('span', { class: 'export-level-star' + (st < stars ? ' on' : '') }, STAR_SVG));
+      }
+      card.appendChild(row);
+      (function (sceneId) {
+        card.addEventListener('click', function () { openSceneFromMap(sceneId); });
+      })(node.scene);
+      grid.appendChild(card);
+    }
+    mapPanel.appendChild(grid);
+  }
+  function syncSaveTools() {
+    var playing = state === 'play' && !!wasm;
+    saveTools.style.display = playing ? 'flex' : 'none';
+    saveTools.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    saveToggleBtn.querySelector('span').textContent = tr().saves;
+    mapToggleBtn.querySelector('span').textContent = tr().map;
+    mapToggleBtn.style.display = levelMapData() ? 'inline-flex' : 'none';
+    if (!playing) {
+      if (savePanelOpen) { savePanelOpen = false; renderSavePanel(); }
+      if (mapPanelOpen) { mapPanelOpen = false; renderMapPanel(); }
+    }
+  }
+  saveToggleBtn.addEventListener('click', function () {
+    savePanelOpen = !savePanelOpen;
+    mapPanelOpen = false;
+    saveMessage = '';
+    saveMessageError = false;
+    renderMapPanel();
+    renderSavePanel();
+  });
+  mapToggleBtn.addEventListener('click', function () {
+    mapPanelOpen = !mapPanelOpen;
+    savePanelOpen = false;
+    renderSavePanel();
+    renderMapPanel();
+  });
+
   function renderScriptError() {
     if (!scriptError) { scriptErrorEl.style.display = 'none'; return; }
     var fa = lang === 'fa';
@@ -623,6 +1104,9 @@
     if (loadingText) loadingText.textContent = tr().loading;
     if (typeof renderScriptError === 'function') renderScriptError();
     if (typeof renderScriptConsole === 'function') renderScriptConsole();
+    if (typeof syncSaveTools === 'function') syncSaveTools();
+    if (typeof renderSavePanel === 'function' && savePanelOpen) renderSavePanel();
+    if (typeof renderMapPanel === 'function' && mapPanelOpen) renderMapPanel();
   }
   langBtn.addEventListener('click', function () {
     lang = lang === 'fa' ? 'en' : 'fa';
@@ -1253,6 +1737,8 @@
     lastSceneMusicClip = null;
     lastScene = -1;
     accumulator = 0;
+    loadPersistProfile();
+    lastCheckpointSerial = 0;
   }
   function syncAnimations() {
     if (!wasm || !renderer || !wasm.pixia_runtime_animation_count) return;
@@ -1685,6 +2171,26 @@
         } else {
           storyInteract();
         }
+      } else if (e.code === 'KeyM' && levelMapData()) {
+        e.preventDefault();
+        mapPanelOpen = !mapPanelOpen;
+        savePanelOpen = false;
+        renderSavePanel();
+        renderMapPanel();
+      } else if (e.code === 'KeyO') {
+        e.preventDefault();
+        savePanelOpen = !savePanelOpen;
+        mapPanelOpen = false;
+        saveMessage = '';
+        saveMessageError = false;
+        renderMapPanel();
+        renderSavePanel();
+      } else if (e.code === 'Escape' && (savePanelOpen || mapPanelOpen)) {
+        e.preventDefault();
+        savePanelOpen = false;
+        mapPanelOpen = false;
+        renderSavePanel();
+        renderMapPanel();
       } else if (e.code === 'Escape' && storyState.dialogue) {
         e.preventDefault();
         storyClose();
@@ -1808,9 +2314,14 @@
     root.setAttribute('data-particle-count', String(wasm.pixia_runtime_particle_count ? wasm.pixia_runtime_particle_count() : 0));
     root.setAttribute('data-hit-stop', String(wasm.pixia_runtime_hit_stop_ticks ? wasm.pixia_runtime_hit_stop_ticks() : 0));
     root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
+    root.setAttribute('data-checkpoint-serial', String(wasm.pixia_runtime_checkpoint_serial ? wasm.pixia_runtime_checkpoint_serial() : 0));
+    root.setAttribute('data-save-open', savePanelOpen ? 'true' : 'false');
+    root.setAttribute('data-map-open', mapPanelOpen ? 'true' : 'false');
     updateAudioDebug();
     updateHud();
     refreshStory();
+    syncPersistProfile();
+    syncSaveTools();
   }
 
   /* ---------------- Data-driven UI screens (stage 17) ---------------- */
@@ -2259,6 +2770,8 @@
     ui.phase = 'play';
     ui.settingsOpen = false;
     uiResetKey();
+    storySignature = '';
+    refreshStory();
     audioUnlock();
     var active = wasm && wasm.pixia_runtime_active_scene ? wasm.pixia_runtime_active_scene() : 0;
     if (renderer.sceneIndex !== active) renderer.setScene(active);
@@ -2288,6 +2801,8 @@
     resetAudioPlayback();
     resetCamera();
     uiResetKey();
+    storySignature = '';
+    refreshStory();
     uiSync();
     startLoop();
     refreshStory();
@@ -2320,6 +2835,13 @@
       steps += 1;
     }
     if (accumulator > FIXED_DT * 5) accumulator = 0;
+    if (wasm.pixia_runtime_checkpoint_serial && state === 'play') {
+      var serial = wasm.pixia_runtime_checkpoint_serial();
+      if (serial > lastCheckpointSerial) {
+        lastCheckpointSerial = serial;
+        queueCheckpointAutosave();
+      }
+    }
     var sceneIdx = wasm.pixia_runtime_active_scene();
     if (sceneIdx !== lastScene) {
       lastScene = sceneIdx;
@@ -2423,6 +2945,7 @@
       uiResetKey();
       uiSync();
       uiLayout();
+      updateStats();
     } catch (err) {
       var loadingEl = document.getElementById('loading-screen');
       if (loadingEl) {

@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 15,
+  "schemaVersion": 16,
   "pixiaVersion": "0.1.0",
   "gameApiVersion": 1,
   "name": "Crate Puzzle",
@@ -10354,7 +10354,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 22,
@@ -10365,7 +10366,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 23,
@@ -10376,7 +10378,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 24,
@@ -10387,7 +10390,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 25,
@@ -10398,7 +10402,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 26,
@@ -10409,7 +10414,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 27,
@@ -10420,7 +10426,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 28,
@@ -10431,7 +10438,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 29,
@@ -10442,7 +10450,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     },
     {
       "id": 30,
@@ -10453,7 +10462,8 @@
       "value": {
         "type": "number",
         "value": 0.0
-      }
+      },
+      "persistent": true
     }
   ],
   "behaviours": [
@@ -11344,5 +11354,80 @@
         }
       ]
     }
-  ]
+  ],
+  "levelMap": {
+    "titleFa": "نقشهٔ مراحل",
+    "titleEn": "Level map",
+    "nodes": [
+      {
+        "scene": 31,
+        "titleFa": "سطح ۱",
+        "titleEn": "Level 1",
+        "starsVariable": 21
+      },
+      {
+        "scene": 35,
+        "titleFa": "سطح ۲",
+        "titleEn": "Level 2",
+        "unlockVariable": 21,
+        "starsVariable": 22
+      },
+      {
+        "scene": 39,
+        "titleFa": "سطح ۳",
+        "titleEn": "Level 3",
+        "unlockVariable": 22,
+        "starsVariable": 23
+      },
+      {
+        "scene": 44,
+        "titleFa": "سطح ۴",
+        "titleEn": "Level 4",
+        "unlockVariable": 23,
+        "starsVariable": 24
+      },
+      {
+        "scene": 48,
+        "titleFa": "سطح ۵",
+        "titleEn": "Level 5",
+        "unlockVariable": 24,
+        "starsVariable": 25
+      },
+      {
+        "scene": 53,
+        "titleFa": "سطح ۶",
+        "titleEn": "Level 6",
+        "unlockVariable": 25,
+        "starsVariable": 26
+      },
+      {
+        "scene": 58,
+        "titleFa": "سطح ۷",
+        "titleEn": "Level 7",
+        "unlockVariable": 26,
+        "starsVariable": 27
+      },
+      {
+        "scene": 63,
+        "titleFa": "سطح ۸",
+        "titleEn": "Level 8",
+        "unlockVariable": 27,
+        "starsVariable": 28
+      },
+      {
+        "scene": 69,
+        "titleFa": "سطح ۹",
+        "titleEn": "Level 9",
+        "unlockVariable": 28,
+        "starsVariable": 29
+      },
+      {
+        "scene": 75,
+        "titleFa": "سطح ۱۰",
+        "titleEn": "Level 10",
+        "unlockVariable": 29,
+        "starsVariable": 30
+      }
+    ]
+  }
 }

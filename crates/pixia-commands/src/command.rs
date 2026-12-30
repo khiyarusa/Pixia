@@ -1,9 +1,9 @@
 use pixia_ir::{
     AiWaypoint, Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
     BossPhase, CameraSettings, Component, ComponentKind, Dialogue, EnemyAi, Entity, FieldError,
-    FieldValue, Id, ItemDef, Npc, ParticleEmitter, Project, Quest, Scene, StateMachine, TileCell,
-    TileLayer, TileProperties, TilePropertiesEntry, Transform, UiScreen, ValidationError, Variable,
-    WeatherSettings,
+    FieldValue, Id, ItemDef, LevelMap, Npc, ParticleEmitter, PersistenceSettings, Project, Quest,
+    Scene, StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry, Transform,
+    UiScreen, ValidationError, Variable, WeatherSettings,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -489,6 +489,14 @@ pub enum Command {
     SetNpc {
         entity: Id,
         npc: Npc,
+    },
+    /// Replaces player-facing save system options (stage 28).
+    SetPersistence {
+        settings: PersistenceSettings,
+    },
+    /// Replaces or clears the level map screen template (stage 28).
+    SetLevelMap {
+        level_map: Option<LevelMap>,
     },
     AddDialogue {
         dialogue: Dialogue,
@@ -1286,6 +1294,18 @@ impl Command {
                 }
                 *current = npc.clone();
             }
+            Self::SetPersistence { settings } => {
+                if project.persistence == *settings {
+                    return Err(CommandError::NoChange);
+                }
+                project.persistence = settings.clone();
+            }
+            Self::SetLevelMap { level_map } => {
+                if project.level_map == *level_map {
+                    return Err(CommandError::NoChange);
+                }
+                project.level_map = level_map.clone();
+            }
             Self::AddDialogue { dialogue } => {
                 if dialogue.id.is_zero() {
                     return Err(CommandError::Validation(ValidationError::InvalidId(
@@ -1595,6 +1615,8 @@ impl IrCommand for Command {
             Self::SetParticleEmitter { .. } => "تنظیم ذره‌ساز".to_string(),
             Self::SetSceneWeather { .. } => "تنظیم آب‌وهوای صحنه".to_string(),
             Self::SetNpc { .. } => "تنظیم گفت‌وگوی NPC".to_string(),
+            Self::SetPersistence { .. } => "تنظیم ذخیرهٔ بازی".to_string(),
+            Self::SetLevelMap { .. } => "تنظیم نقشهٔ مراحل".to_string(),
             Self::AddDialogue { dialogue } => format!("ساختن گفت‌وگو «{}»", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("برداشتن گفت‌وگوی «{}»", dialogue.name)
@@ -1680,6 +1702,8 @@ impl IrCommand for Command {
             Self::SetParticleEmitter { .. } => "Tune particle emitter".to_string(),
             Self::SetSceneWeather { .. } => "Adjust scene weather".to_string(),
             Self::SetNpc { .. } => "Tune NPC dialogue".to_string(),
+            Self::SetPersistence { .. } => "Tune game save options".to_string(),
+            Self::SetLevelMap { .. } => "Tune level map".to_string(),
             Self::AddDialogue { dialogue } => format!("Create dialogue \"{}\"", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("Remove dialogue \"{}\"", dialogue.name)
@@ -2092,6 +2116,12 @@ impl IrCommand for Command {
                     npc: old,
                 })
             }
+            Self::SetPersistence { .. } => Ok(Self::SetPersistence {
+                settings: before.persistence.clone(),
+            }),
+            Self::SetLevelMap { .. } => Ok(Self::SetLevelMap {
+                level_map: before.level_map.clone(),
+            }),
             Self::AddDialogue { dialogue } => Ok(Self::RemoveDialogue {
                 dialogue: dialogue.clone(),
                 restore_next_id: Some(before.next_id),
@@ -2405,6 +2435,12 @@ impl IrCommand for Command {
                     event = event.in_scene(after.scenes[si].id);
                 }
                 vec![event]
+            }
+            Self::SetPersistence { .. } => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("persistence")]
+            }
+            Self::SetLevelMap { .. } => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("levelMap")]
             }
             Self::AddDialogue { dialogue } => {
                 vec![ChangeEvent::new(ChangeKind::DialogueAdded).on_dialogue(dialogue.id)]

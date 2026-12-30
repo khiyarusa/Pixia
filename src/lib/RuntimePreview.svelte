@@ -1,7 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { COPY, type Lang } from './i18n';
-  import type { ProjectDto, StoryStateDto } from './bridge';
+  import type { GameSaveMeta, ProjectDto, StoryStateDto } from './bridge';
+  import { GameSaveStore, createSaveBackend, readSaveMeta, type SaveSlotView } from './saveStore';
   import Icon from './Icon.svelte';
   import { assetUrl, loadAssetImages } from './assets';
   import { projectClipResolver } from './audio';
@@ -25,6 +26,59 @@
   let { lang, project, onToggleLang = undefined }: Props = $props();
   const t = $derived(COPY[lang].editor);
   const storyCopy = $derived(COPY[lang].editor.storyUi);
+  const SAVE_COPY = {
+    fa: {
+      runtimeTitle: 'ذخیره و بارگذاری',
+      runtimeSlots: 'خانهٔ ذخیره',
+      runtimeMapToggle: 'نقشهٔ مراحل',
+      runtimeSave: 'ذخیره کن',
+      runtimeLoad: 'بارگذاری',
+      runtimeExport: 'خروجی فایل',
+      runtimeImport: 'آوردن فایل ذخیره',
+      runtimeEmpty: 'این خانه خالیه؛ اول بازی رو ذخیره کن.',
+      runtimeSaved: 'بازی توی این خانه ذخیره شد.',
+      runtimeLoaded: 'بازی از همین جا ادامه پیدا کرد.',
+      runtimeMigrated: 'این ذخیره از نسخهٔ قدیمی‌تر بازی درست شد.',
+      runtimeCorrupt: 'این فایل ذخیره خراب است.',
+      runtimeRecoveredBackup: 'ذخیرهٔ خراب بود؛ نسخهٔ پشتیبان قبلی بارگذاری شد.',
+      runtimeRecoveredAutosave: 'ذخیرهٔ خراب بود؛ آخرین ذخیرهٔ خودکار بارگذاری شد.',
+      runtimeRecoveredOther: 'ذخیرهٔ خراب بود؛ از خانهٔ سالم دیگه‌ای ادامه دادیم.',
+      runtimeCorruptLost: 'ذخیره خراب بود و نسخهٔ سالمی پیدا نشد.',
+      runtimeSaveFailed: 'ذخیره نشد؛ حافظهٔ مرورگر پر است یا در دسترس نیست.',
+      runtimeImportFailed: 'این فایل ذخیره خونده نشد؛ فایل خراب یا نسخهٔ ناشناسه.',
+      runtimeCheckpoint: 'چک‌پوینت خودکار',
+      runtimeClose: 'بستن',
+      runtimeLocked: 'قفله',
+      runtimeStars: 'ستاره',
+      runtimeLegacy: 'ذخیرهٔ قدیمی',
+    },
+    en: {
+      runtimeTitle: 'Save and load',
+      runtimeSlots: 'Save slot',
+      runtimeMapToggle: 'Level map',
+      runtimeSave: 'Save here',
+      runtimeLoad: 'Load',
+      runtimeExport: 'Export file',
+      runtimeImport: 'Import save file',
+      runtimeEmpty: 'This slot is empty; save the game first.',
+      runtimeSaved: 'Game saved in this slot.',
+      runtimeLoaded: 'Game resumed from this slot.',
+      runtimeMigrated: 'This older save was upgraded to the current format.',
+      runtimeCorrupt: 'This save file is corrupt.',
+      runtimeRecoveredBackup: 'That save was corrupt; the previous backup was loaded.',
+      runtimeRecoveredAutosave: 'That save was corrupt; the last autosave checkpoint was loaded.',
+      runtimeRecoveredOther: 'That save was corrupt; we continued from another healthy slot.',
+      runtimeCorruptLost: 'The save was corrupt and no healthy copy was found.',
+      runtimeSaveFailed: 'Could not save; browser storage is full or unavailable.',
+      runtimeImportFailed: 'That save file could not be read; it is corrupt or from an unknown version.',
+      runtimeCheckpoint: 'Autosave checkpoint',
+      runtimeClose: 'Close',
+      runtimeLocked: 'Locked',
+      runtimeStars: 'stars',
+      runtimeLegacy: 'Old save',
+    },
+  } as const;
+  const saveCopy = $derived(SAVE_COPY[lang]);
 
   let shellEl = $state<HTMLDivElement | null>(null);
   let canvasEl = $state<HTMLCanvasElement | null>(null);
@@ -34,6 +88,30 @@
   let failed = $state(false);
   let started = $state(false);
   let overlayVisible = $state(false);
+  let saveStore: GameSaveStore | null = null;
+  let saveOpen = $state(false);
+  let mapOpen = $state(false);
+  let saveSlots = $state<SaveSlotView[]>([]);
+  let autosaveMeta = $state<GameSaveMeta | null>(null);
+  let autosaveRaw = $state<string | null>(null);
+  let saveMessage = $state('');
+  let saveMessageKind = $state<'info' | 'error'>('info');
+  let importTargetSlot = 1;
+  let lastPersistedValues = '';
+  let lastCheckpointSerial = 0;
+  let checkpointPending = false;
+  let variableIndexById = new Map<number, number>();
+  let persistentIndices: number[] = [];
+  const persistence = $derived(
+    project.persistence ?? {
+      persistSceneState: true,
+      persistQuestsInventory: true,
+      autosaveCheckpoints: true,
+      saveSlots: 3,
+    },
+  );
+  const slotCount = $derived(Math.max(1, Math.min(5, persistence.saveSlots)));
+  const levelMap = $derived(project.levelMap ?? null);
   let stats = $state<RuntimeStats | null>(null);
   let rendererKind = $state<'webgl2' | 'canvas2d'>('canvas2d');
 
@@ -136,6 +214,200 @@
     if (kind === 'equip') return 'sword';
     if (kind === 'key') return 'key';
     return 'potion';
+  }
+
+  function scopeFor(name: string): string {
+    let hash = 2166136261;
+    for (const byte of new TextEncoder().encode(name)) {
+      hash ^= byte;
+      hash = Math.imul(hash, 16777619);
+    }
+    return `game-${(hash >>> 0).toString(16)}`;
+  }
+
+  function setSaveMessage(message: string, kind: 'info' | 'error' = 'info'): void {
+    saveMessage = message;
+    saveMessageKind = kind;
+  }
+
+  async function refreshSlots(): Promise<void> {
+    if (!saveStore) return;
+    try {
+      saveSlots = await saveStore.listSlots(slotCount);
+      const raw = await saveStore.readAutosave();
+      autosaveRaw = raw;
+      autosaveMeta = raw ? readSaveMeta(raw) : null;
+    } catch {
+      saveSlots = [];
+      autosaveRaw = null;
+      autosaveMeta = null;
+    }
+  }
+
+  async function saveToSlot(slot: number): Promise<void> {
+    if (!runtimeRef || !saveStore) return;
+    try {
+      const raw = runtimeRef.exportSave(slot, Date.now(), runtimeRef.captureThumbnail(), false);
+      await saveStore.writeSlot(slot, raw);
+      setSaveMessage(saveCopy.runtimeSaved);
+    } catch {
+      setSaveMessage(saveCopy.runtimeSaveFailed, 'error');
+    }
+    await refreshSlots();
+  }
+
+  async function loadFromSlot(slot: number): Promise<void> {
+    if (!runtimeRef || !saveStore) return;
+    const runtime = runtimeRef;
+    const result = await saveStore.loadWithRecovery(slot, slotCount, (raw) => runtime.importSave(raw));
+    if (!result.ok) {
+      setSaveMessage(
+        result.source === 'empty' ? saveCopy.runtimeEmpty : saveCopy.runtimeCorruptLost,
+        'error',
+      );
+      await refreshSlots();
+      return;
+    }
+    if (result.source === 'slot') {
+      setSaveMessage(result.migrated ? saveCopy.runtimeMigrated : saveCopy.runtimeLoaded);
+    } else if (result.source === 'backup') {
+      setSaveMessage(saveCopy.runtimeRecoveredBackup);
+    } else if (result.source === 'autosave') {
+      setSaveMessage(saveCopy.runtimeRecoveredAutosave);
+    } else {
+      setSaveMessage(saveCopy.runtimeRecoveredOther);
+    }
+    refreshStory();
+    await refreshSlots();
+  }
+
+  async function loadAutosave(): Promise<void> {
+    if (!runtimeRef || !saveStore) return;
+    const raw = await saveStore.readAutosave();
+    if (!raw) {
+      setSaveMessage(saveCopy.runtimeEmpty, 'error');
+      return;
+    }
+    const code = runtimeRef.importSave(raw);
+    if (code === 0) {
+      setSaveMessage(saveCopy.runtimeCorruptLost, 'error');
+    } else {
+      setSaveMessage(code === 2 ? saveCopy.runtimeMigrated : saveCopy.runtimeLoaded);
+      refreshStory();
+    }
+    await refreshSlots();
+  }
+
+  async function exportSaveSlot(slot: number): Promise<void> {
+    if (!saveStore) return;
+    const raw = await saveStore.readSlot(slot);
+    if (!raw) {
+      setSaveMessage(saveCopy.runtimeEmpty, 'error');
+      return;
+    }
+    const blob = new Blob([raw], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `pixia-save-${slot}.json`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  async function importSaveFile(event: Event): Promise<void> {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || !runtimeRef || !saveStore) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setSaveMessage(saveCopy.runtimeImportFailed, 'error');
+      return;
+    }
+    const text = await file.text();
+    const code = runtimeRef.importSave(text);
+    if (code === 0) {
+      setSaveMessage(saveCopy.runtimeImportFailed, 'error');
+      await refreshSlots();
+      return;
+    }
+    const empty = saveSlots.find((view) => view.raw === null && view.slot !== importTargetSlot);
+    const target = empty?.slot ?? importTargetSlot;
+    try {
+      await saveStore.writeSlot(target, text);
+    } catch {
+      setSaveMessage(saveCopy.runtimeSaveFailed, 'error');
+    }
+    setSaveMessage(code === 2 ? saveCopy.runtimeMigrated : saveCopy.runtimeLoaded);
+    refreshStory();
+    await refreshSlots();
+  }
+
+  function queueCheckpointAutosave(): void {
+    if (!saveStore || checkpointPending || !persistence.autosaveCheckpoints) return;
+    checkpointPending = true;
+    window.setTimeout(() => {
+      checkpointPending = false;
+      const runtime = runtimeRef;
+      const store = saveStore;
+      if (!runtime || !store) return;
+      try {
+        const raw = runtime.exportSave(0, Date.now(), runtime.captureThumbnail(), true);
+        void store
+          .writeAutosave(raw)
+          .then(() => {
+            if (saveOpen) void refreshSlots();
+          })
+          .catch(() => undefined);
+      } catch {
+        // Autosave stays best-effort and never interrupts play.
+      }
+    }, 0);
+  }
+
+  function variableValue(variableId: number | null | undefined): number {
+    if (variableId === null || variableId === undefined) return 0;
+    const index = variableIndexById.get(variableId);
+    if (index === undefined) return 0;
+    return stats?.variables[index] ?? 0;
+  }
+
+  function mapNodeUnlocked(node: { unlockVariable?: number | null }): boolean {
+    if (node.unlockVariable === null || node.unlockVariable === undefined) return true;
+    return variableValue(node.unlockVariable) >= 1;
+  }
+
+  function mapNodeStars(node: { starsVariable?: number | null }): number {
+    if (node.starsVariable === null || node.starsVariable === undefined) return 0;
+    return Math.max(0, Math.min(3, Math.round(variableValue(node.starsVariable))));
+  }
+
+  function openSceneFromMap(sceneId: number): void {
+    if (!runtimeRef) return;
+    if (runtimeRef.startScene(sceneId)) {
+      mapOpen = false;
+      refreshStory();
+    }
+  }
+
+  function toFaDigits(value: number): string {
+    if (lang !== 'fa') return String(value);
+    return String(value).replace(/[0-9]/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)] ?? digit);
+  }
+
+  function formatSaveTime(ms: number): string {
+    if (!Number.isFinite(ms) || ms <= 0) return '—';
+    try {
+      return new Intl.DateTimeFormat(lang === 'fa' ? 'fa-IR' : 'en-US', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(ms));
+    } catch {
+      return '—';
+    }
   }
 
   function buildUiCopy(): UiCopy {
@@ -297,6 +569,10 @@
             : undefined;
       const engine = await compileRuntime(project, sizes, runSeed);
       if (cancelled()) return;
+      variableIndexById = new Map(engine.data.variables.map((variable, index) => [variable.id, index]));
+      persistentIndices = engine.data.variables
+        .map((variable, index) => (variable.persistent ? index : -1))
+        .filter((index) => index >= 0);
       const bestIndex = project.variables.findIndex((variable) => variable.name === 'best');
       const bestKey = `pixia.runner.best.${project.name}`;
       let lastBest = 0;
@@ -326,12 +602,26 @@
       );
       audioEngine = audio;
       writeAudioDebug(audio, wrapper);
+      const scope = scopeFor(project.name);
+      const store = new GameSaveStore(createSaveBackend(scope), scope);
+      saveStore = store;
+      lastPersistedValues = '';
+      lastCheckpointSerial = 0;
       const runtime = new RuntimeShell(
         canvas,
         engine,
         renderer,
         (next) => {
           stats = next;
+          const persistKey = persistentIndices.map((index) => next.variables[index] ?? 0).join(',');
+          if (persistKey !== lastPersistedValues && saveStore) {
+            lastPersistedValues = persistKey;
+            void saveStore.writePersist(runtime.persistentVariablesJson()).catch(() => undefined);
+          }
+          if (next.checkpointSerial > lastCheckpointSerial) {
+            lastCheckpointSerial = next.checkpointSerial;
+            if (started) queueCheckpointAutosave();
+          }
           rendererKind = next.renderer;
           drawMinimap(next);
           if (bestIndex >= 0 && Number.isFinite(next.variables[bestIndex])) {
@@ -377,6 +667,15 @@
         },
       );
       runtimeRef = runtime;
+      try {
+        const persistJson = await store.readPersist();
+        if (persistJson) runtime.loadPersistentVariables(persistJson);
+      } catch {
+        // No previous persistent profile.
+      }
+      if (cancelled()) return;
+      await refreshSlots();
+      if (cancelled()) return;
       drawMinimap = (next: RuntimeStats): void => {
         const minimap = minimapEl;
         if (!minimap) return;
@@ -492,6 +791,7 @@
         stopFreezeResume();
         runtime.dispose();
         runtimeRef = null;
+        saveStore = null;
         stopUi();
         stopMusic();
       };
@@ -524,6 +824,16 @@
       } else if ((event.key === 'i' || event.key === 'I') && started && ready) {
         event.preventDefault();
         inventoryOpen = !inventoryOpen;
+      } else if ((event.key === 'm' || event.key === 'M') && started && ready && levelMap?.nodes.length) {
+        event.preventDefault();
+        mapOpen = !mapOpen;
+        saveOpen = false;
+        if (mapOpen) queueMicrotask(() => undefined);
+      } else if ((event.key === 'o' || event.key === 'O') && started && ready) {
+        event.preventDefault();
+        saveOpen = !saveOpen;
+        mapOpen = false;
+        if (saveOpen) void refreshSlots();
       } else if ((event.key === 'e' || event.key === 'E') && started && ready && runtimeRef) {
         event.preventDefault();
         if (story.dialogue) {
@@ -532,6 +842,10 @@
         } else {
           interact();
         }
+      } else if (event.key === 'Escape' && (saveOpen || mapOpen)) {
+        event.preventDefault();
+        saveOpen = false;
+        mapOpen = false;
       } else if (event.key === 'Escape' && story.dialogue) {
         event.preventDefault();
         dialogueClose();
@@ -598,6 +912,10 @@
   data-prompt={story.prompt ? 'true' : 'false'}
   data-sound-serial={stats ? String(stats.soundSerial) : '0'}
   data-overlay={overlayVisible ? 'true' : 'false'}
+  data-save-open={saveOpen ? 'true' : 'false'}
+  data-map-open={mapOpen ? 'true' : 'false'}
+  data-save-message={saveMessageKind}
+  data-checkpoint-serial={stats ? String(stats.checkpointSerial) : '0'}
   data-script-error={scriptError ? 'true' : 'false'}
   data-script-error-line={scriptError?.line ? String(scriptError.line) : ''}
 >
@@ -649,6 +967,209 @@
       <span>{storyCopy.runtimeInventoryTitle}</span>
       <b>{ownedInventory.length}</b>
     </button>
+  {/if}
+
+  {#if started && ready}
+    <div class="runtime-tools" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+      <button
+        type="button"
+        class="runtime-tool-btn"
+        data-testid="runtime-save-toggle"
+        aria-pressed={saveOpen}
+        onclick={() => {
+          saveOpen = !saveOpen;
+          mapOpen = false;
+          if (saveOpen) void refreshSlots();
+        }}
+      >
+        <Icon name="clock" size={15} />
+        <span>{saveCopy.runtimeSlots}</span>
+      </button>
+      {#if levelMap && levelMap.nodes.length > 0}
+        <button
+          type="button"
+          class="runtime-tool-btn"
+          data-testid="runtime-map-toggle"
+          aria-pressed={mapOpen}
+          onclick={() => {
+            mapOpen = !mapOpen;
+            saveOpen = false;
+          }}
+        >
+          <Icon name="grid" size={15} />
+          <span>{saveCopy.runtimeMapToggle}</span>
+        </button>
+      {/if}
+    </div>
+  {/if}
+
+  {#if started && ready && saveOpen}
+    <div class="runtime-saves" data-testid="runtime-saves" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+      <div class="inventory-head">
+        <strong>{saveCopy.runtimeTitle}</strong>
+        <button
+          type="button"
+          class="dialogue-close"
+          aria-label={saveCopy.runtimeClose}
+          data-testid="runtime-save-close"
+          onclick={() => {
+            saveOpen = false;
+          }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+      {#if saveMessage}
+        <p
+          class="save-message {saveMessageKind}"
+          role="status"
+          data-testid="runtime-save-message"
+          data-kind={saveMessageKind}
+        >
+          {saveMessage}
+        </p>
+      {/if}
+      {#if autosaveRaw}
+        <div class="save-card autosave" data-testid="runtime-autosave-card">
+          <span class="save-thumb">
+            {#if autosaveMeta?.thumbnail}
+              <img src={autosaveMeta.thumbnail} alt="" />
+            {:else}
+              <Icon name="clock" size={20} />
+            {/if}
+          </span>
+          <span class="save-info">
+            <strong>{saveCopy.runtimeCheckpoint}</strong>
+            <em>{autosaveMeta?.sceneName || saveCopy.runtimeLegacy}</em>
+            <small>{formatSaveTime(autosaveMeta?.timestampMs ?? 0)}</small>
+          </span>
+          <button
+            type="button"
+            class="save-action primary"
+            data-testid="runtime-autosave-load"
+            onclick={() => void loadAutosave()}
+          >
+            {saveCopy.runtimeLoad}
+          </button>
+        </div>
+      {/if}
+      {#each saveSlots as view (view.slot)}
+        <div
+          class="save-card {view.corrupt ? 'corrupt' : ''}"
+          data-testid="runtime-save-slot-{view.slot}"
+          data-empty={view.raw === null ? 'true' : 'false'}
+          data-corrupt={view.corrupt ? 'true' : 'false'}
+        >
+          <span class="save-thumb">
+            {#if view.meta?.thumbnail}
+              <img src={view.meta.thumbnail} alt="" />
+            {:else}
+              <Icon name="assets" size={20} />
+            {/if}
+          </span>
+          <span class="save-info">
+            <strong>{saveCopy.runtimeSlots} {lang === 'fa' ? toFaDigits(view.slot) : view.slot}</strong>
+            {#if view.corrupt}
+              <em class="bad">{saveCopy.runtimeCorrupt}</em>
+            {:else if view.meta}
+              <em>{view.meta.sceneName || saveCopy.runtimeLegacy}</em>
+              <small>
+                {formatSaveTime(view.meta.timestampMs)}
+                {#if view.meta.saveVersion === 1}
+                  · {saveCopy.runtimeLegacy}
+                {/if}
+              </small>
+            {:else}
+              <em>{saveCopy.runtimeEmpty}</em>
+            {/if}
+          </span>
+          <span class="save-actions">
+            <button
+              type="button"
+              class="save-action primary"
+              data-testid="runtime-save-slot-btn-{view.slot}"
+              onclick={() => void saveToSlot(view.slot)}
+            >
+              {saveCopy.runtimeSave}
+            </button>
+            <button
+              type="button"
+              class="save-action"
+              data-testid="runtime-load-slot-{view.slot}"
+              disabled={view.raw === null}
+              onclick={() => void loadFromSlot(view.slot)}
+            >
+              {saveCopy.runtimeLoad}
+            </button>
+            <button
+              type="button"
+              class="save-action"
+              data-testid="runtime-export-slot-{view.slot}"
+              disabled={view.raw === null}
+              onclick={() => void exportSaveSlot(view.slot)}
+            >
+              {saveCopy.runtimeExport}
+            </button>
+          </span>
+        </div>
+      {/each}
+      <label class="import-label">
+        <span>{saveCopy.runtimeImport}</span>
+        <input
+          type="file"
+          accept=".json,application/json"
+          data-testid="runtime-import-input"
+          onchange={importSaveFile}
+        />
+      </label>
+    </div>
+  {/if}
+
+  {#if started && ready && mapOpen && levelMap}
+    <div class="runtime-map" data-testid="runtime-level-map" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+      <div class="inventory-head">
+        <strong>{lang === 'fa' ? levelMap.titleFa : levelMap.titleEn}</strong>
+        <button
+          type="button"
+          class="dialogue-close"
+          aria-label={saveCopy.runtimeClose}
+          data-testid="runtime-map-close"
+          onclick={() => {
+            mapOpen = false;
+          }}
+        >
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+      <div class="level-grid">
+        {#each levelMap.nodes as node, index (node.scene)}
+          <button
+            type="button"
+            class="level-card {mapNodeUnlocked(node) ? 'open' : 'locked'}"
+            data-testid="runtime-level-node-{index}"
+            data-locked={mapNodeUnlocked(node) ? 'false' : 'true'}
+            data-stars={String(mapNodeStars(node))}
+            disabled={!mapNodeUnlocked(node)}
+            onclick={() => openSceneFromMap(node.scene)}
+          >
+            <span class="level-art">
+              <span class="level-num">{lang === 'fa' ? toFaDigits(index + 1) : index + 1}</span>
+              {#if !mapNodeUnlocked(node)}
+                <span class="level-lock"><Icon name="lock" size={15} /> {saveCopy.runtimeLocked}</span>
+              {/if}
+            </span>
+            <span class="level-name">{lang === 'fa' ? node.titleFa : node.titleEn}</span>
+            <span class="level-stars" aria-label={saveCopy.runtimeStars}>
+              {#each [0, 1, 2] as star (star)}
+                <span class="level-star {star < mapNodeStars(node) ? 'on' : ''}">
+                  <Icon name="star" size={13} />
+                </span>
+              {/each}
+            </span>
+          </button>
+        {/each}
+      </div>
+    </div>
   {/if}
 
   {#if started && ready && story.prompt && !story.dialogue}
@@ -1535,6 +2056,222 @@
   .inv-note {
     font-size: 8.5px;
     color: #98a0b3;
+  }
+  .runtime-tools {
+    position: absolute;
+    top: 92px;
+    inset-inline-end: 16px;
+    z-index: 27;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  .runtime-tool-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    border: 1px solid rgb(255 209 102 / 0.32);
+    background: rgb(14 17 26 / 0.82);
+    color: #fff2cf;
+    font: inherit;
+    font-size: 11.5px;
+    cursor: pointer;
+    backdrop-filter: blur(8px);
+  }
+  .runtime-tool-btn[aria-pressed='true'] {
+    border-color: rgb(255 209 102 / 0.7);
+    background: rgb(46 38 18 / 0.92);
+  }
+  .runtime-saves,
+  .runtime-map {
+    position: absolute;
+    top: 140px;
+    inset-inline-end: 16px;
+    z-index: 34;
+    width: min(380px, calc(100% - 32px));
+    max-height: calc(100% - 164px);
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px;
+    border-radius: 16px;
+    background: rgb(16 19 28 / 0.97);
+    border: 1px solid rgb(255 209 102 / 0.32);
+    color: #eef0f8;
+    box-shadow: 0 18px 46px rgb(0 0 0 / 0.5);
+  }
+  .save-message {
+    margin: 0;
+    padding: 7px 9px;
+    border-radius: 9px;
+    background: rgb(155 232 180 / 0.12);
+    border: 1px solid rgb(155 232 180 / 0.3);
+    color: #c9f7d8;
+    font-size: 11px;
+    line-height: 1.5;
+  }
+  .save-message.error {
+    background: rgb(255 130 150 / 0.12);
+    border-color: rgb(255 130 150 / 0.35);
+    color: #ffd0d8;
+  }
+  .save-card {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 8px;
+    border-radius: 11px;
+    border: 1px solid rgb(255 255 255 / 0.1);
+    background: rgb(255 255 255 / 0.035);
+  }
+  .save-card.corrupt {
+    border-color: rgb(255 130 150 / 0.4);
+  }
+  .save-thumb {
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 34px;
+    flex: none;
+    border-radius: 7px;
+    overflow: hidden;
+    background: linear-gradient(140deg, rgb(77 163 255 / 0.32), rgb(24 30 46 / 0.9));
+    color: #cfe8ff;
+  }
+  .save-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .save-info {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    flex: 1;
+  }
+  .save-info strong {
+    font-size: 11.5px;
+  }
+  .save-info em,
+  .save-info small {
+    font-style: normal;
+    color: #98a0b3;
+    font-size: 10px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .save-info em.bad {
+    color: #ffb3c0;
+  }
+  .save-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .save-action {
+    padding: 4px 8px;
+    border-radius: 8px;
+    border: 1px solid rgb(255 255 255 / 0.14);
+    background: rgb(255 255 255 / 0.06);
+    color: #eef0f8;
+    font: inherit;
+    font-size: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .save-action.primary {
+    border-color: rgb(255 209 102 / 0.45);
+    background: rgb(255 209 102 / 0.16);
+    color: #fff1c7;
+  }
+  .save-action:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .import-label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 9px;
+    border-radius: 9px;
+    border: 1px dashed rgb(159 232 255 / 0.35);
+    color: #bfeaff;
+    font-size: 10.5px;
+    cursor: pointer;
+  }
+  .import-label input {
+    display: none;
+  }
+  .level-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .level-card {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px;
+    border-radius: 12px;
+    border: 1px solid rgb(255 255 255 / 0.12);
+    background: rgb(255 255 255 / 0.04);
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  .level-card.locked {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+  .level-art {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 52px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, rgb(77 163 255 / 0.42), rgb(26 34 54 / 0.95));
+    overflow: hidden;
+  }
+  .level-num {
+    font-size: 19px;
+    font-weight: 700;
+    color: #eff6ff;
+  }
+  .level-lock {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    background: rgb(8 10 16 / 0.62);
+    color: #ffd6dc;
+    font-size: 10px;
+  }
+  .level-name {
+    font-size: 11.5px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .level-stars {
+    display: flex;
+    gap: 3px;
+  }
+  .level-star {
+    color: rgb(255 255 255 / 0.2);
+    display: inline-flex;
+  }
+  .level-star.on {
+    color: #ffd24a;
   }
   @keyframes prompt-pop {
     0%,

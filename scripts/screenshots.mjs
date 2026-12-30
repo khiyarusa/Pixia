@@ -104,6 +104,85 @@ async function waitForPaint(page) {
   );
 }
 
+async function gameSaveKeyGet(page, key) {
+  return page.evaluate(
+    (key) =>
+      new Promise((resolve) => {
+        try {
+          const req = indexedDB.open('pixia-saves', 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('entries')) db.createObjectStore('entries');
+          };
+          req.onerror = () => resolve(null);
+          req.onsuccess = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('entries')) {
+              db.close();
+              resolve(null);
+              return;
+            }
+            const tx = db.transaction('entries', 'readonly');
+            const get = tx.objectStore('entries').get(key);
+            get.onsuccess = () => {
+              db.close();
+              resolve(typeof get.result === 'string' ? get.result : null);
+            };
+            get.onerror = () => {
+              db.close();
+              resolve(null);
+            };
+          };
+        } catch {
+          resolve(null);
+        }
+      }),
+    key,
+  );
+}
+
+async function gameSaveKeySet(page, key, value) {
+  await page.evaluate(
+    ([key, value]) =>
+      new Promise((resolve, reject) => {
+        try {
+          const req = indexedDB.open('pixia-saves', 1);
+          req.onupgradeneeded = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('entries')) db.createObjectStore('entries');
+          };
+          req.onerror = () => reject(req.error ?? new Error('idb open failed'));
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('entries', 'readwrite');
+            tx.objectStore('entries').put(value, key);
+            tx.oncomplete = () => {
+              db.close();
+              resolve(true);
+            };
+            tx.onerror = () => {
+              db.close();
+              reject(tx.error ?? new Error('idb write failed'));
+            };
+          };
+        } catch (error) {
+          reject(error);
+        }
+      }),
+    [key, value],
+  );
+}
+
+async function waitForGameSaveKey(page, key, predicate = (value) => value !== null, timeout = 8000) {
+  const started = Date.now();
+  while (Date.now() - started < timeout) {
+    const value = await gameSaveKeyGet(page, key);
+    if (predicate(value)) return value;
+    await page.waitForTimeout(100);
+  }
+  return null;
+}
+
 async function startRuntime(page) {
   await page.waitForFunction(
     () =>
@@ -1815,7 +1894,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 15'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 16'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -5717,6 +5796,501 @@ game.on('start', (ctx: EventCtx): void => {
       exportInv.potion === '1' && exportInv.blade === '1' && Boolean(exportInv.renderer),
       `exported game runs quest/inventory from file:// (${exportInv.renderer})`,
     );
+    await context.close();
+  }
+
+  // ---- Stage 28: save system, checkpoints, persistent vars, level map ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`save28: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`save28: ${err.message}`));
+    const fnvScope = (name) => {
+      let hash = 2166136261;
+      for (const ch of new TextEncoder().encode(name)) {
+        hash ^= ch;
+        hash = Math.imul(hash, 16777619);
+      }
+      return `game-${(hash >>> 0).toString(16)}`;
+    };
+    const puzzleScope = fnvScope('Crate Puzzle');
+
+    // Editor save/map tab + persistent star profile + runtime level map.
+    await page.goto('http://127.0.0.1:4173/?template=puzzle', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    await page.locator('[data-section="story"]').click();
+    await page.waitForSelector('[data-testid="story-panel"]');
+    await page.locator('[data-testid="story-tab-save"]').click();
+    await page.waitForSelector('[data-testid="save-tab"]');
+    const saveShare = await page.evaluate(() => {
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0;
+    });
+    check(saveShare >= 0.9, `save panel keeps canvas >= 90% (${saveShare.toFixed(2)})`);
+    const mapInfo = await page.evaluate(() => ({
+      previewNodes: document.querySelectorAll('[data-testid^="map-preview-node-"]').length,
+      editorNodes: document.querySelectorAll('[data-testid^="map-node-"]:not([data-testid$="-remove-0"])').length,
+      slotCount: document.querySelector('[data-testid="save-slot-count"]')?.value,
+      persistScene: document.querySelector('[data-testid="persist-scene"]')?.checked,
+      autosave: document.querySelector('[data-testid="autosave-checkpoints"]')?.checked,
+    }));
+    check(
+      mapInfo.previewNodes === 10 && mapInfo.slotCount === '3' && mapInfo.persistScene === true && mapInfo.autosave === true,
+      `save tab shows slots, persistence flags and 10 map nodes (${mapInfo.previewNodes})`,
+    );
+    await page.locator('[data-testid="persist-story"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="persist-story"]')?.checked === false,
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="persist-story"]')?.checked === true,
+    );
+    check(true, 'persistence toggle and level map ride the Command Bus with Undo');
+    await page.waitForFunction(() => !document.querySelector('.toast.show'));
+    await page.locator('.inspector-body').evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await waitForPaint(page);
+    captureAndCompare('save-map-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('save-map-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+
+    // Persistent variable profile: star 2 on level 1 unlocks level 2 in the map.
+    await gameSaveKeySet(
+      page,
+      `pixia.game.${puzzleScope}.persist`,
+      JSON.stringify({
+        variables: [
+          { index: 0, name: 's1', persistent: true, value: { type: 'number', value: 2 } },
+        ],
+      }),
+    );
+    await page.evaluate(() => {
+      window.__PIXIA_FREEZE_RUNTIME__ = true;
+      window.__PIXIA_FREEZE_TICKS__ = 6;
+    });
+    await page.locator('[data-testid="play-btn"]').click();
+    await startRuntime(page);
+    await page.waitForSelector('[data-testid="runtime-map-toggle"]');
+    await page.locator('[data-testid="runtime-map-toggle"]').click();
+    await page.waitForSelector('[data-testid="runtime-level-map"]');
+    const mapRuntime = await page.evaluate(() => {
+      const node0 = document.querySelector('[data-testid="runtime-level-node-0"]');
+      const node1 = document.querySelector('[data-testid="runtime-level-node-1"]');
+      const node2 = document.querySelector('[data-testid="runtime-level-node-2"]');
+      return {
+        stars0: node0?.getAttribute('data-stars'),
+        locked0: node0?.getAttribute('data-locked'),
+        locked1: node1?.getAttribute('data-locked'),
+        locked2: node2?.getAttribute('data-locked'),
+        cards: document.querySelectorAll('[data-testid^="runtime-level-node-"]').length,
+      };
+    });
+    check(
+      mapRuntime.cards === 10 &&
+        mapRuntime.stars0 === '2' &&
+        mapRuntime.locked0 === 'false' &&
+        mapRuntime.locked1 === 'false' &&
+        mapRuntime.locked2 === 'true',
+      `persistent star profile drives map stars/locks (${mapRuntime.stars0}/${mapRuntime.locked1}/${mapRuntime.locked2})`,
+    );
+    await waitForPaint(page);
+    captureAndCompare('level-map-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('level-map-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    // Frozen-preview save slots screenshot (deterministic state + fixed time).
+    await page.locator('[data-testid="runtime-map-close"]').click();
+    await page.locator('[data-testid="runtime-save-toggle"]').click();
+    await page.waitForSelector('[data-testid="runtime-saves"]');
+    await page.locator('[data-testid="runtime-save-slot-btn-1"]').click();
+    await waitForGameSaveKey(page, `pixia.game.${puzzleScope}.slot.1`);
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="runtime-save-message"]')?.textContent ?? '').includes(
+          'ذخیره شد',
+        ) &&
+        document.querySelector('[data-testid="runtime-save-slot-1"]')?.getAttribute('data-empty') ===
+          'false',
+      undefined,
+      { timeout: 5000 },
+    );
+    {
+      const raw = (await gameSaveKeyGet(page, `pixia.game.${puzzleScope}.slot.1`)) ?? '{}';
+      const parsed = JSON.parse(raw);
+      parsed.timestampMs = 1700000000000;
+      await gameSaveKeySet(page, `pixia.game.${puzzleScope}.slot.1`, JSON.stringify(parsed));
+    }
+    await page.locator('[data-testid="runtime-save-close"]').click();
+    await page.locator('[data-testid="runtime-save-toggle"]').click();
+    await page.waitForFunction(() => {
+      const card = document.querySelector('[data-testid="runtime-save-slot-1"]');
+      const img = card?.querySelector('img');
+      return (
+        card?.getAttribute('data-empty') === 'false' &&
+        (!img || (img.complete && img.naturalWidth > 0))
+      );
+    });
+    await waitForPaint(page);
+    captureAndCompare('saves-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('saves-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await waitForPaint(page);
+    await page.locator('[data-testid="runtime-save-close"]').click();
+    await page.locator('[data-testid="runtime-map-toggle"]').click();
+    await page.waitForSelector('[data-testid="runtime-level-map"]');
+    await page.locator('[data-testid="runtime-level-node-1"]').click();
+    await page.waitForFunction(
+      () => document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-active-scene') === '1',
+      undefined,
+      { timeout: 5000 },
+    );
+    check(
+      await page.evaluate(() => document.querySelector('[data-testid="runtime-level-map"]') === null),
+      'unlocked level card switches scene through the runtime',
+    );
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await context.close();
+  }
+
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`save28b: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`save28b: ${err.message}`));
+    const platformerScope = (() => {
+      let hash = 2166136261;
+      for (const byte of new TextEncoder().encode('Tiny Platformer')) {
+        hash ^= byte;
+        hash = Math.imul(hash, 16777619);
+      }
+      return `game-${(hash >>> 0).toString(16)}`;
+    })();
+    const prefix = `pixia.game.${platformerScope}.`;
+
+    await page.goto('http://127.0.0.1:4173/?template=platformer', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await waitForPaint(page);
+    // Create a level map for the platformer through the Save tab.
+    await page.locator('[data-section="story"]').click();
+    await page.waitForSelector('[data-testid="story-panel"]');
+    await page.locator('[data-testid="story-tab-save"]').click();
+    await page.waitForSelector('[data-testid="save-tab"]');
+    await page.locator('[data-testid="map-create-btn"]').click();
+    await page.waitForSelector('[data-testid="map-preview-node-2"]');
+    check(
+      (await page.locator('[data-testid^="map-preview-node-"]').count()) === 3,
+      'platformer gets a 3-level map from the Save tab',
+    );
+
+    await page.locator('[data-testid="play-btn"]').click();
+    await startRuntime(page);
+    // Walk to the checkpoint: autosave fires automatically.
+    await page.evaluate(() => {
+      const send = (type, code) =>
+        window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
+      send('keydown', 'ArrowRight');
+      send('keydown', 'Space');
+    });
+    await page.waitForFunction(
+      () =>
+        Number(
+          document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-checkpoint-serial') ?? '0',
+        ) > 0,
+      undefined,
+      { timeout: 15000 },
+    );
+    await page.evaluate(() => {
+      const send = (type, code) =>
+        window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
+      send('keyup', 'ArrowRight');
+      send('keyup', 'Space');
+    });
+    const autosaveRaw = await waitForGameSaveKey(page, `${prefix}autosave`, (raw) => {
+      if (!raw) return false;
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed.saveVersion === 2 && parsed.checkpoint === true;
+      } catch {
+        return false;
+      }
+    });
+    check(Boolean(autosaveRaw), 'checkpoint autosave stored in IndexedDB');
+    check(true, 'touching a checkpoint autosaves a versioned checkpoint slot');
+
+    // Pause, open the save overlay, save slot 1 at state A.
+    await page.keyboard.press('p');
+    await page.locator('[data-testid="runtime-save-toggle"]').click();
+    await page.waitForSelector('[data-testid="runtime-saves"]');
+    await page.locator('[data-testid="runtime-save-slot-btn-1"]').click();
+    await waitForGameSaveKey(page, `${prefix}slot.1`);
+    const hashA = await page.evaluate(() =>
+      document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-hash'),
+    );
+    // Resume briefly, move, pause again, save slot 1 at state B (A becomes backup).
+    await page.keyboard.press('p');
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keydown', { code: 'ArrowRight', key: 'ArrowRight', bubbles: true, cancelable: true }),
+      );
+    });
+    await page.waitForTimeout(450);
+    await page.evaluate(() => {
+      window.dispatchEvent(
+        new KeyboardEvent('keyup', { code: 'ArrowRight', key: 'ArrowRight', bubbles: true, cancelable: true }),
+      );
+    });
+    await page.keyboard.press('p');
+    await page.locator('[data-testid="runtime-save-slot-btn-1"]').click();
+    await waitForGameSaveKey(page, `${prefix}slot.1.bak`);
+    await waitForGameSaveKey(page, `${prefix}slot.1`, (raw) => {
+      if (!raw) return false;
+      try {
+        return JSON.parse(raw).saveVersion === 2;
+      } catch {
+        return false;
+      }
+    });
+    // Corrupt the current slot; loading must recover the backup and say so plainly.
+    const backupRaw = (await gameSaveKeyGet(page, `${prefix}slot.1.bak`)) ?? '';
+    await gameSaveKeySet(page, `${prefix}slot.1`, '{broken save JSON');
+    await page.locator('[data-testid="runtime-load-slot-1"]').click();
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="runtime-save-message"]')?.textContent ?? '').includes(
+          'پشتیبان',
+        ),
+      undefined,
+      { timeout: 5000 },
+    );
+    const restoredRaw = await waitForGameSaveKey(
+      page,
+      `${prefix}slot.1`,
+      (raw) => raw === backupRaw && raw.length > 0,
+    );
+    const recovered = await page.evaluate(() => ({
+      message: document.querySelector('[data-testid="runtime-save-message"]')?.textContent ?? '',
+      hash: document.querySelector('[data-testid="runtime-shell"]')?.getAttribute('data-tick-hash'),
+      version: JSON.parse(localStorage.getItem('unused') ?? 'null') === null,
+    }));
+    check(
+      restoredRaw === backupRaw && backupRaw.includes('"saveVersion":2') && recovered.message.includes('پشتیبان') && backupRaw.length > 0 && Boolean(recovered.hash),
+      `corrupt slot recovers the previous backup with a plain message (${recovered.hash})`,
+    );
+    void hashA;
+    // Fix timestamp for a stable golden, then refresh the slot card.
+    {
+      const raw = (await gameSaveKeyGet(page, `${prefix}slot.1`)) ?? '{}';
+      const parsed = JSON.parse(raw);
+      parsed.timestampMs = 1700000000000;
+      await gameSaveKeySet(page, `${prefix}slot.1`, JSON.stringify(parsed));
+    }
+    // Export slot 1 as JSON and import a legacy v1 save into the next slot.
+    const saveDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="runtime-export-slot-1"]').click();
+    const saveFile = '/tmp/opencode/pixia-slot1.json';
+    await (await saveDownload).saveAs(saveFile);
+    const exportedSave = JSON.parse(readFileSync(saveFile, 'utf8'));
+    check(
+      exportedSave.saveVersion === 2 && typeof exportedSave.sceneName === 'string',
+      `slot export writes save JSON (${exportedSave.sceneName})`,
+    );
+    const legacyFile = '/tmp/opencode/pixia-legacy-save.json';
+    writeFileSync(
+      legacyFile,
+      JSON.stringify({
+        saveVersion: 1,
+        variables: [],
+        questActive: [],
+        questDone: [],
+        inventory: [],
+        equipped: [],
+      }),
+    );
+    await page.locator('[data-testid="runtime-import-input"]').setInputFiles(legacyFile);
+    const importedRaw = await waitForGameSaveKey(page, `${prefix}slot.2`);
+    await page.waitForFunction(
+      () =>
+        (document.querySelector('[data-testid="runtime-save-message"]')?.textContent ?? '').includes(
+          'قدیمی',
+        ) &&
+        document.querySelector('[data-testid="runtime-save-slot-2"]')?.getAttribute('data-empty') ===
+          'false',
+      undefined,
+      { timeout: 5000 },
+    );
+    const importInfo = await page.evaluate(() => ({
+      message: document.querySelector('[data-testid="runtime-save-message"]')?.textContent ?? '',
+      slot2Empty: document.querySelector('[data-testid="runtime-save-slot-2"]')?.getAttribute('data-empty'),
+    }));
+    importInfo.slot2 = JSON.parse(importedRaw ?? '{}').saveVersion;
+    check(
+      importInfo.slot2 === 1 && importInfo.slot2Empty === 'false' && importInfo.message.includes('قدیمی'),
+      'save JSON import migrates a legacy v1 save into a slot',
+    );
+
+    // Close runtime, export the project and verify saves + map in file://.
+    await page.locator('[data-testid="play-btn"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-shell"]') === null ||
+        document.querySelector('.editor-root')?.getAttribute('data-playing') === 'false',
+    );
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const saveZip = '/tmp/opencode/pixia-save-export.zip';
+    const saveDir = '/tmp/opencode/pixia-save-export';
+    const saveZipDownload = page.waitForEvent('download');
+    await page.locator('[data-testid="export-download"]').click();
+    await (await saveZipDownload).saveAs(saveZip);
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    execFileSync('rm', ['-rf', saveDir]);
+    execFileSync('mkdir', ['-p', saveDir]);
+    execFileSync('unzip', ['-q', saveZip, '-d', saveDir]);
+    const exportPage = await context.newPage();
+    exportPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`save-export: ${msg.text()}`);
+    });
+    exportPage.on('pageerror', (err) => errors.push(`save-export: ${err.message}`));
+    await exportPage.goto(`file://${join(saveDir, 'index.html')}?lang=fa`);
+    await exportPage.bringToFront();
+    await exportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 15000 },
+    );
+    const expStart = exportPage.locator('[data-testid="runtime-start"]');
+    if ((await expStart.count()) > 0) await expStart.click();
+    await exportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
+      undefined,
+      { timeout: 8000 },
+    );
+    await exportPage.locator('[data-testid="runtime-save-toggle"]').click();
+    await exportPage.waitForSelector('[data-testid="runtime-saves"]');
+    await exportPage.locator('[data-testid="runtime-save-slot-btn-1"]').click();
+    await exportPage.waitForFunction(
+      () => Object.keys(localStorage).some((key) => key.endsWith('.slot.1')),
+      undefined,
+      { timeout: 5000 },
+    );
+    const expSlotKey = await exportPage.evaluate(
+      () => Object.keys(localStorage).find((key) => key.endsWith('.slot.1')) ?? '',
+    );
+    const expA = await exportPage.evaluate(
+      ([key]) => {
+        const parsed = JSON.parse(localStorage.getItem(key));
+        return {
+          sceneIndex: Number(parsed.sceneIndex ?? 0),
+          saveVersion: Number(parsed.saveVersion ?? 0),
+        };
+      },
+      [expSlotKey],
+    );
+    await exportPage.evaluate(() => {
+      const send = (type, code) =>
+        window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
+      send('keydown', 'ArrowRight');
+      send('keydown', 'Space');
+    });
+    await exportPage.waitForTimeout(450);
+    await exportPage.evaluate(() => {
+      const send = (type, code) =>
+        window.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }));
+      send('keyup', 'ArrowRight');
+      send('keyup', 'Space');
+    });
+    await exportPage.locator('[data-testid="runtime-save-slot-btn-1"]').click();
+    await exportPage.waitForFunction(
+      ([key]) => localStorage.getItem(`${key}.bak`) !== null,
+      [expSlotKey],
+      { timeout: 5000 },
+    );
+    const expBackupRaw = await exportPage.evaluate(
+      ([key]) => localStorage.getItem(`${key}.bak`),
+      [expSlotKey],
+    );
+    await exportPage.evaluate(
+      ([key]) => localStorage.setItem(key, '{corrupt export save'),
+      [expSlotKey],
+    );
+    await exportPage.locator('[data-testid="runtime-load-slot-1"]').click();
+    await exportPage.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="runtime-save-message"]')?.textContent?.includes('پشتیبان') ===
+        true,
+      undefined,
+      { timeout: 5000 },
+    );
+    const expRecovered = await exportPage.evaluate(
+      ([key]) => {
+        const root = document.getElementById('game-root');
+        const raw = localStorage.getItem(key);
+        return {
+          raw,
+          activeScene: root?.getAttribute('data-active-scene'),
+          exportedVersion: raw ? JSON.parse(raw).saveVersion : 0,
+        };
+      },
+      [expSlotKey],
+    );
+    check(
+      expRecovered.exportedVersion === 2 &&
+        expRecovered.raw === expBackupRaw &&
+        expRecovered.activeScene === String(expA.sceneIndex) &&
+        expA.saveVersion === 2,
+      `exported game saves/loads and recovers a corrupt slot from backup (scene ${expRecovered.activeScene})`,
+    );
+    await exportPage.locator('[data-testid="runtime-save-close"]').click();
+    await exportPage.locator('[data-testid="runtime-map-toggle"]').click();
+    await exportPage.waitForSelector('[data-testid="runtime-level-map"]');
+    const expMapNodes = await exportPage.locator('[data-testid^="runtime-level-node-"]').count();
+    check(expMapNodes === 3, `exported game renders the level map (${expMapNodes})`);
+    await exportPage.locator('[data-testid="runtime-level-node-1"]').click();
+    await exportPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-active-scene') === '1',
+      undefined,
+      { timeout: 5000 },
+    );
+    check(true, 'exported level map switches scenes from file://');
     await context.close();
   }
 

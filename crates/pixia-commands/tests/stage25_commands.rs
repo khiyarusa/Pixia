@@ -203,7 +203,7 @@ fn waypoint_and_boss_pattern_commands_undo_and_reject_bad_input() {
     // Serialize/deserialize keeps the boss stack and validates schema v13.
     let text = serialize_project(bus.project()).unwrap();
     let parsed: pixia_ir::Project = deserialize_project(&text).unwrap();
-    assert_eq!(parsed.schema_version, 15);
+    assert_eq!(parsed.schema_version, 16);
     assert_eq!(parsed, *bus.project());
     let Some(Component::BossPattern(boss)) = parsed.scenes[0]
         .entities

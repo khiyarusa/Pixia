@@ -6,11 +6,12 @@ use pixia_ir::{
     AnimationBlend, AnimationCondition, Asset, AssetKind, AutotileMode, Behaviour, BehaviourAction,
     BehaviourCard, BehaviourTrigger, Body, BodyKind, BossPattern, BossPhase, CameraSettings,
     Collectible, Component, Dialogue, DialogueChoice, DialogueCondition, DialogueEffect,
-    DialogueNode, EnemyAi, Entity, FrameEvent, Health, Id, ItemDef, ItemKind, LoopMode, Npc,
-    ParticleEmitter, ParticlePreset, PlatformerMotor, Project, Quest, QuestStep, Room, Scene, Size,
-    SoundEmitter, Sprite, StateMachine, Tag, TileCell, TileLayer, TileLayerKind, TileProperties,
-    TopDownMotor, Transform, UiAction, UiAnchor, UiBinding, UiScreen, UiScreenKind, UiStyle,
-    UiWidget, UiWidgetKind, Variable, VariableValue, WeatherKind, WeatherSettings, ZoomZone,
+    DialogueNode, EnemyAi, Entity, FrameEvent, Health, Id, ItemDef, ItemKind, LevelMap,
+    LevelMapNode, LoopMode, Npc, ParticleEmitter, ParticlePreset, PlatformerMotor, Project, Quest,
+    QuestStep, Room, Scene, Size, SoundEmitter, Sprite, StateMachine, Tag, TileCell, TileLayer,
+    TileLayerKind, TileProperties, TopDownMotor, Transform, UiAction, UiAnchor, UiBinding,
+    UiScreen, UiScreenKind, UiStyle, UiWidget, UiWidgetKind, Variable, VariableValue, WeatherKind,
+    WeatherSettings, ZoomZone,
 };
 
 use crate::bus::CommandBus;
@@ -4465,7 +4466,17 @@ pub fn puzzle_template(name: impl Into<String>) -> Result<Project, CommandError>
     let stars_id = variable(&mut bus, "stars", 0.0)?;
     let mut star_ids = Vec::new();
     for level in 1..=10 {
-        star_ids.push(variable(&mut bus, &format!("s{level}"), 0.0)?);
+        let id = next_id(&bus);
+        let mut persistent = Variable::global(id, format!("s{level}"), VariableValue::Number(0.0));
+        persistent.persistent = true;
+        apply(
+            &mut bus,
+            &format!("Add persistent variable s{level}"),
+            vec![Command::SetVariable {
+                variable: persistent,
+            }],
+        )?;
+        star_ids.push(id);
     }
 
     let camera = CameraSettings {
@@ -5039,6 +5050,32 @@ pub fn puzzle_template(name: impl Into<String>) -> Result<Project, CommandError>
             .into_iter()
             .map(|screen| Command::AddUiScreen { screen })
             .collect(),
+    )?;
+    let level_map = LevelMap {
+        title_fa: "نقشهٔ مراحل".into(),
+        title_en: "Level map".into(),
+        nodes: level_scene_ids
+            .iter()
+            .enumerate()
+            .map(|(index, scene)| LevelMapNode {
+                scene: *scene,
+                title_fa: format!("سطح {}", fa_digits[index]),
+                title_en: format!("Level {}", index + 1),
+                unlock_variable: if index == 0 {
+                    None
+                } else {
+                    Some(star_ids[index - 1])
+                },
+                stars_variable: Some(star_ids[index]),
+            })
+            .collect(),
+    };
+    apply(
+        &mut bus,
+        "Stage 28 level map",
+        vec![Command::SetLevelMap {
+            level_map: Some(level_map),
+        }],
     )?;
 
     let project = bus.project().clone();

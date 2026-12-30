@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 15;
+export const IR_SCHEMA_VERSION = 16;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -191,6 +191,37 @@ export interface WeatherSettingsDto {
   kind: WeatherKindDto;
   intensity: number;
   wind: number;
+}
+
+export interface PersistenceSettingsDto {
+  persistSceneState: boolean;
+  persistQuestsInventory: boolean;
+  autosaveCheckpoints: boolean;
+  saveSlots: number;
+}
+
+export interface LevelMapNodeDto {
+  scene: IdDto;
+  titleFa: string;
+  titleEn: string;
+  unlockVariable?: IdDto | null;
+  starsVariable?: IdDto | null;
+}
+
+/** Metadata read from a game save slot (stage 28). */
+export interface GameSaveMeta {
+  saveVersion: number;
+  slot: number;
+  timestampMs: number;
+  sceneName: string;
+  thumbnail: string | null;
+  checkpoint: boolean;
+}
+
+export interface LevelMapDto {
+  titleFa: string;
+  titleEn: string;
+  nodes: LevelMapNodeDto[];
 }
 
 export interface NpcDto {
@@ -735,6 +766,8 @@ export interface ProjectDto {
   dialogues?: DialogueDto[];
   quests?: QuestDto[];
   items?: ItemDefDto[];
+  persistence?: PersistenceSettingsDto;
+  levelMap?: LevelMapDto | null;
   difficulty?: number;
 }
 
@@ -791,6 +824,8 @@ export type CommandDto =
   | { type: 'setParticleEmitter'; entity: IdDto; emitter: ParticleEmitterDto }
   | { type: 'setSceneWeather'; scene: IdDto; weather: WeatherSettingsDto | null }
   | { type: 'setNpc'; entity: IdDto; npc: NpcDto }
+  | { type: 'setPersistence'; settings: PersistenceSettingsDto }
+  | { type: 'setLevelMap'; levelMap: LevelMapDto | null }
   | { type: 'addDialogue'; dialogue: DialogueDto }
   | { type: 'removeDialogue'; dialogue: DialogueDto; restoreNextId?: number }
   | { type: 'setDialogue'; dialogue: DialogueDto }
@@ -1673,6 +1708,40 @@ export function isNpcDto(value: unknown): value is NpcDto {
   );
 }
 
+export function isPersistenceSettingsDto(value: unknown): value is PersistenceSettingsDto {
+  return (
+    isRecord(value) &&
+    isBool(value.persistSceneState) &&
+    isBool(value.persistQuestsInventory) &&
+    isBool(value.autosaveCheckpoints) &&
+    isFiniteNumber(value.saveSlots)
+  );
+}
+
+export function isLevelMapDto(value: unknown): value is LevelMapDto {
+  if (
+    !isRecord(value) ||
+    !isString(value.titleFa) ||
+    !isString(value.titleEn) ||
+    !Array.isArray(value.nodes)
+  ) {
+    return false;
+  }
+  return value.nodes.every(
+    (node) =>
+      isRecord(node) &&
+      isFiniteNumber(node.scene) &&
+      isString(node.titleFa) &&
+      isString(node.titleEn) &&
+      (node.unlockVariable === undefined ||
+        node.unlockVariable === null ||
+        isFiniteNumber(node.unlockVariable)) &&
+      (node.starsVariable === undefined ||
+        node.starsVariable === null ||
+        isFiniteNumber(node.starsVariable)),
+  );
+}
+
 export function isItemDefDto(value: unknown): value is ItemDefDto {
   if (
     !isRecord(value) ||
@@ -1833,6 +1902,8 @@ export function isProjectDto(value: unknown): value is ProjectDto {
       (Array.isArray(value.quests) && value.quests.every(isQuestDto))) &&
     (value.items === undefined ||
       (Array.isArray(value.items) && value.items.every(isItemDefDto))) &&
+    (value.persistence === undefined || isPersistenceSettingsDto(value.persistence)) &&
+    (value.levelMap === undefined || value.levelMap === null || isLevelMapDto(value.levelMap)) &&
     (value.runnerChunks === undefined ||
       (Array.isArray(value.runnerChunks) &&
         value.runnerChunks.every(
@@ -2047,6 +2118,10 @@ export function isCommandDto(value: unknown): value is CommandDto {
       );
     case 'setNpc':
       return isFiniteNumber(value.entity) && isNpcDto(value.npc);
+    case 'setPersistence':
+      return isPersistenceSettingsDto(value.settings);
+    case 'setLevelMap':
+      return value.levelMap === null || isLevelMapDto(value.levelMap);
     case 'addDialogue':
       return isDialogueDto(value.dialogue);
     case 'removeDialogue':

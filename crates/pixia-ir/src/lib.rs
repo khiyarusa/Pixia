@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 15;
+pub const SCHEMA_VERSION: u32 = 16;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -103,6 +103,10 @@ pub enum ValidationError {
     InvalidQuest { quest: Id, reason: String },
     #[error("item {item} is invalid: {reason}")]
     InvalidItem { item: Id, reason: String },
+    #[error("persistence settings are invalid: {reason}")]
+    InvalidPersistence { reason: String },
+    #[error("level map is invalid: {reason}")]
+    InvalidLevelMap { reason: String },
 }
 
 /// Project root: versioned IR with scenes, assets and variables.
@@ -149,6 +153,10 @@ pub struct Project {
     pub quests: Vec<Quest>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<ItemDef>,
+    #[serde(default, skip_serializing_if = "PersistenceSettings::is_default")]
+    pub persistence: PersistenceSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level_map: Option<LevelMap>,
 }
 
 fn is_default_difficulty(value: &f32) -> bool {
@@ -186,6 +194,8 @@ impl Project {
             dialogues: Vec::new(),
             quests: Vec::new(),
             items: Vec::new(),
+            persistence: PersistenceSettings::default(),
+            level_map: None,
         }
     }
 
@@ -743,6 +753,64 @@ impl Project {
             }
         }
 
+        if !(1..=5).contains(&self.persistence.save_slots) {
+            return Err(ValidationError::InvalidPersistence {
+                reason: "saveSlots must be between 1 and 5".to_string(),
+            });
+        }
+        if let Some(level_map) = &self.level_map {
+            let fail = |reason: String| ValidationError::InvalidLevelMap { reason };
+            if level_map.title_fa.trim().is_empty()
+                || level_map.title_fa.chars().count() > 80
+                || level_map.title_en.trim().is_empty()
+                || level_map.title_en.chars().count() > 80
+            {
+                return Err(fail(
+                    "level map titles must be non-empty and at most 80 chars".to_string(),
+                ));
+            }
+            if level_map.nodes.is_empty() || level_map.nodes.len() > 64 {
+                return Err(fail("level map needs between 1 and 64 nodes".to_string()));
+            }
+            let mut seen_scenes = BTreeSet::new();
+            for node in &level_map.nodes {
+                if !scene_ids.contains(&node.scene) {
+                    return Err(fail(format!(
+                        "level map node references missing scene {}",
+                        node.scene
+                    )));
+                }
+                if !seen_scenes.insert(node.scene) {
+                    return Err(fail(format!(
+                        "level map has duplicate scene {}",
+                        node.scene
+                    )));
+                }
+                if node.title_fa.trim().is_empty()
+                    || node.title_fa.chars().count() > 80
+                    || node.title_en.trim().is_empty()
+                    || node.title_en.chars().count() > 80
+                {
+                    return Err(fail(
+                        "level map node titles must be non-empty and at most 80 chars".to_string(),
+                    ));
+                }
+                if let Some(variable) = node.unlock_variable {
+                    if !numeric_variables.contains(&variable) {
+                        return Err(fail(format!(
+                            "level map unlock variable {variable} is missing or not numeric"
+                        )));
+                    }
+                }
+                if let Some(variable) = node.stars_variable {
+                    if !numeric_variables.contains(&variable) {
+                        return Err(fail(format!(
+                            "level map stars variable {variable} is missing or not numeric"
+                        )));
+                    }
+                }
+            }
+        }
         if self.items.len() > 128 {
             return Err(ValidationError::InvalidItem {
                 item: Id(0),

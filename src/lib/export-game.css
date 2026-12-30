@@ -812,3 +812,189 @@ html[dir='rtl'] .bar span { animation-direction: alternate-reverse; }
   .export-prompt { animation: none; }
   .screen-card { animation: none; }
 }
+/* Stage 28: save slots, checkpoints and level map overlay */
+.export-tools {
+  position: absolute;
+  top: 92px;
+  inset-inline-end: 16px;
+  z-index: 27;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.export-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 209 102 / 0.32);
+  background: rgb(14 17 26 / 0.82);
+  color: #fff2cf;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+.export-saves,
+.export-map {
+  position: absolute;
+  top: 140px;
+  inset-inline-end: 16px;
+  z-index: 34;
+  width: min(380px, calc(100% - 32px));
+  max-height: calc(100% - 164px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  background: rgb(16 19 28 / 0.97);
+  border: 1px solid rgb(255 209 102 / 0.32);
+  color: #eef0f8;
+  box-shadow: 0 18px 46px rgb(0 0 0 / 0.5);
+}
+.export-saves-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.export-panel-close {
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  background: rgb(255 255 255 / 0.06);
+  color: #eef0f8;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.export-save-msg {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgb(155 232 180 / 0.12);
+  border: 1px solid rgb(155 232 180 / 0.3);
+  color: #c9f7d8;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.export-save-msg.error {
+  background: rgb(255 130 150 / 0.12);
+  border-color: rgb(255 130 150 / 0.35);
+  color: #ffd0d8;
+}
+.export-save-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px;
+  border-radius: 11px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(255 255 255 / 0.035);
+}
+.export-save-card.corrupt { border-color: rgb(255 130 150 / 0.4); }
+.export-save-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.export-save-info strong { font-size: 11.5px; }
+.export-save-info em,
+.export-save-info small {
+  font-style: normal;
+  color: #98a0b3;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.export-save-info em.bad { color: #ffb3c0; }
+.export-save-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.export-save-action {
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  background: rgb(255 255 255 / 0.06);
+  color: #eef0f8;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.export-save-action.primary {
+  border-color: rgb(255 209 102 / 0.45);
+  background: rgb(255 209 102 / 0.16);
+  color: #fff1c7;
+}
+.export-save-action:disabled { opacity: 0.4; cursor: not-allowed; }
+.export-import-btn {
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px dashed rgb(159 232 255 / 0.35);
+  background: transparent;
+  color: #bfeaff;
+  font: inherit;
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.export-level-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.export-level-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 12px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: rgb(255 255 255 / 0.04);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.export-level-card.locked { opacity: 0.65; cursor: not-allowed; }
+.export-level-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 52px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgb(77 163 255 / 0.42), rgb(26 34 54 / 0.95));
+  overflow: hidden;
+}
+.export-level-num { font-size: 19px; font-weight: 700; color: #eff6ff; }
+.export-level-lock {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: rgb(8 10 16 / 0.62);
+  color: #ffd6dc;
+  font-size: 10px;
+}
+.export-level-name {
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.export-level-stars { display: flex; gap: 3px; }
+.export-level-star { color: rgb(255 255 255 / 0.2); display: inline-flex; }
+.export-level-star.on { color: #ffd24a; }

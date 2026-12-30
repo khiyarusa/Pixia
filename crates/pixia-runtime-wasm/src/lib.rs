@@ -15,7 +15,7 @@ pub use engine::{
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 16;
+pub const ABI_VERSION: u32 = 17;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -358,6 +358,87 @@ pub extern "C" fn pixia_runtime_item_use(index: u32) -> u32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_item_equip(index: u32) -> u32 {
     with_engine(|| 0, |engine| engine.item_equip(index))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_checkpoint_serial() -> u32 {
+    with_engine(|| 0, |engine| engine.checkpoint_serial())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_start_scene(scene_id: u32) -> u32 {
+    with_engine(
+        || 0,
+        |engine| engine.start_scene(pixia_ir::Id(u64::from(scene_id))),
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_persistent_vars_json() -> *mut u8 {
+    let text = ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.persistent_variables_json(),
+        None => "{\"variables\":[]}".to_string(),
+    });
+    let mut out = Vec::with_capacity(4 + text.len());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(text.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Consumes a persistent-vars JSON input from `pixia_alloc`.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_persistent_vars_load(ptr: *mut u8, len: usize) -> u32 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let Ok(text) = std::str::from_utf8(&input_box) else {
+        return 0;
+    };
+    ENGINE.with(|cell| match cell.borrow_mut().as_mut() {
+        Some(engine) => engine.load_persistent_variables(text),
+        None => 0,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Consumes a `SaveMetadata` JSON input and returns `[len][GameSaveFile JSON]`.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_save_export(ptr: *mut u8, len: usize) -> *mut u8 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let meta = std::str::from_utf8(&input_box).unwrap_or("{}");
+    let text = ENGINE.with(|cell| match cell.borrow().as_ref() {
+        Some(engine) => engine.export_save_json(meta),
+        None => "{}".to_string(),
+    });
+    let mut out = Vec::with_capacity(4 + text.len());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(text.as_bytes());
+    Box::into_raw(out.into_boxed_slice()) as *mut u8
+}
+
+#[cfg(target_arch = "wasm32")]
+/// Consumes a save slot JSON input; returns 0 bad, 1 loaded, 2 migrated.
+///
+/// # Safety
+/// `ptr` must come from `pixia_alloc` and `len` must be its exact byte length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_runtime_save_import(ptr: *mut u8, len: usize) -> u32 {
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let Ok(text) = std::str::from_utf8(&input_box) else {
+        return 0;
+    };
+    ENGINE.with(|cell| match cell.borrow_mut().as_mut() {
+        Some(engine) => engine.import_save_json(text),
+        None => 0,
+    })
 }
 
 #[cfg(target_arch = "wasm32")]

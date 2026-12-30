@@ -15,6 +15,7 @@
     QuestStepDto,
   } from './bridge';
   import Icon from './Icon.svelte';
+  import SaveTab from './SaveTab.svelte';
 
   interface Props {
     lang: Lang;
@@ -34,7 +35,7 @@
     project.variables.filter((variable) => variable.value.type === 'number'),
   );
 
-  const TABS: readonly StoryTabId[] = ['dialogue', 'quests', 'inventory'];
+  const TABS: readonly StoryTabId[] = ['dialogue', 'quests', 'inventory', 'save'];
   let tab = $state<StoryTabId>('dialogue');
   let selectedDialogueId = $state<number | null>(null);
   let selectedNodeId = $state<number | null>(null);
@@ -1263,7 +1264,7 @@
         </button>
       </div>
     {/if}
-  {:else}
+  {:else if tab === 'inventory'}
     <div class="card">
       <strong class="card-title">{s.inventoryTitle}</strong>
       <p class="hint">{s.inventoryHint}</p>
@@ -1422,6 +1423,8 @@
         </div>
       {/if}
     </div>
+  {:else}
+    <SaveTab {lang} {project} {onApply} />
   {/if}
 </section>
 
@@ -1449,7 +1452,7 @@
 
   .tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
     padding: 3px;
     border-radius: 10px;

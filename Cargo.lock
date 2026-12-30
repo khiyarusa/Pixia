@@ -2509,6 +2509,7 @@ dependencies = [
  "criterion",
  "pixia-ir",
  "proptest",
+ "serde",
 ]
 
 [[package]]

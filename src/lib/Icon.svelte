@@ -43,7 +43,9 @@
       | 'potion'
       | 'sword'
       | 'key'
-      | 'settings';
+      | 'settings'
+      | 'lock'
+      | 'star';
     size?: number;
   }
 
@@ -64,6 +66,12 @@
 >
   {#if name === 'play'}
     <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" stroke="none" />
+  {:else if name === 'lock'}
+    <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
+    <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    <circle cx="12" cy="15.2" r="1.1" fill="currentColor" stroke="none" />
+  {:else if name === 'star'}
+    <path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8L12 3.6Z" fill="currentColor" stroke="none" />
   {:else if name === 'stop'}
     <rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor" stroke="none" />
   {:else if name === 'plus'}

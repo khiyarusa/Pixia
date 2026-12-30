@@ -31,7 +31,7 @@ export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ACTION_DASH = 1 << 6;
 export const ALL_ACTIONS = 127;
-export const RUNTIME_ABI_VERSION = 16;
+export const RUNTIME_ABI_VERSION = 17;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -109,6 +109,7 @@ export interface BakedScene {
 export interface BakedVariable {
   id: number;
   name: string;
+  persistent?: boolean;
   value:
     | { type: 'number'; value: number }
     | { type: 'bool'; value: boolean }
@@ -153,6 +154,8 @@ export interface BakedData {
   dialogues?: import('./bridge').DialogueDto[];
   quests?: import('./bridge').QuestDto[];
   items?: import('./bridge').ItemDefDto[];
+  persistence?: import('./bridge').PersistenceSettingsDto;
+  levelMap?: import('./bridge').LevelMapDto | null;
   tileProperties?: Array<{
     tile: number;
     properties: {
@@ -255,6 +258,12 @@ interface RuntimeWasmExports {
   pixia_runtime_dialogue_close: () => number;
   pixia_runtime_item_use: (index: number) => number;
   pixia_runtime_item_equip: (index: number) => number;
+  pixia_runtime_checkpoint_serial: () => number;
+  pixia_runtime_start_scene: (sceneId: number) => number;
+  pixia_runtime_persistent_vars_json: () => number;
+  pixia_runtime_persistent_vars_load: (ptr: number, len: number) => number;
+  pixia_runtime_save_export: (ptr: number, len: number) => number;
+  pixia_runtime_save_import: (ptr: number, len: number) => number;
 }
 
 interface RuntimeCompileResponse {
@@ -394,6 +403,12 @@ export interface RuntimeEngine {
   dialogueClose(): number;
   itemUse(index: number): number;
   itemEquip(index: number): number;
+  checkpointSerial(): number;
+  startScene(sceneId: number): number;
+  persistentVariablesJson(): string;
+  loadPersistentVariables(json: string): number;
+  exportSave(metaJson: string): string;
+  importSave(json: string): number;
 }
 
 /** Compiles a project through the Rust compiler and loads the WASM sim. */
@@ -625,6 +640,43 @@ export async function compileRuntime(
     dialogueClose: () => wasm.pixia_runtime_dialogue_close(),
     itemUse: (index: number) => wasm.pixia_runtime_item_use(index),
     itemEquip: (index: number) => wasm.pixia_runtime_item_equip(index),
+    checkpointSerial: () => wasm.pixia_runtime_checkpoint_serial(),
+    startScene: (sceneId: number) => wasm.pixia_runtime_start_scene(sceneId),
+    persistentVariablesJson: () => {
+      const ptr = wasm.pixia_runtime_persistent_vars_json();
+      if (ptr === 0) return '{"variables":[]}';
+      const view = new DataView(wasm.memory.buffer);
+      const len = view.getUint32(ptr, true);
+      const bytes = new Uint8Array(wasm.memory.buffer, ptr + 4, len);
+      const text = new TextDecoder().decode(bytes);
+      wasm.pixia_runtime_story_free(ptr, 4 + len);
+      return text;
+    },
+    loadPersistentVariables: (json: string) => {
+      const encoded = encoder.encode(json);
+      const ptr = wasm.pixia_alloc(encoded.length);
+      new Uint8Array(wasm.memory.buffer, ptr, encoded.length).set(encoded);
+      return wasm.pixia_runtime_persistent_vars_load(ptr, encoded.length);
+    },
+    exportSave: (metaJson: string) => {
+      const encoded = encoder.encode(metaJson);
+      const ptr = wasm.pixia_alloc(encoded.length);
+      new Uint8Array(wasm.memory.buffer, ptr, encoded.length).set(encoded);
+      const outPtr = wasm.pixia_runtime_save_export(ptr, encoded.length);
+      if (outPtr === 0) return '{}';
+      const view = new DataView(wasm.memory.buffer);
+      const len = view.getUint32(outPtr, true);
+      const bytes = new Uint8Array(wasm.memory.buffer, outPtr + 4, len);
+      const text = new TextDecoder().decode(bytes);
+      wasm.pixia_runtime_story_free(outPtr, 4 + len);
+      return text;
+    },
+    importSave: (json: string) => {
+      const encoded = encoder.encode(json);
+      const ptr = wasm.pixia_alloc(encoded.length);
+      new Uint8Array(wasm.memory.buffer, ptr, encoded.length).set(encoded);
+      return wasm.pixia_runtime_save_import(ptr, encoded.length);
+    },
   };
 }
 
@@ -721,6 +773,7 @@ export interface RuntimeStats {
   bossPhase: number;
   particleCount: number;
   hitStop: number;
+  checkpointSerial: number;
 }
 
 interface EntityVisual {
@@ -2059,6 +2112,7 @@ export class RuntimeShell {
       bossPhase: this.engine.bossPhase(),
       particleCount: this.engine.particleCount(),
       hitStop: this.engine.hitStopTicks(),
+      checkpointSerial: this.engine.checkpointSerial(),
     };
   }
 
@@ -2221,6 +2275,86 @@ export class RuntimeShell {
     const code = this.engine.itemEquip(index);
     this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
     return code;
+  }
+
+  persistentVariablesJson(): string {
+    return this.engine.persistentVariablesJson();
+  }
+
+  loadPersistentVariables(json: string): number {
+    const count = this.engine.loadPersistentVariables(json);
+    if (count > 0) {
+      this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    }
+    return count;
+  }
+
+  startScene(sceneId: number): boolean {
+    const code = this.engine.startScene(sceneId);
+    if (code !== 0) {
+      this.readState(this.current);
+      this.prev.set(this.current);
+      this.resetCameraInterpolation();
+      const sceneIndex = this.engine.activeScene();
+      if (sceneIndex !== this.lastScene) {
+        this.lastScene = sceneIndex;
+        this.renderer.setScene(this.engine.data, sceneIndex);
+        this.readState(this.current);
+        this.prev.set(this.current);
+      }
+      this.renderStill();
+      this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    }
+    return code !== 0;
+  }
+
+  exportSave(slot: number, timestampMs: number, thumbnail: string | null, checkpoint = false): string {
+    const meta = JSON.stringify({ slot, timestampMs, thumbnail, checkpoint });
+    return this.engine.exportSave(meta);
+  }
+
+  importSave(json: string): number {
+    const code = this.engine.importSave(json);
+    if (code !== 0) {
+      this.readState(this.current);
+      this.prev.set(this.current);
+      this.resetCameraInterpolation();
+      const sceneIndex = this.engine.activeScene();
+      if (sceneIndex !== this.lastScene) {
+        this.lastScene = sceneIndex;
+        this.renderer.setScene(this.engine.data, sceneIndex);
+        this.readState(this.current);
+        this.prev.set(this.current);
+      }
+      this.renderStill();
+      this.onStats(this.collectStats(this.fps, this.frameMs, this.tickMs));
+    }
+    return code;
+  }
+
+  captureThumbnail(): string {
+    const thumb = document.createElement('canvas');
+    thumb.width = 160;
+    thumb.height = 90;
+    const ctx = thumb.getContext('2d');
+    if (!ctx) return '';
+    try {
+      this.syncAnimationFrames();
+      this.syncCameraToRenderer(1);
+      this.renderer.render(this.prev, this.current, 1, this.engine.tickCount());
+      ctx.imageSmoothingEnabled = true;
+      const source = this.canvas;
+      const sw = source.width;
+      const sh = source.height;
+      if (sw <= 0 || sh <= 0) return '';
+      const scale = Math.max(160 / sw, 90 / sh);
+      const dw = sw * scale;
+      const dh = sh * scale;
+      ctx.drawImage(source, (160 - dw) / 2, (90 - dh) / 2, dw, dh);
+      return thumb.toDataURL('image/png');
+    } catch {
+      return '';
+    }
   }
 
   scriptEvents(): string {

@@ -16,10 +16,10 @@ use pixia_ir::{
 use pixia_physics::{
     BodyConfig, BulletHit, BulletPool, CrumbleConfig, MotorConfig, PlatformConfig, PuzzleDef,
     PuzzleGame, RunnerConfig, ShooterTarget, SimBodyKind, SimEntity, SimEvent, SimEventKind,
-    Simulation, Team, TileMapCollision, TopDownConfig, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT,
-    ACTION_UP, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER, TILE_HAZARD, TILE_ICE,
-    TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID, TILE_SPRING,
-    TILE_TRIGGER, TILE_WATER,
+    SimSaveState, Simulation, Team, TileMapCollision, TopDownConfig, ACTION_DOWN, ACTION_LEFT,
+    ACTION_RIGHT, ACTION_UP, ALL_ACTIONS, DEFAULT_SEED, FIXED_DT, LAYER_TRIGGER, TILE_HAZARD,
+    TILE_ICE, TILE_LADDER, TILE_ONE_WAY, TILE_SLOPE_LEFT, TILE_SLOPE_RIGHT, TILE_SOLID,
+    TILE_SPRING, TILE_TRIGGER, TILE_WATER,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -1107,6 +1107,7 @@ pub struct RuntimeEngine {
     story_equipped: Vec<bool>,
     story_prompt_npc: Option<Id>,
     story_facing: (f32, f32),
+    checkpoint_serial: u32,
 }
 
 /// Serializable quest/inventory contract for the stage 28 save system.
@@ -1123,6 +1124,133 @@ pub struct StorySaveState {
     pub inventory: Vec<u32>,
     #[serde(default)]
     pub equipped: Vec<bool>,
+}
+
+pub const GAME_SAVE_VERSION: u32 = 2;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveMetadata {
+    #[serde(default)]
+    slot: u32,
+    #[serde(default)]
+    timestamp_ms: u64,
+    #[serde(default)]
+    thumbnail: Option<String>,
+    #[serde(default)]
+    checkpoint: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedVariable {
+    index: u32,
+    name: String,
+    #[serde(default)]
+    persistent: bool,
+    value: VariableValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedHealth {
+    id: u64,
+    hp: f32,
+    max: f32,
+}
+
+/// Dynamic enemy-AI state for deterministic save continuation (stage 28).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SavedAiAgent {
+    entity: u64,
+    waypoint_index: usize,
+    waypoint_forward: bool,
+    direction: f32,
+    cached_vx: f32,
+    cached_vy: f32,
+    next_attack_tick: u64,
+    leap_until_tick: u64,
+    seen: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GameSaveFile {
+    save_version: u32,
+    #[serde(default)]
+    slot: u32,
+    #[serde(default)]
+    timestamp_ms: u64,
+    #[serde(default)]
+    scene_index: u32,
+    #[serde(default)]
+    scene_id: u64,
+    #[serde(default)]
+    scene_name: String,
+    #[serde(default)]
+    thumbnail: Option<String>,
+    #[serde(default)]
+    checkpoint: bool,
+    #[serde(default)]
+    variables: Vec<SavedVariable>,
+    #[serde(default)]
+    story: Option<StorySaveState>,
+    #[serde(default)]
+    sim: Option<SimSaveState>,
+    #[serde(default)]
+    health: Vec<SavedHealth>,
+    #[serde(default)]
+    collected: Vec<u64>,
+    #[serde(default)]
+    destroyed: Vec<u64>,
+    #[serde(default)]
+    engine_rng_state: u64,
+    #[serde(default)]
+    fx_rng: u64,
+    #[serde(default)]
+    checkpoint_serial: u32,
+    #[serde(default)]
+    input_mask: u32,
+    #[serde(default)]
+    prev_input_mask: u32,
+    #[serde(default)]
+    damage_cooldown: u32,
+    #[serde(default)]
+    story_facing_x: f32,
+    #[serde(default = "default_facing_y")]
+    story_facing_y: f32,
+    #[serde(default)]
+    ai: Vec<SavedAiAgent>,
+    #[serde(default)]
+    patrol_directions: Vec<(u64, f32)>,
+}
+
+fn default_facing_y() -> f32 {
+    0.0
+}
+
+/// Legacy stage 27 save shape (saveVersion 1) for migration.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacySaveV1 {
+    #[serde(default)]
+    variables: Vec<VariableValue>,
+    #[serde(default)]
+    quest_active: Vec<bool>,
+    #[serde(default)]
+    quest_done: Vec<bool>,
+    #[serde(default)]
+    inventory: Vec<u32>,
+    #[serde(default)]
+    equipped: Vec<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PersistentVarsFile {
+    #[serde(default)]
+    variables: Vec<SavedVariable>,
 }
 
 impl RuntimeEngine {
@@ -1237,6 +1365,7 @@ impl RuntimeEngine {
             story_equipped: vec![false; item_slots],
             story_prompt_npc: None,
             story_facing: (1.0, 0.0),
+            checkpoint_serial: 0,
         };
         engine.setup_runner();
         engine.setup_puzzle();
@@ -4432,6 +4561,12 @@ impl RuntimeEngine {
                 let enter = event.kind == SimEventKind::TriggerEnter;
                 let pair = [event.entity, event.other];
                 if enter {
+                    if pair
+                        .iter()
+                        .any(|id| self.tags_of(*id).iter().any(|tag| tag == "checkpoint"))
+                    {
+                        self.checkpoint_serial = self.checkpoint_serial.wrapping_add(1).max(1);
+                    }
                     for id in pair {
                         if self.collectibles.contains(&id) && !self.collected.contains(&id) {
                             self.collected.push(id);
@@ -6049,6 +6184,413 @@ impl RuntimeEngine {
         self.update_quests();
         self.update_interaction_prompt();
         true
+    }
+
+    /// Current checkpoint touch serial; shell autosaves when it changes.
+    pub fn checkpoint_serial(&self) -> u32 {
+        self.checkpoint_serial
+    }
+
+    /// Switches to a scene by id (level map / level select). Returns 1 on ok.
+    pub fn start_scene(&mut self, scene_id: Id) -> u32 {
+        let Some(index) = self
+            .data
+            .scenes
+            .iter()
+            .position(|scene| scene.id == scene_id)
+        else {
+            return 0;
+        };
+        self.switch_scene(index);
+        1
+    }
+
+    /// Persistent variable profile for cross-run progress (stage 28).
+    pub fn persistent_variables_json(&self) -> String {
+        let variables: Vec<SavedVariable> = self
+            .data
+            .variables
+            .iter()
+            .enumerate()
+            .filter(|(_, variable)| variable.persistent)
+            .map(|(index, variable)| SavedVariable {
+                index: index as u32,
+                name: variable.name.clone(),
+                persistent: true,
+                value: self
+                    .variables
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| variable.value.clone()),
+            })
+            .collect();
+        serde_json::to_string(&PersistentVarsFile { variables })
+            .unwrap_or_else(|_| "{\"variables\":[]}".to_string())
+    }
+
+    /// Applies a persistent variable profile; only flagged variables change.
+    pub fn load_persistent_variables(&mut self, json: &str) -> u32 {
+        let Ok(file) = serde_json::from_str::<PersistentVarsFile>(json) else {
+            return 0;
+        };
+        let mut applied = 0_u32;
+        for saved in file.variables {
+            let Some(index) = self
+                .data
+                .variables
+                .iter()
+                .position(|variable| variable.persistent && variable.name == saved.name)
+            else {
+                continue;
+            };
+            let compatible = matches!(
+                (self.variables.get(index), &saved.value),
+                (Some(VariableValue::Number(_)), VariableValue::Number(_))
+                    | (Some(VariableValue::Bool(_)), VariableValue::Bool(_))
+                    | (Some(VariableValue::Text(_)), VariableValue::Text(_))
+                    | (Some(VariableValue::List(_)), VariableValue::List(_))
+            );
+            if !compatible {
+                continue;
+            }
+            if let VariableValue::Number(number) = saved.value {
+                let variable_id = self.data.variables[index].id;
+                self.set_numeric_variable(variable_id, number);
+            } else if let Some(slot) = self.variables.get_mut(index) {
+                *slot = saved.value;
+            }
+            applied += 1;
+        }
+        applied
+    }
+
+    /// Exports a versioned full save slot JSON (stage 28).
+    pub fn export_save_json(&self, meta_json: &str) -> String {
+        let meta: SaveMetadata = serde_json::from_str(meta_json).unwrap_or_default();
+        let thumbnail = meta.thumbnail.filter(|value| {
+            (value.starts_with("data:image/png;base64,")
+                || value.starts_with("data:image/jpeg;base64,"))
+                && value.len() <= 512 * 1024
+        });
+        let scene = self.data.scenes.get(self.active_scene);
+        let variables: Vec<SavedVariable> = self
+            .data
+            .variables
+            .iter()
+            .enumerate()
+            .map(|(index, variable)| SavedVariable {
+                index: index as u32,
+                name: variable.name.clone(),
+                persistent: variable.persistent,
+                value: self
+                    .variables
+                    .get(index)
+                    .cloned()
+                    .unwrap_or_else(|| variable.value.clone()),
+            })
+            .collect();
+        let story = if self.data.persistence.persist_quests_inventory {
+            Some(StorySaveState {
+                variables: Vec::new(),
+                quest_active: self.story_quest_active.clone(),
+                quest_done: self.story_quest_done.clone(),
+                inventory: self.story_inventory.clone(),
+                equipped: self.story_equipped.clone(),
+            })
+        } else {
+            None
+        };
+        let persist_scene = self.data.persistence.persist_scene_state;
+        let file = GameSaveFile {
+            save_version: GAME_SAVE_VERSION,
+            slot: meta.slot,
+            timestamp_ms: meta.timestamp_ms,
+            scene_index: self.active_scene as u32,
+            scene_id: scene.map(|scene| scene.id.raw()).unwrap_or(0),
+            scene_name: scene.map(|scene| scene.name.clone()).unwrap_or_default(),
+            thumbnail,
+            checkpoint: meta.checkpoint,
+            variables,
+            story,
+            sim: persist_scene.then(|| self.sim.save_state()),
+            health: if persist_scene {
+                self.health
+                    .iter()
+                    .map(|(id, hp, max)| SavedHealth {
+                        id: id.raw(),
+                        hp: *hp,
+                        max: *max,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            collected: if persist_scene {
+                self.collected.iter().map(|id| id.raw()).collect()
+            } else {
+                Vec::new()
+            },
+            destroyed: if persist_scene {
+                self.destroyed.iter().map(|id| id.raw()).collect()
+            } else {
+                Vec::new()
+            },
+            engine_rng_state: self.rng_state,
+            fx_rng: self.fx_rng,
+            checkpoint_serial: self.checkpoint_serial,
+            input_mask: self.input_mask,
+            prev_input_mask: self.prev_input_mask,
+            damage_cooldown: self.damage_cooldown,
+            story_facing_x: self.story_facing.0,
+            story_facing_y: self.story_facing.1,
+            ai: self
+                .ai_agents
+                .iter()
+                .map(|agent| SavedAiAgent {
+                    entity: agent.entity.raw(),
+                    waypoint_index: agent.waypoint_index,
+                    waypoint_forward: agent.waypoint_forward,
+                    direction: agent.direction,
+                    cached_vx: agent.cached_vx,
+                    cached_vy: agent.cached_vy,
+                    next_attack_tick: agent.next_attack_tick,
+                    leap_until_tick: agent.leap_until_tick,
+                    seen: agent.seen,
+                })
+                .collect(),
+            patrol_directions: self
+                .patrol_directions
+                .iter()
+                .map(|(id, direction)| (id.raw(), *direction))
+                .collect(),
+        };
+        serde_json::to_string(&file).unwrap_or_else(|_| "{}".to_string())
+    }
+
+    fn migrate_legacy_save(&self, value: &serde_json::Value) -> Option<GameSaveFile> {
+        let legacy: LegacySaveV1 = serde_json::from_value(value.clone()).ok()?;
+        let variables: Vec<SavedVariable> = legacy
+            .variables
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| SavedVariable {
+                index: index as u32,
+                name: self
+                    .data
+                    .variables
+                    .get(index)
+                    .map(|variable| variable.name.clone())
+                    .unwrap_or_default(),
+                persistent: self
+                    .data
+                    .variables
+                    .get(index)
+                    .map(|variable| variable.persistent)
+                    .unwrap_or(false),
+                value,
+            })
+            .collect();
+        let scene = self.data.scenes.get(self.active_scene);
+        Some(GameSaveFile {
+            save_version: GAME_SAVE_VERSION,
+            slot: 0,
+            timestamp_ms: 0,
+            scene_index: self.active_scene as u32,
+            scene_id: scene.map(|scene| scene.id.raw()).unwrap_or(0),
+            scene_name: scene.map(|scene| scene.name.clone()).unwrap_or_default(),
+            thumbnail: None,
+            checkpoint: false,
+            variables,
+            story: Some(StorySaveState {
+                variables: Vec::new(),
+                quest_active: legacy.quest_active,
+                quest_done: legacy.quest_done,
+                inventory: legacy.inventory,
+                equipped: legacy.equipped,
+            }),
+            sim: None,
+            health: Vec::new(),
+            collected: Vec::new(),
+            destroyed: Vec::new(),
+            engine_rng_state: self.rng_state,
+            fx_rng: self.fx_rng,
+            checkpoint_serial: self.checkpoint_serial,
+            input_mask: self.input_mask,
+            prev_input_mask: self.prev_input_mask,
+            damage_cooldown: self.damage_cooldown,
+            story_facing_x: self.story_facing.0,
+            story_facing_y: self.story_facing.1,
+            ai: Vec::new(),
+            patrol_directions: Vec::new(),
+        })
+    }
+
+    /// Imports a save slot JSON with version migration (stage 28).
+    /// Returns 0 invalid, 1 loaded current version, 2 migrated legacy version.
+    pub fn import_save_json(&mut self, json: &str) -> u32 {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(json) else {
+            return 0;
+        };
+        if !value.is_object() {
+            return 0;
+        }
+        let (file, migrated) = match value.get("saveVersion").and_then(|v| v.as_u64()) {
+            Some(version) if version == u64::from(GAME_SAVE_VERSION) => {
+                let Ok(file) = serde_json::from_value::<GameSaveFile>(value) else {
+                    return 0;
+                };
+                (file, false)
+            }
+            Some(1) => {
+                let Some(file) = self.migrate_legacy_save(&value) else {
+                    return 0;
+                };
+                (file, true)
+            }
+            None => {
+                let has_legacy_field = [
+                    "variables",
+                    "questActive",
+                    "questDone",
+                    "inventory",
+                    "equipped",
+                ]
+                .iter()
+                .any(|key| value.get(*key).is_some());
+                if !has_legacy_field {
+                    return 0;
+                }
+                let Some(file) = self.migrate_legacy_save(&value) else {
+                    return 0;
+                };
+                (file, true)
+            }
+            Some(_) => return 0,
+        };
+        if file.save_version != GAME_SAVE_VERSION {
+            return 0;
+        }
+        if let Some(sim_state) = file.sim.as_ref() {
+            if self.data.persistence.persist_scene_state {
+                if self.data.scenes.is_empty() {
+                    return 0;
+                }
+                let target = (file.scene_index as usize).min(self.data.scenes.len() - 1);
+                if target != self.active_scene {
+                    self.switch_scene(target);
+                }
+                let mut candidate = self.sim.clone();
+                if !candidate.restore_state(sim_state) {
+                    return 0;
+                }
+                self.sim = candidate;
+                self.health = file
+                    .health
+                    .iter()
+                    .map(|entry| (Id(entry.id), entry.hp, entry.max))
+                    .collect();
+                self.collected = file.collected.iter().map(|id| Id(*id)).collect();
+                self.destroyed = file.destroyed.iter().map(|id| Id(*id)).collect();
+                self.rng_state = file.engine_rng_state;
+                self.fx_rng = file.fx_rng;
+                self.checkpoint_serial = file.checkpoint_serial;
+                self.input_mask = file.input_mask & ALL_ACTIONS;
+                self.prev_input_mask = file.prev_input_mask & ALL_ACTIONS;
+                self.damage_cooldown = file.damage_cooldown;
+                self.story_facing = (
+                    if file.story_facing_x.is_finite() {
+                        file.story_facing_x
+                    } else {
+                        1.0
+                    },
+                    if file.story_facing_y.is_finite() {
+                        file.story_facing_y
+                    } else {
+                        0.0
+                    },
+                );
+                if file.ai.len() == self.ai_agents.len() {
+                    for (agent, saved) in self.ai_agents.iter_mut().zip(file.ai.iter()) {
+                        if agent.entity.raw() != saved.entity {
+                            continue;
+                        }
+                        agent.waypoint_index = saved.waypoint_index;
+                        agent.waypoint_forward = saved.waypoint_forward;
+                        agent.direction = saved.direction;
+                        agent.cached_vx = saved.cached_vx;
+                        agent.cached_vy = saved.cached_vy;
+                        agent.next_attack_tick = saved.next_attack_tick;
+                        agent.leap_until_tick = saved.leap_until_tick;
+                        agent.seen = saved.seen;
+                    }
+                }
+                self.patrol_directions = file
+                    .patrol_directions
+                    .iter()
+                    .map(|(id, direction)| (Id(*id), *direction))
+                    .collect();
+                self.pending_scene = None;
+                self.pending_actions.clear();
+                self.pending_triggers.clear();
+                self.pending_deaths.clear();
+                self.changed_scene = None;
+                self.goal_reached = false;
+                self.paused = false;
+                self.hit_stop_ticks = 0;
+                self.update_camera();
+            }
+        }
+        for saved in &file.variables {
+            let index = saved.index as usize;
+            let target = if index < self.variables.len() {
+                Some(index)
+            } else {
+                self.data
+                    .variables
+                    .iter()
+                    .position(|variable| variable.name == saved.name)
+            };
+            if let Some(index) = target {
+                if let Some(slot) = self.variables.get_mut(index) {
+                    *slot = saved.value.clone();
+                }
+            }
+        }
+        if self.data.persistence.persist_quests_inventory {
+            if let Some(story) = &file.story {
+                let quest_slots = self.data.quests.len();
+                self.story_quest_active = (0..quest_slots)
+                    .map(|index| story.quest_active.get(index).copied().unwrap_or(false))
+                    .collect();
+                self.story_quest_done = (0..quest_slots)
+                    .map(|index| story.quest_done.get(index).copied().unwrap_or(false))
+                    .collect();
+                let item_slots = self.data.items.len();
+                self.story_inventory = (0..item_slots)
+                    .map(|index| {
+                        let max = self
+                            .data
+                            .items
+                            .get(index)
+                            .map(|item| item.stack_max)
+                            .unwrap_or(1)
+                            .max(1);
+                        story.inventory.get(index).copied().unwrap_or(0).min(max)
+                    })
+                    .collect();
+                self.story_equipped = (0..item_slots)
+                    .map(|index| story.equipped.get(index).copied().unwrap_or(false))
+                    .collect();
+            }
+        }
+        self.story_dialogue = None;
+        self.update_quests();
+        self.update_interaction_prompt();
+        if migrated {
+            2
+        } else {
+            1
+        }
     }
 
     pub fn is_paused(&self) -> bool {

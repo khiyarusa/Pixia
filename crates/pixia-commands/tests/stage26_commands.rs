@@ -130,7 +130,7 @@ fn set_scene_weather_round_trips_schema_14() {
     assert_eq!(bus.project().scenes[0].weather.as_ref(), Some(&rain));
     let text = serialize_project(bus.project()).unwrap();
     let parsed = deserialize_project(&text).unwrap();
-    assert_eq!(parsed.schema_version, 15);
+    assert_eq!(parsed.schema_version, 16);
     assert_eq!(parsed, *bus.project());
     assert_eq!(parsed.scenes[0].weather.as_ref(), Some(&rain));
     bus.undo().unwrap();

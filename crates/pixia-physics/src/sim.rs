@@ -8,6 +8,7 @@
 //! - Pooled buffers: after construction, `step` performs no heap allocation.
 
 use pixia_ir::Id;
+use serde::{Deserialize, Serialize};
 
 use crate::{Pcg32, FIXED_DT};
 
@@ -66,14 +67,14 @@ pub fn tile_flags(tile: u16) -> u16 {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SimBodyKind {
     Static,
     Kinematic,
     Dynamic,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct BodyConfig {
     pub kind: SimBodyKind,
     pub width: f32,
@@ -101,7 +102,7 @@ impl Default for BodyConfig {
 }
 
 /// Top-down 8-direction motor parameters baked from IR `TopDownMotor`.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TopDownConfig {
     pub move_speed: f32,
     pub acceleration: f32,
@@ -121,7 +122,7 @@ impl Default for TopDownConfig {
 }
 
 /// Endless-runner auto-run parameters baked from IR `RunnerMotor` (stage 21).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct RunnerConfig {
     pub base_speed: f32,
     pub max_speed: f32,
@@ -163,7 +164,7 @@ impl RunnerConfig {
 }
 
 /// Platformer feel parameters baked from the IR `PlatformerMotor` component.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct MotorConfig {
     pub move_speed: f32,
     pub jump_power: f32,
@@ -403,7 +404,7 @@ pub struct SimEvent {
 }
 
 /// One simulated entity (Transform + optional Body / PlatformerMotor).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PlatformConfig {
     pub base_x: f32,
     pub base_y: f32,
@@ -413,13 +414,13 @@ pub struct PlatformConfig {
     pub phase_ticks: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CrumbleConfig {
     pub delay_ticks: u32,
     pub respawn_ticks: u32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SimEntity {
     pub id: Id,
     pub x: f32,
@@ -687,6 +688,24 @@ pub struct Simulation {
     topdown_world: bool,
 }
 
+/// Serializable dynamic simulation snapshot for the stage 28 save system.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SimSaveState {
+    pub tick: u64,
+    pub input: u32,
+    pub prev_jump_down: bool,
+    pub prev_down_down: bool,
+    pub prev_dash_down: bool,
+    pub rng_state: u64,
+    pub rng_inc: u64,
+    pub tick_hash: u32,
+    pub topdown_world: bool,
+    pub prev_triggers: Vec<(u64, u64)>,
+    pub next_triggers: Vec<(u64, u64)>,
+    pub entities: Vec<SimEntity>,
+}
+
 impl Simulation {
     /// Requires: positive finite bounds. Ensures: pooled buffers preallocated.
     pub fn new(bounds_width: f32, bounds_height: f32, entities: Vec<SimEntity>, seed: u64) -> Self {
@@ -754,6 +773,55 @@ impl Simulation {
 
     pub fn tick_count(&self) -> u64 {
         self.tick
+    }
+
+    /// Captures deterministic dynamic state for save slots (stage 28).
+    pub fn save_state(&self) -> SimSaveState {
+        SimSaveState {
+            tick: self.tick,
+            input: self.input,
+            prev_jump_down: self.prev_jump_down,
+            prev_down_down: self.prev_down_down,
+            prev_dash_down: self.prev_dash_down,
+            rng_state: self.rng.state(),
+            rng_inc: self.rng.inc(),
+            tick_hash: self.tick_hash,
+            topdown_world: self.topdown_world,
+            prev_triggers: self.prev_triggers.clone(),
+            next_triggers: self.next_triggers.clone(),
+            entities: self.entities.clone(),
+        }
+    }
+
+    /// Restores a saved dynamic state; requires the same entity layout.
+    pub fn restore_state(&mut self, state: &SimSaveState) -> bool {
+        if state.entities.len() != self.entities.len() {
+            return false;
+        }
+        if self
+            .entities
+            .iter()
+            .zip(state.entities.iter())
+            .any(|(current, saved)| current.id != saved.id)
+        {
+            return false;
+        }
+        self.entities = state.entities.clone();
+        self.tick = state.tick;
+        self.input = state.input;
+        self.prev_jump_down = state.prev_jump_down;
+        self.prev_down_down = state.prev_down_down;
+        self.prev_dash_down = state.prev_dash_down;
+        self.rng = Pcg32::from_parts(state.rng_state, state.rng_inc);
+        self.tick_hash = state.tick_hash;
+        self.topdown_world = state.topdown_world;
+        self.prev_triggers = state.prev_triggers.clone();
+        self.next_triggers = state.next_triggers.clone();
+        self.events.clear();
+        self.candidates.clear();
+        self.write_state_buffer();
+        self.rebuild_spatial();
+        true
     }
 
     pub fn tick_hash(&self) -> u32 {

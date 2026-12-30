@@ -2,7 +2,8 @@
 //!
 //! Same seed + stream ⇒ same sequence on native and wasm32. No OS entropy.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+use serde::{Deserialize, Serialize};
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pcg32 {
     state: u64,
     inc: u64,
@@ -22,6 +23,10 @@ impl Pcg32 {
         rng.state = rng.state.wrapping_add(seed);
         rng.next_u32();
         rng
+    }
+
+    pub fn from_parts(state: u64, inc: u64) -> Self {
+        Self { state, inc }
     }
 
     pub fn state(&self) -> u64 {

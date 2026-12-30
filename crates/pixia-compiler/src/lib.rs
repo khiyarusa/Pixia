@@ -151,6 +151,8 @@ pub struct BakedVariable {
     pub id: Id,
     pub name: String,
     pub value: VariableValue,
+    #[serde(default)]
+    pub persistent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -220,6 +222,10 @@ pub struct BakedData {
     pub quests: Vec<pixia_ir::Quest>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<pixia_ir::ItemDef>,
+    #[serde(default)]
+    pub persistence: pixia_ir::PersistenceSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level_map: Option<pixia_ir::LevelMap>,
 }
 
 fn default_difficulty() -> f32 {
@@ -467,6 +473,7 @@ fn bake_data(
                 id: variable.id,
                 name: variable.name.clone(),
                 value: variable.value.clone(),
+                persistent: variable.persistent,
             })
             .collect(),
         behaviours: {
@@ -518,6 +525,8 @@ fn bake_data(
         dialogues: sorted_by_id(&project.dialogues),
         quests: sorted_by_id(&project.quests),
         items: sorted_by_id(&project.items),
+        persistence: project.persistence.clone(),
+        level_map: project.level_map.clone(),
     }
 }
 

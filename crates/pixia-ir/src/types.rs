@@ -1248,6 +1248,64 @@ pub struct Quest {
     pub reward_item_count: u32,
 }
 
+/// Player-facing save system options (stage 28).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistenceSettings {
+    #[serde(default = "default_true")]
+    pub persist_scene_state: bool,
+    #[serde(default = "default_true")]
+    pub persist_quests_inventory: bool,
+    #[serde(default = "default_true")]
+    pub autosave_checkpoints: bool,
+    #[serde(default = "default_save_slots")]
+    pub save_slots: u32,
+}
+
+fn default_save_slots() -> u32 {
+    3
+}
+
+impl Default for PersistenceSettings {
+    fn default() -> Self {
+        Self {
+            persist_scene_state: true,
+            persist_quests_inventory: true,
+            autosave_checkpoints: true,
+            save_slots: 3,
+        }
+    }
+}
+
+impl PersistenceSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// One level map node (stage 28): a scene card with lock + star states.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelMapNode {
+    pub scene: Id,
+    pub title_fa: String,
+    pub title_en: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlock_variable: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stars_variable: Option<Id>,
+}
+
+/// Level map screen template data (stage 28).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LevelMap {
+    pub title_fa: String,
+    pub title_en: String,
+    #[serde(default)]
+    pub nodes: Vec<LevelMapNode>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ComponentKind {
