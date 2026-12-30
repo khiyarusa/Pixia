@@ -6023,6 +6023,173 @@ pub fn platformer_template_session(
     CommandSession::new(project).map_err(CommandError::Validation)
 }
 
+/// Builds the compact 2-player Versus Arena mini-template through the
+/// Command Bus (stage 46): two top-down players with independent deterministic
+/// inputs, collectible coins scoring p1_score/p2_score and a shared goal.
+pub fn arena_template(name: impl Into<String>) -> Result<Project, CommandError> {
+    let base = starter_project(name);
+    let mut bus = CommandBus::new(base).map_err(CommandError::Validation)?;
+    let scene_id = bus.project().scenes[0].id;
+    let hero_asset = bus
+        .project()
+        .assets
+        .iter()
+        .find(|asset| asset.name == "Hero")
+        .map(|asset| asset.id)
+        .unwrap_or(Id(0));
+    let gem_asset = bus
+        .project()
+        .assets
+        .iter()
+        .find(|asset| asset.name == "Gem Tile")
+        .map(|asset| asset.id)
+        .unwrap_or(Id(0));
+    let goal_asset = add_asset(
+        &mut bus,
+        "Goal Flag",
+        AssetKind::Sprite,
+        "assets-cc0/pixia-original/sprites/goal-flag.png",
+        1,
+    )?;
+    apply(
+        &mut bus,
+        "Name Versus Arena",
+        vec![Command::RenameScene {
+            scene: scene_id,
+            name: "Versus Arena".to_string(),
+        }],
+    )?;
+    let p1_var = next_id(&bus);
+    let p2_var = Id(p1_var.raw() + 2);
+    apply(
+        &mut bus,
+        "Add arena scores",
+        vec![
+            Command::SetVariable {
+                variable: Variable::global(p1_var, "p1_score", VariableValue::Number(0.0)),
+            },
+            Command::SetVariable {
+                variable: Variable::global(p2_var, "p2_score", VariableValue::Number(0.0)),
+            },
+        ],
+    )?;
+    let mut spawn =
+        |name: &str, x: f32, y: f32, comps: Vec<Component>| -> Result<Id, CommandError> {
+            let id = next_id(&bus);
+            let mut entity = Entity::new(
+                id,
+                name,
+                Transform {
+                    x,
+                    y,
+                    ..Transform::default()
+                },
+            );
+            for comp in comps {
+                entity.components.push(comp);
+            }
+            entity.components.sort_by_key(|component| component.kind());
+            apply(
+                &mut bus,
+                &format!("Spawn {name}"),
+                vec![Command::CreateEntity {
+                    scene: scene_id,
+                    entity,
+                }],
+            )?;
+            Ok(id)
+        };
+    let make_player = |tint: &str, tag: &str| -> Vec<Component> {
+        vec![
+            Component::Sprite(Sprite {
+                asset: Some(hero_asset),
+                tint: tint.to_string(),
+                ..Sprite::default()
+            }),
+            Component::Body(Body {
+                kind: BodyKind::Dynamic,
+                width: 32.0,
+                height: 32.0,
+                ..Body::default()
+            }),
+            Component::TopDownMotor(TopDownMotor {
+                move_speed: 210.0,
+                ..TopDownMotor::default()
+            }),
+            Component::Tag(Tag {
+                tags: vec![tag.to_string()],
+            }),
+        ]
+    };
+    spawn("Player 1", 140.0, 280.0, make_player("#ffffff", "player"))?;
+    spawn("Player 2", 820.0, 280.0, make_player("#ff9b9b", "player2"))?;
+    for (i, (x, y)) in [
+        (360.0, 180.0),
+        (480.0, 130.0),
+        (600.0, 180.0),
+        (360.0, 390.0),
+        (480.0, 440.0),
+        (600.0, 390.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        spawn(
+            &format!("Arena Coin {}", i + 1),
+            x,
+            y,
+            vec![
+                Component::Sprite(Sprite {
+                    asset: Some(gem_asset),
+                    ..Sprite::default()
+                }),
+                Component::Collectible(Collectible {
+                    variable: None,
+                    amount: 1.0,
+                    respawn: false,
+                }),
+                Component::Tag(Tag {
+                    tags: vec!["coin".to_string()],
+                }),
+            ],
+        )?;
+    }
+    spawn(
+        "Arena Goal",
+        480.0,
+        60.0,
+        vec![
+            Component::Sprite(Sprite {
+                asset: Some(goal_asset),
+                ..Sprite::default()
+            }),
+            Component::Tag(Tag {
+                tags: vec!["goal".to_string()],
+            }),
+        ],
+    )?;
+    attach(
+        &mut bus,
+        None,
+        "Arena Goal Rule",
+        vec![card(
+            BehaviourTrigger::OnTriggerEnter {
+                tag: "goal".to_string(),
+            },
+            BehaviourAction::ReachGoal,
+        )],
+    )?;
+    let project = bus.project().clone();
+    project.validate().map_err(CommandError::Validation)?;
+    Ok(project)
+}
+
+/// Convenience wrapper around the live command session for Versus Arena.
+pub fn arena_template_session(name: impl Into<String>) -> Result<CommandSession, CommandError> {
+    let project = arena_template(name)?;
+    CommandSession::new(project).map_err(CommandError::Validation)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

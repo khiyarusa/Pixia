@@ -10,12 +10,12 @@ use std::cell::RefCell;
 
 mod engine;
 pub use engine::{
-    extract_puzzle_def, handle_compile_request, CompiledRuntime, RuntimeCompileRequest,
-    RuntimeCompileResponse, RuntimeEngine, RuntimeErrorInfo,
+    extract_puzzle_def, frame_two_players, handle_compile_request, CompiledRuntime, ReplayV2,
+    RuntimeCompileRequest, RuntimeCompileResponse, RuntimeEngine, RuntimeErrorInfo, TwoPlayerFrame,
 };
 
 /// ABI version bumped whenever an exported signature or message schema changes.
-pub const ABI_VERSION: u32 = 17;
+pub const ABI_VERSION: u32 = 18;
 
 /// Returns the ABI version expected by the runtime shell.
 #[no_mangle]
@@ -252,6 +252,12 @@ pub extern "C" fn pixia_runtime_fx_count() -> u32 {
 #[no_mangle]
 pub extern "C" fn pixia_runtime_fx_stride() -> u32 {
     5
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn pixia_runtime_set_input_p2(mask: u32) {
+    with_engine(|| (), |engine| engine.set_input_p2(mask));
 }
 
 #[cfg(target_arch = "wasm32")]

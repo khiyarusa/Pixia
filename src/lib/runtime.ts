@@ -31,7 +31,7 @@ export const ACTION_JUMP = 1 << 4;
 export const ACTION_RUN = 1 << 5;
 export const ACTION_DASH = 1 << 6;
 export const ALL_ACTIONS = 127;
-export const RUNTIME_ABI_VERSION = 17;
+export const RUNTIME_ABI_VERSION = 18;
 export const TICK_HZ = 60;
 export const FIXED_DT = 1 / TICK_HZ;
 
@@ -179,6 +179,7 @@ interface RuntimeWasmExports {
   pixia_free: (ptr: number, len: number) => void;
   pixia_runtime_compile: (ptr: number, len: number) => number;
   pixia_runtime_set_input: (mask: number) => void;
+  pixia_runtime_set_input_p2?: (mask: number) => void;
   pixia_runtime_step: () => number;
   pixia_runtime_tick_count: () => number;
   pixia_runtime_tick_hash: () => number;
@@ -334,6 +335,7 @@ export interface RuntimeEngine {
   tickHz: number;
   stateFloats(): Float32Array;
   setInput(mask: number): void;
+  setInputP2(mask: number): void;
   setAim(dx: number, dy: number): number;
   aimAt(worldX: number, worldY: number): number;
   setFire(active: number): number;
@@ -488,6 +490,9 @@ export async function compileRuntime(
     stateFloats,
     memoryBuffer: () => wasm.memory.buffer,
     setInput: (mask: number) => wasm.pixia_runtime_set_input(mask & ALL_ACTIONS),
+    setInputP2: (mask: number) => {
+      if (wasm.pixia_runtime_set_input_p2) wasm.pixia_runtime_set_input_p2(mask & ALL_ACTIONS);
+    },
     setAim: (dx: number, dy: number) =>
       wasm.pixia_runtime_set_aim ? wasm.pixia_runtime_set_aim(dx, dy) : 0,
     aimAt: (worldX: number, worldY: number) =>

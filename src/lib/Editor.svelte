@@ -1590,12 +1590,14 @@
             | 'runner'
             | 'puzzle'
             | 'shooter'
+            | 'arena'
             | undefined =
             rawTemplate === 'platformer' ||
             rawTemplate === 'topdown' ||
             rawTemplate === 'runner' ||
             rawTemplate === 'puzzle' ||
-            rawTemplate === 'shooter'
+            rawTemplate === 'shooter' ||
+            rawTemplate === 'arena'
               ? rawTemplate
               : undefined;
           const baseName =
@@ -1611,7 +1613,9 @@
                     ? 'Crate Puzzle'
                     : templateKind === 'shooter'
                       ? 'Arena Shooter'
-                      : COPY[lang].editor.templateName;
+                      : templateKind === 'arena'
+                        ? 'Versus Arena'
+                        : COPY[lang].editor.templateName;
           const chosenName =
             choice === 'template' && remix
               ? `${baseName} — ${lang === 'fa' ? 'ریمیکس' : 'Remix'}`

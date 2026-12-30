@@ -7588,6 +7588,196 @@ game.on('start', (ctx: EventCtx): void => {
     await runtimeCtx.close();
   }
 
+
+  // ---- Stage 46: 2P arena template, dual inputs, split layout, leaderboard ----
+  {
+    const arenaCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const arenaPage = await arenaCtx.newPage();
+    arenaPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`arena46: ${msg.text()}`);
+    });
+    arenaPage.on('pageerror', (err) => errors.push(`arena46: ${err.message}`));
+    await arenaPage.goto('http://127.0.0.1:4173/?template=arena', { waitUntil: 'networkidle' });
+    await waitForPaint(arenaPage);
+    await openEditorFromHome(arenaPage, 'template', 5);
+    const arenaEditor = await arenaPage.evaluate(() => ({
+      name: document.querySelector('[data-testid="project-name"]')?.textContent?.trim(),
+      entities: Number(document.querySelector('.editor-root')?.getAttribute('data-entity-count') ?? '0'),
+    }));
+    check(arenaEditor.name === 'Versus Arena', `arena vs template opens in editor (${arenaEditor.name})`);
+    check(arenaEditor.entities >= 9, `arena template has 2 players + coins + goal (${arenaEditor.entities} entities)`);
+    await arenaPage.locator('[data-testid="export-btn"]').click();
+    await arenaPage.locator('[data-testid="export-dialog"]').waitFor();
+    await arenaPage.locator('[data-testid="export-start"]').click();
+    await arenaPage.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const dlPromise = arenaPage.waitForEvent('download');
+    await arenaPage.locator('[data-testid="export-download"]').click();
+    const dl = await dlPromise;
+    await dl.saveAs('/tmp/opencode/pixia-arena.zip');
+    await arenaCtx.close();
+
+    const arenaDir = '/tmp/opencode/pixia-arena';
+    execFileSync('rm', ['-rf', arenaDir]);
+    execFileSync('mkdir', ['-p', arenaDir]);
+    execFileSync('unzip', ['-q', '/tmp/opencode/pixia-arena.zip', '-d', arenaDir]);
+    const arenaData = JSON.parse(readFileSync(join(arenaDir, 'data.json'), 'utf8'));
+    const playerTags = arenaData.scenes[0].entities.flatMap((e) =>
+      e.components.filter((c) => c.type === 'tag').flatMap((c) => c.tags),
+    );
+    check(playerTags.includes('player') && playerTags.includes('player2'), 'arena data carries two distinct player input maps');
+    check(
+      (arenaData.variables ?? []).some((v) => v.name === 'p1_score') &&
+        (arenaData.variables ?? []).some((v) => v.name === 'p2_score'),
+      'arena carries p1_score and p2_score variables',
+    );
+
+    const playCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const playPage = await playCtx.newPage();
+    playPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`arena-play46: ${msg.text()}`);
+    });
+    playPage.on('pageerror', (err) => errors.push(`arena-play46: ${err.message}`));
+    await playPage.goto('file://' + join(arenaDir, 'index.html'), { waitUntil: 'load' });
+    await playPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const dual = await playPage.evaluate(() => ({
+      dual: document.getElementById('game-root')?.getAttribute('data-dual-player'),
+      quality: document.querySelector('[data-testid="export-quality"]')?.textContent ?? '',
+      leaderboard: Boolean(document.querySelector('[data-testid="export-leaderboard"]')),
+    }));
+    check(dual.dual === 'true', 'exported arena detects two-player mode');
+    check(dual.leaderboard, 'exported game exposes local leaderboard panel');
+    await playPage.locator('[data-testid="runtime-start"]').click();
+    await playPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
+    );
+    await playPage.keyboard.down('ArrowRight');
+    await playPage.keyboard.down('KeyD');
+    await playPage.waitForFunction(() => {
+      const root = document.getElementById('game-root');
+      const m1 = Number(root?.getAttribute('data-input-mask') ?? '0');
+      const m2 = Number(root?.getAttribute('data-input-mask-p2') ?? '0');
+      return (m1 & 2) === 2 && (m2 & 2) === 2;
+    });
+    const dualMasks = await playPage.evaluate(() => ({
+      p1: Number(document.getElementById('game-root')?.getAttribute('data-input-mask') ?? '0'),
+      p2: Number(document.getElementById('game-root')?.getAttribute('data-input-mask-p2') ?? '0'),
+    }));
+    check((dualMasks.p1 & 2) === 2 && (dualMasks.p2 & 2) === 2, `keyboard split drives both players (p1 ${dualMasks.p1}, p2 ${dualMasks.p2})`);
+    await playPage.keyboard.up('ArrowRight');
+    await playPage.keyboard.up('KeyD');
+
+    // Split-screen option in the accessibility panel.
+    await playPage.locator('[data-testid="export-a11y"]').click();
+    await playPage.waitForSelector('[data-testid="a11y-panel"]');
+    await playPage.locator('[data-testid="a11y-split-screen"]').check();
+    const split = await playPage.evaluate(() => ({
+      cls: document.getElementById('game-root')?.classList.contains('split-screen'),
+      attr: document.getElementById('game-root')?.getAttribute('data-split-screen'),
+    }));
+    check(split.cls && split.attr === 'true', 'two-player split layout option applies to the exported game');
+    await playPage.locator('[data-testid="a11y-close"]').click();
+
+    // Local leaderboard: save a named score, show fa/en, reject tampering.
+    await playPage.locator('[data-testid="export-leaderboard"]').click();
+    await playPage.waitForSelector('[data-testid="leaderboard-panel"]');
+    await playPage.locator('[data-testid="leaderboard-name"]').fill('آرین');
+    await playPage.locator('[data-testid="leaderboard-save"]').click();
+    await playPage.waitForSelector('[data-testid="leaderboard-row-0"]');
+    const saved = await playPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      let stored = null;
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i) ?? '';
+        if (key.startsWith('pixia.leaderboard.')) stored = JSON.parse(window.localStorage.getItem(key) ?? '[]');
+      }
+      return {
+        status: root?.getAttribute('data-leaderboard-status'),
+        count: root?.getAttribute('data-leaderboard-count'),
+        stored,
+        row: document.querySelector('[data-testid="leaderboard-row-0"]')?.textContent ?? '',
+      };
+    });
+    check(saved.status === 'saved' && saved.stored?.length >= 1 && /آرین/.test(saved.row), 'local leaderboard saves named score with integrity hash');
+
+    // Deterministic frozen frames for fa/en goldens (same page/localStorage).
+    const freezeFa = await playCtx.newPage();
+    freezeFa.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`arena-freeze46: ${msg.text()}`);
+    });
+    freezeFa.on('pageerror', (err) => errors.push(`arena-freeze46: ${err.message}`));
+    await freezeFa.goto('file://' + join(arenaDir, 'index.html?freeze=1&lang=fa'), { waitUntil: 'load' });
+    await freezeFa.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await freezeFa.locator('[data-testid="runtime-start"]').click();
+    await freezeFa.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
+    );
+    await waitForPaint(freezeFa);
+    captureAndCompare('arena-fa-1280x800.png', await freezeFa.screenshot());
+    await freezeFa.close();
+
+    const freezeEn = await playCtx.newPage();
+    freezeEn.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`arena-freeze46: ${msg.text()}`);
+    });
+    freezeEn.on('pageerror', (err) => errors.push(`arena-freeze46: ${err.message}`));
+    await freezeEn.goto('file://' + join(arenaDir, 'index.html?freeze=1&lang=en'), { waitUntil: 'load' });
+    await freezeEn.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await freezeEn.locator('[data-testid="export-leaderboard"]').click();
+    await freezeEn.waitForSelector('[data-testid="leaderboard-panel"]');
+    await waitForPaint(freezeEn);
+    captureAndCompare('leaderboard-en-1280x800.png', await freezeEn.screenshot());
+    await freezeEn.locator('[data-testid="leaderboard-close"]').click();
+    await freezeEn.locator('[data-testid="runtime-start"]').click();
+    await freezeEn.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
+    );
+    await waitForPaint(freezeEn);
+    captureAndCompare('arena-en-1280x800.png', await freezeEn.screenshot());
+    await freezeEn.close();
+    // Tamper stored score without recomputing hash -> rejected on reload.
+    await playPage.evaluate(() => {
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i) ?? '';
+        if (key.startsWith('pixia.leaderboard.')) {
+          const stored = JSON.parse(window.localStorage.getItem(key) ?? '[]');
+          if (stored[0]) stored[0].score = 9999999;
+          window.localStorage.setItem(key, JSON.stringify(stored));
+        }
+      }
+    });
+    await playPage.reload({ waitUntil: 'load' });
+    await playPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await playPage.locator('[data-testid="export-leaderboard"]').click();
+    await playPage.waitForSelector('[data-testid="leaderboard-panel"]');
+    const tamper = await playPage.evaluate(() => ({
+      note: Boolean(document.querySelector('[data-testid="leaderboard-tamper"]')),
+      rows: document.querySelectorAll('[data-testid^="leaderboard-row-"]').length,
+    }));
+    check(tamper.note && tamper.rows === 0, 'tampered leaderboard score is rejected on reload (light anti-tamper)');
+    await playCtx.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

@@ -420,6 +420,10 @@ pub struct CrumbleConfig {
     pub respawn_ticks: u32,
 }
 
+fn is_zero_u8(value: &u8) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SimEntity {
     pub id: Id,
@@ -431,6 +435,8 @@ pub struct SimEntity {
     pub scale_x: f32,
     pub scale_y: f32,
     pub is_player: bool,
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub player_slot: u8,
     pub body: Option<BodyConfig>,
     pub motor: Option<MotorConfig>,
     pub topdown: Option<TopDownConfig>,
@@ -475,6 +481,7 @@ impl SimEntity {
             scale_x,
             scale_y,
             is_player: false,
+            player_slot: 0,
             body: None,
             motor: None,
             topdown: None,
@@ -524,6 +531,14 @@ impl SimEntity {
 
     pub fn as_player(mut self) -> Self {
         self.is_player = true;
+        self.player_slot = 0;
+        self
+    }
+
+    /// Marks this entity as player 2 (second deterministic input stream, stage 46).
+    pub fn as_player_slot(mut self, slot: u8) -> Self {
+        self.is_player = true;
+        self.player_slot = slot;
         self
     }
 
@@ -673,9 +688,13 @@ pub struct Simulation {
     bounds_height: f32,
     tick: u64,
     input: u32,
+    input_p2: u32,
     prev_jump_down: bool,
     prev_down_down: bool,
     prev_dash_down: bool,
+    prev_jump_down_p2: bool,
+    prev_down_down_p2: bool,
+    prev_dash_down_p2: bool,
     rng: Pcg32,
     state_buffer: Vec<f32>,
     tick_hash: u32,
@@ -694,9 +713,17 @@ pub struct Simulation {
 pub struct SimSaveState {
     pub tick: u64,
     pub input: u32,
+    #[serde(default)]
+    pub input_p2: u32,
     pub prev_jump_down: bool,
     pub prev_down_down: bool,
     pub prev_dash_down: bool,
+    #[serde(default)]
+    pub prev_jump_down_p2: bool,
+    #[serde(default)]
+    pub prev_down_down_p2: bool,
+    #[serde(default)]
+    pub prev_dash_down_p2: bool,
     pub rng_state: u64,
     pub rng_inc: u64,
     pub tick_hash: u32,
@@ -752,9 +779,13 @@ impl Simulation {
             bounds_height: height,
             tick: 0,
             input: 0,
+            input_p2: 0,
             prev_jump_down: false,
             prev_down_down: false,
             prev_dash_down: false,
+            prev_jump_down_p2: false,
+            prev_down_down_p2: false,
+            prev_dash_down_p2: false,
             rng: Pcg32::new(seed, 0x5049_5849),
             state_buffer,
             tick_hash: 0,
@@ -780,9 +811,13 @@ impl Simulation {
         SimSaveState {
             tick: self.tick,
             input: self.input,
+            input_p2: self.input_p2,
             prev_jump_down: self.prev_jump_down,
             prev_down_down: self.prev_down_down,
             prev_dash_down: self.prev_dash_down,
+            prev_jump_down_p2: self.prev_jump_down_p2,
+            prev_down_down_p2: self.prev_down_down_p2,
+            prev_dash_down_p2: self.prev_dash_down_p2,
             rng_state: self.rng.state(),
             rng_inc: self.rng.inc(),
             tick_hash: self.tick_hash,
@@ -809,9 +844,13 @@ impl Simulation {
         self.entities = state.entities.clone();
         self.tick = state.tick;
         self.input = state.input;
+        self.input_p2 = state.input_p2;
         self.prev_jump_down = state.prev_jump_down;
         self.prev_down_down = state.prev_down_down;
         self.prev_dash_down = state.prev_dash_down;
+        self.prev_jump_down_p2 = state.prev_jump_down_p2;
+        self.prev_down_down_p2 = state.prev_down_down_p2;
+        self.prev_dash_down_p2 = state.prev_dash_down_p2;
         self.rng = Pcg32::from_parts(state.rng_state, state.rng_inc);
         self.tick_hash = state.tick_hash;
         self.topdown_world = state.topdown_world;
@@ -855,6 +894,15 @@ impl Simulation {
     /// Sets the action bitmask used by subsequent ticks (unknown bits masked).
     pub fn set_input(&mut self, mask: u32) {
         self.input = mask & ALL_ACTIONS;
+    }
+
+    /// Sets the player-2 action bitmask (stage 46 second deterministic stream).
+    pub fn set_input_p2(&mut self, mask: u32) {
+        self.input_p2 = mask & ALL_ACTIONS;
+    }
+
+    pub fn input_p2(&self) -> u32 {
+        self.input_p2
     }
 
     /// Behaviour action: expose an entity's transform x/y and body size.
@@ -1387,40 +1435,24 @@ impl Simulation {
         self.tick = self.tick.wrapping_add(1);
         let _noise = self.rng.next_u32();
         self.events.clear();
-        let jump_down = self.input & ACTION_JUMP != 0;
-        let jump_pressed = jump_down && !self.prev_jump_down;
-        self.prev_jump_down = jump_down;
-        let down_down = self.input & ACTION_DOWN != 0;
-        let down_pressed = down_down && !self.prev_down_down;
-        self.prev_down_down = down_down;
-        let axis = {
-            let mut value = 0.0_f32;
-            if self.input & ACTION_LEFT != 0 {
-                value -= 1.0;
-            }
-            if self.input & ACTION_RIGHT != 0 {
-                value += 1.0;
-            }
-            value
-        };
-        let axis_y = {
-            let mut value = 0.0_f32;
-            if self.input & ACTION_UP != 0 {
-                value -= 1.0;
-            }
-            if self.input & ACTION_DOWN != 0 {
-                value += 1.0;
-            }
-            value
-        };
-        let speed_scale = if self.input & ACTION_RUN != 0 {
-            1.5_f32
-        } else {
-            1.0_f32
-        };
-        let dash_down = self.input & ACTION_DASH != 0;
-        let dash_pressed = dash_down && !self.prev_dash_down;
-        self.prev_dash_down = dash_down;
+        let p1_jump_down = self.input & ACTION_JUMP != 0;
+        let p1_jump_pressed = p1_jump_down && !self.prev_jump_down;
+        self.prev_jump_down = p1_jump_down;
+        let p1_down_down = self.input & ACTION_DOWN != 0;
+        let p1_down_pressed = p1_down_down && !self.prev_down_down;
+        self.prev_down_down = p1_down_down;
+        let p1_dash_down = self.input & ACTION_DASH != 0;
+        let p1_dash_pressed = p1_dash_down && !self.prev_dash_down;
+        self.prev_dash_down = p1_dash_down;
+        let p2_jump_down = self.input_p2 & ACTION_JUMP != 0;
+        let p2_jump_pressed = p2_jump_down && !self.prev_jump_down_p2;
+        self.prev_jump_down_p2 = p2_jump_down;
+        let p2_down_down = self.input_p2 & ACTION_DOWN != 0;
+        let p2_down_pressed = p2_down_down && !self.prev_down_down_p2;
+        self.prev_down_down_p2 = p2_down_down;
+        let p2_dash_down = self.input_p2 & ACTION_DASH != 0;
+        let p2_dash_pressed = p2_dash_down && !self.prev_dash_down_p2;
+        self.prev_dash_down_p2 = p2_dash_down;
 
         self.update_platforms();
         self.rebuild_spatial();
@@ -1434,6 +1466,56 @@ impl Simulation {
             if body.kind != SimBodyKind::Dynamic {
                 continue;
             }
+            let ent_input = if entity.player_slot == 1 {
+                self.input_p2
+            } else {
+                self.input
+            };
+            let (jump_down, jump_pressed, _down_down, down_pressed, _dash_down, dash_pressed) =
+                if entity.player_slot == 1 {
+                    (
+                        p2_jump_down,
+                        p2_jump_pressed,
+                        p2_down_down,
+                        p2_down_pressed,
+                        p2_dash_down,
+                        p2_dash_pressed,
+                    )
+                } else {
+                    (
+                        p1_jump_down,
+                        p1_jump_pressed,
+                        p1_down_down,
+                        p1_down_pressed,
+                        p1_dash_down,
+                        p1_dash_pressed,
+                    )
+                };
+            let axis = {
+                let mut value = 0.0_f32;
+                if ent_input & ACTION_LEFT != 0 {
+                    value -= 1.0;
+                }
+                if ent_input & ACTION_RIGHT != 0 {
+                    value += 1.0;
+                }
+                value
+            };
+            let axis_y = {
+                let mut value = 0.0_f32;
+                if ent_input & ACTION_UP != 0 {
+                    value -= 1.0;
+                }
+                if ent_input & ACTION_DOWN != 0 {
+                    value += 1.0;
+                }
+                value
+            };
+            let speed_scale = if ent_input & ACTION_RUN != 0 {
+                1.5_f32
+            } else {
+                1.0_f32
+            };
             let runner = entity.runner;
             let mut runner_clock = entity.runner_clock;
             let mut slide_timer = entity.slide_timer;
@@ -1688,9 +1770,9 @@ impl Simulation {
             }
 
             if on_ladder && entity.motor.is_some() {
-                if entity.is_player && self.input & ACTION_UP != 0 {
+                if entity.is_player && ent_input & ACTION_UP != 0 {
                     vy = -150.0;
-                } else if entity.is_player && self.input & ACTION_DOWN != 0 {
+                } else if entity.is_player && ent_input & ACTION_DOWN != 0 {
                     vy = 150.0;
                 } else if vy > 90.0 {
                     vy = 90.0;
@@ -2288,6 +2370,9 @@ impl Simulation {
         mix(&mut hash, (self.tick & 0xffff_ffff) as u32);
         mix(&mut hash, (self.tick >> 32) as u32);
         mix(&mut hash, self.input);
+        if self.entities.iter().any(|entity| entity.player_slot == 1) {
+            mix(&mut hash, self.input_p2);
+        }
         mix(&mut hash, (self.rng.state() & 0xffff_ffff) as u32);
         mix(&mut hash, (self.rng.state() >> 32) as u32);
         for entity in &self.entities {

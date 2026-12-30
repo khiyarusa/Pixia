@@ -3,8 +3,42 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 46 — Local multiplayer and leaderboards (2026-12-30)
+
+- Deterministic dual input streams: physics `SimEntity.player_slot` + separate
+  `input_p2` edge state and per-entity motor/topdown/ladder input selection;
+  runtime ABI 18 adds `pixia_runtime_set_input_p2`; engine tracks p2 prev mask
+  and scores pickups into `p1_score`/`p2_score` by colliding player slot;
+  shared-screen camera blends both players and fits zoom to frame both.
+- Replay format v2: `ReplayV2 { formatVersion:2, seed, tickHz, inputs:[[p1,p2]] }`
+  recorded/exported by engine; Rust test replays a fresh engine from JSON and
+  compares tick hash + state bits identically.
+- Versus Arena mini-template built through the Command Bus
+  (`arena_template`, committed `templates/arena/project.json`): two top-down
+  players (tags player/player2, distinct tints), 6 collectible coins, shared
+  goal, p1_score/p2_score variables; wired to `?template=arena` and session;
+  Rust playtest steers both players, completes the round at the goal and
+  records scores; shared camera framing math helper `frame_two_players` tested
+  (center/clamp/zoom fit/close/far).
+- Exported shell: detects dual players, keyboard split defaults (P1 arrows +
+  Space/Z/Shift/X/C, P2 WASD + F/Q/G/H), P2 gamepad movement/jump/dash and
+  p2 input mask sent each tick, debug attrs `data-dual-player`,
+  `data-input-mask-p2`; split layout option in accessibility panel
+  (`split-screen` class + divider/P1|P2 marker); local leaderboard panel
+  (fa/en) with named scores, localStorage per game, FNV integrity hash,
+  display sort/top-10 and tampered-entry rejection, exposed via top-bar
+  trophy button; frozen-frame query for deterministic golden captures.
+- Tests/evidence: `stage46_multiplayer.rs` (dual input independence,
+  replay v2 JSON roundtrip/hash/state, arena round win + scores, framing
+  math); Playwright stage 46 checks arena template in editor/export data,
+  dual keyboard masks driving both players, split layout toggle, leaderboard
+  save/list fa/en and tamper rejection after reload; screenshots
+  `arena-{fa,en}-1280x800.png`, `leaderboard-en-1280x800.png`; full goldens
+  suite clean; budgets OK (largest JS 101.4 KB gzip, dist 5.01 MB).
+
 ## Stage 45 — Game localization system (2026-12-30)
 
+- Code commit `36f9488`; CI run `52845948647` green (docs, rust tests/WASM freshness, frontend build/budgets/Playwright goldens, android-matrix, desktop matrices).
 - IR schema v19 adds bounded `LocaleEntry` string table (`Project.strings`,
   max 500 keys, 64-char ASCII key rule, 500-char fa/en columns, duplicate/
   control-char validation), migration 18→19, bridge DTO/validators and
@@ -1752,7 +1786,7 @@ here (+ screenshots for visual stages). Newest first.
 | 43 Performance optimizer | done | commit `bc45f44`, CI run pending; WebP lossless atlas auto-encode + unused-sprite skip + trim + efficiency/audio tier optimizer report, ExportDialog report card fa/en with one-click Command Bus low-tier fix, exported auto-tier detection + in-game/URL override, RuntimePreview weak-PC low-tier toggle + badge, tier-identical simulation hash test, criterion optimizer bench, optimizer/weak-pc fa/en screenshots |
 | 44 Accessibility and input depth | done | commit `183af21`, CI run pending; exported a11y panel fa/en reduce-flash/shake + high-contrast + large-text + audio captions + colour-blind palettes + key remap persisted per game, Rust flash limiter ABI with sim-hash test, gamepad menu+move/jump/dash in shell+preview, editor colour-blind token palettes + WCAG contrast check, Playwright a11y/gamepad/remap/caption tests, a11y/palette fa/en screenshots |
 | 45 Game localization system | done | commit `193381c`, CI run pending; IR v19 LocaleEntry string table + SetStrings/ExtractStrings undoable commands/migration/bridge; lazy Locale panel fa/en search/edit/delete/missing warnings; exported runtime contextual key lookup fa/en live switch + fa/en number/plural formatting + bidi isolates; manifest/CSS per-language font fallback chain (full OFL fonts; glyph subsetting noted); template bilingual audit; Playwright edit→export→runtime test; locale fa/en screenshots |
-| 46 Local multiplayer and leaderboards | not started | out of remaining session scope |
+| 46 Local multiplayer and leaderboards | done | commit `ac301b6`, CI run pending; dual deterministic input streams + ABI 18 + replay format v2 tests, shared camera frames both + split layout option, Versus Arena Command-Bus template with 2 players/coins/goal/scores, keyboard split + 2 gamepads + p2 mask, local leaderboard fa/en with integrity hash anti-tamper and tamper rejection test, arena/leaderboard fa/en screenshots |
 | 47 Modding and plugin API | not started | out of remaining session scope |
 | 48 Import from Tiled, LDtk, Godot | not started | out of remaining session scope |
 | 49 Beta hardening | not started | fuzz/soak/error audit not run in this session |

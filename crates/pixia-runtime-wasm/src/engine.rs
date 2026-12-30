@@ -224,6 +224,7 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                     .components
                     .iter()
                     .any(|component| matches!(component, Component::Collectible(_)));
+                let is_player2 = tags.iter().any(|tag| tag == "player2" || tag == "player_2");
                 if let Some(Component::Health(hp)) = entity
                     .components
                     .iter()
@@ -370,8 +371,15 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
                     });
                     sim_entity.crumble = crumble;
                 }
-                if is_tagged_player || runner.is_some() || (motor.is_some() && topdown.is_none()) {
+                if is_tagged_player
+                    || is_player2
+                    || runner.is_some()
+                    || (motor.is_some() && topdown.is_none())
+                {
                     sim_entity.is_player = true;
+                    if is_player2 {
+                        sim_entity.player_slot = 1;
+                    }
                     if sim_entity.body.is_none() {
                         sim_entity.body = Some(BodyConfig::default());
                     }
@@ -441,7 +449,8 @@ fn build_world(data: &BakedData, scene_index: usize, seed: u64) -> WorldParts {
     };
     let player_id = entities
         .iter()
-        .find(|entity| entity.is_player)
+        .find(|entity| entity.is_player && entity.player_slot == 0)
+        .or_else(|| entities.iter().find(|entity| entity.is_player))
         .map(|entity| entity.id);
     let runner_scene = data
         .scenes
@@ -1043,6 +1052,10 @@ pub struct RuntimeEngine {
     pending_deaths: Vec<Id>,
     input_mask: u32,
     prev_input_mask: u32,
+    input_mask_p2: u32,
+    prev_input_mask_p2: u32,
+    replay_recording: bool,
+    replay_log: Vec<[u32; 2]>,
     goal_reached: bool,
     changed_scene: Option<Id>,
     sound_serial: u32,
@@ -1303,6 +1316,10 @@ impl RuntimeEngine {
             pending_deaths: Vec::new(),
             input_mask: 0,
             prev_input_mask: 0,
+            input_mask_p2: 0,
+            prev_input_mask_p2: 0,
+            replay_recording: false,
+            replay_log: Vec::new(),
             goal_reached: false,
             changed_scene: None,
             sound_serial: 0,
@@ -1684,6 +1701,20 @@ impl RuntimeEngine {
             if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
                 *slot = value;
             }
+        }
+    }
+
+    fn add_named_variable(&mut self, name: &str, delta: f32) {
+        let Some(index) = self
+            .data
+            .variables
+            .iter()
+            .position(|variable| variable.name == name)
+        else {
+            return;
+        };
+        if let Some(VariableValue::Number(slot)) = self.variables.get_mut(index) {
+            *slot += delta;
         }
     }
 
@@ -2829,7 +2860,36 @@ impl RuntimeEngine {
         self.sim.set_input(mask);
     }
 
+    /// Second deterministic input stream for local multiplayer (stage 46).
+    pub fn set_input_p2(&mut self, mask: u32) {
+        self.input_mask_p2 = mask & ALL_ACTIONS;
+        self.sim.set_input_p2(mask);
+    }
+
+    pub fn start_replay_v2(&mut self) {
+        self.replay_recording = true;
+        self.replay_log.clear();
+    }
+
+    pub fn stop_replay_v2(&mut self) -> ReplayV2 {
+        self.replay_recording = false;
+        ReplayV2 {
+            format_version: 2,
+            seed: self.seed,
+            tick_hz: pixia_physics::TICK_HZ,
+            inputs: std::mem::take(&mut self.replay_log),
+        }
+    }
+
+    pub fn replay_v2_json(&mut self) -> String {
+        let replay = self.stop_replay_v2();
+        serde_json::to_string(&replay).unwrap_or_else(|_| "{}".to_string())
+    }
+
     pub fn step(&mut self) -> u32 {
+        if self.replay_recording {
+            self.replay_log.push([self.input_mask, self.input_mask_p2]);
+        }
         if self.paused {
             return self.sim.tick_hash();
         }
@@ -2856,6 +2916,7 @@ impl RuntimeEngine {
         let previous = self.prev_input_mask;
         let current = self.input_mask;
         self.prev_input_mask = current;
+        self.prev_input_mask_p2 = self.input_mask_p2;
         self.sim.step();
         self.update_story_facing();
         let events: Vec<SimEvent> = self.sim.events().to_vec();
@@ -4124,7 +4185,10 @@ impl RuntimeEngine {
         self.goal_reached = false;
         self.input_mask = 0;
         self.prev_input_mask = 0;
+        self.input_mask_p2 = 0;
+        self.prev_input_mask_p2 = 0;
         self.sim.set_input(0);
+        self.sim.set_input_p2(0);
         self.damage_cooldown = 0;
         self.paused = false;
         self.story_dialogue = None;
@@ -4291,6 +4355,18 @@ impl RuntimeEngine {
                 sum_w += 1.0;
             }
         }
+        let p2_entity = self
+            .sim
+            .entities()
+            .iter()
+            .find(|entity| entity.player_slot == 1 && !self.destroyed.contains(&entity.id))
+            .copied();
+        if let Some(entity) = p2_entity {
+            let (cx, cy) = entity_center(&entity);
+            sum_x += cx;
+            sum_y += cy;
+            sum_w += 1.0;
+        }
         let focus = if sum_w > 0.0 {
             Some((sum_x / sum_w, sum_y / sum_w))
         } else {
@@ -4315,6 +4391,18 @@ impl RuntimeEngine {
                         break;
                     }
                 }
+            }
+        }
+        if let (Some(p1), Some(p2)) = (follow_entity, p2_entity) {
+            if self.camera.zoom_override.is_none() && self.camera.zoom_tween.is_none() {
+                let (x1, y1) = entity_center(&p1);
+                let (x2, y2) = entity_center(&p2);
+                let span_x = (x1 - x2).abs() + 320.0;
+                let span_y = (y1 - y2).abs() + 220.0;
+                let fit = (CAMERA_VIEW_WIDTH / span_x)
+                    .min(CAMERA_VIEW_HEIGHT / span_y)
+                    .clamp(0.25, settings.zoom.max(0.25));
+                target_zoom = fit;
             }
         }
         if let Some(mut tween) = self.camera.zoom_tween.take() {
@@ -4598,6 +4686,15 @@ impl RuntimeEngine {
                             } else {
                                 event.entity
                             };
+                            let slot = self
+                                .sim
+                                .entities()
+                                .iter()
+                                .find(|entity| entity.id == other)
+                                .map(|entity| entity.player_slot)
+                                .unwrap_or(0);
+                            let score_var = if slot == 1 { "p2_score" } else { "p1_score" };
+                            self.add_named_variable(score_var, 1.0);
                             let allowed = [id, other];
                             self.run_rules(
                                 &BehaviourTrigger::OnCollect,
@@ -6867,6 +6964,51 @@ pub fn handle_compile_request(
             };
             RuntimeCompileResponse::error(RuntimeErrorInfo::new(code, error.to_string()))
         }
+    }
+}
+
+/// Versioned dual-input replay format v2 (stage 46).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplayV2 {
+    pub format_version: u32,
+    pub seed: u64,
+    pub tick_hz: u32,
+    pub inputs: Vec<[u32; 2]>,
+}
+
+/// Shared-screen camera framing math for two players (stage 46).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwoPlayerFrame {
+    pub center_x: f32,
+    pub center_y: f32,
+    pub zoom: f32,
+}
+
+/// Frames both players in a shared viewport with padding, clamped to zoom
+/// 0.25..=2.0; pure function so it is deterministic and testable.
+pub fn frame_two_players(
+    p1: (f32, f32),
+    p2: (f32, f32),
+    viewport: (f32, f32),
+    bounds: (f32, f32),
+    padding: f32,
+) -> TwoPlayerFrame {
+    let min_x = p1.0.min(p2.0) - padding;
+    let max_x = p1.0.max(p2.0) + padding;
+    let min_y = p1.1.min(p2.1) - padding;
+    let max_y = p1.1.max(p2.1) + padding;
+    let span_x = (max_x - min_x).max(64.0);
+    let span_y = (max_y - min_y).max(64.0);
+    let zoom = (viewport.0 / span_x)
+        .min(viewport.1 / span_y)
+        .clamp(0.25, 2.0);
+    let center_x = ((min_x + max_x) * 0.5).clamp(0.0, bounds.0.max(0.0));
+    let center_y = ((min_y + max_y) * 0.5).clamp(0.0, bounds.1.max(0.0));
+    TwoPlayerFrame {
+        center_x,
+        center_y,
+        zoom,
     }
 }
 
