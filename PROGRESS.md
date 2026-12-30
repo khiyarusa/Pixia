@@ -3,6 +3,37 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 31 — Agent playtest-fix loop depth (2026-12-30)
+
+- Code commit `0a9c77d`; CI run `52733163123` green.
+- Playtest planner: Rust `detect_genre` + `playtest_script` generates
+  deterministic goal-directed input scripts per genre (platformer hops,
+  top-down explore, runner periodic jumps, puzzle pushes, shooter strafe/fire)
+  through the same Rust/WASM simulation core used by editor Play/export;
+  `PlaytestReport` adds genre, assertions and typed `FailureKind`
+  (compile/runtime/assertion/visual), with validation/compile errors mapped to
+  compile and progress failures to assertion.
+- Screenshot critique checklist: Rust `ScreenshotMetrics` + `critique_screenshot`
+  checks blank frame, hero visibility, HUD presence, Persian text flag and
+  alive coverage ratio, returning fa/en issue lists; WASM
+  `pixia_agent_critique` called by AgentPanel after real screenshot capture
+  (canvas sampling metrics + Vazirmatn check) with panel data attributes and
+  issue messages; unit tests cover good/blank/hud/fa cases.
+- Fix-loop policy: Rust `diagnose_failure` emits minimal undoable Command Bus
+  transactions for 10 planted failure classes (missing motor, missing/displaced
+  coins, missing collectibles/bodies, hero out of bounds, bad speed/jump,
+  ground cleared, missing hero/goal/behaviour, etc.), `run_fix_loop` clamps
+  loops to max 3 and enforces a hard cost cap with stopped reasons and
+  options; AgentPanel drives the same diagnose -> transaction -> retest loop
+  against the live shared runtime harness, logging each loop, showing a
+  before/after evidence card with Undo hint and stopping with options after 3.
+  WASM `pixia_agent_diagnose` shares the Rust diagnosis logic with the UI.
+- Tests: seeded-bug eval fixes >=8/10 planted bugs (all 10 cases fixed in the
+  committed eval), cost-cap test, failure taxonomy test, screenshot critique
+  tests, plus Playwright stage 31 verifies goal-directed playtest + screenshot
+  critique 'ok' on real template; full goldens suite clean; budgets OK
+  (dist 4.81 MB, CSS 26.5 KB).
+
 ## Stage 30 — Agent tools: full catalogue (2026-12-30)
 
 - Code commit `4b836e4`; CI run `52720626620` green.
@@ -1401,7 +1432,7 @@ here (+ screenshots for visual stages). Newest first.
 | 28 Save system, checkpoints, level map | done | commit 419dc35, CI 52699018326 green; IR v16 PersistenceSettings + persistent Variable flags + LevelMap/Node + SetPersistence/SetLevelMap with undo/validation, migration 15→16, ABI 17 versioned save v2 (metadata, story+sim state, RNG/AI state, legacy v1 migration, corrupt rejection), persistent variable profile, checkpoint serial autosave, saveStore IndexedDB/localStorage/Tauri desktop file transport with sandboxed atomic writes, backup+autosave+healthy-slot corrupt recovery with plain fa/en message, Save & Map editor tab, runtime save/map overlays with thumbnails/export/import, exported file:// saves+map, Crate Puzzle 10-level map + persistent stars, 2 command + 5 save playtests + 4 Vitest + Playwright/export checks, save-map/level-map/saves fa/en goldens |
 | 29 Template gallery polish + sample games pack | done | commit 4afba00, CI 52709293929 green; template manifest+schema with fa/en copy/genre/difficulty/time/credits/tutorials/feel numbers/sound/juice for all 5, lazy Home gallery with real captured webm+poster previews and remix copies, in-game tutorial HUD hints + puzzle lose screen, capture pipeline (Playwright video+sharp) and manifest-driven CI exported HTML5 playtest matrix all 5 green, Playwright gallery/remix/tutorial checks, gallery fa/en goldens + refreshed home/template goldens, dist 4.77MB budget OK |
 | 30 Agent tools: full catalogue | done | commit 4b836e4, CI 52720626620 green; Rust schema v1 ToolDefinition+JSON schema for all docs/14 tools + wasm definitions/context/diagnose exports, typed ToolErrorInfo fa/en taxonomy with repairable details, context builder (summary/selection/viewport/recent history/counts), set_variable/create_scene/delete_scene/search_library/import_library_asset/edit_code/export_report implemented via Command Bus with previews+undo, SessionLog per-tool class/latency/cost metrics + agent.ts latency measurement + audit log display, contract test per tool with undo, Playwright definitions+context+metrics check, 21 tools/4 log rows green, full shots clean |
-| 31 Agent playtest-fix loop depth | not started | — |
+| 31 Agent playtest-fix loop depth | done | commit 0a9c77d, CI 52733163123 green; genre goal-directed playtest planner (5 genres) on shared Rust/WASM harness, PlaytestReport genre/assertions/FailureKind taxonomy, screenshot critique checklist (blank/hero/HUD/fa/alive) via wasm + AgentPanel canvas metrics, diagnose_failure 10 seeded-bug rules + run_fix_loop capped 3 with hard cost cap/options, AgentPanel live diagnose-transaction-retest loop + before/after evidence card with Undo, seeded-bug eval 10/10 fixed + cost cap tests, Playwright playtest+critique check, full shots clean |
 | 32 Agent safety: confirmations, cost, injection defence | not started | — |
 | 33 Agent project understanding and memory | not started | — |
 | 34 Agent asset help: library search and generation assist | not started | — |
