@@ -94,3 +94,34 @@ jobs:
         with:
           name: pixia-screenshots
           path: screenshots/*.png
+
+  desktop-matrix:
+    name: Desktop matrix (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build sample desktop wrapper (unsigned)
+        run: cargo run -p pixia-export --example desktop_sample -- "${{ runner.temp }}/pixia-desktop-sample"
+      - name: Byte-identity vs HTML5 core + wrapper validation
+        run: node scripts/desktop_matrix.mjs "${{ runner.temp }}/pixia-desktop-sample"
+      - if: matrix.os == 'ubuntu-latest'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - if: matrix.os == 'ubuntu-latest'
+        name: Install pinned dev tools for desktop smoke
+        run: cd tools/devtools && npm ci
+      - if: matrix.os == 'ubuntu-latest'
+        name: Install Playwright Chromium headless shell
+        run: cd tools/devtools && npx playwright install --with-deps chromium-headless-shell
+      - if: matrix.os == 'ubuntu-latest'
+        name: Headless desktop core smoke boot
+        run: node scripts/desktop_smoke.mjs "${{ runner.temp }}/pixia-desktop-sample"

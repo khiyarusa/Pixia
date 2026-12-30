@@ -48,11 +48,30 @@ export interface ExportReport {
   warnings: string[];
 }
 
+export interface DesktopSettings {
+  width: number;
+  height: number;
+  fullscreen: boolean;
+}
+
+export interface DesktopInfo {
+  unsigned: boolean;
+  coreFilesMatch: boolean;
+  coreHash: string;
+  width: number;
+  height: number;
+  fullscreen: boolean;
+  wrapperFiles: number;
+  icon: string;
+}
+
 export interface ExportResult {
   zipBytes: Uint8Array;
   runHtml: string;
   report: ExportReport;
   fileName: string;
+  target: 'web' | 'desktop';
+  desktopInfo?: DesktopInfo;
 }
 
 interface ExportResponseDto {
@@ -60,6 +79,7 @@ interface ExportResponseDto {
   zipBase64?: string;
   runHtml?: string;
   report?: ExportReport;
+  desktopInfo?: DesktopInfo;
   error?: { code: string; message: string };
 }
 
@@ -116,13 +136,13 @@ async function fetchBase64(url: string): Promise<string> {
   return bytesToBase64(new Uint8Array(await response.arrayBuffer()));
 }
 
-export function exportFileName(projectName: string): string {
+export function exportFileName(projectName: string, target: 'web' | 'desktop' = 'web'): string {
   const slug = projectName
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9\u0600-\u06FF]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `${slug || 'pixia-game'}-html5.zip`;
+  return `${slug || 'pixia-game'}-${target === 'desktop' ? 'desktop' : 'html5'}.zip`;
 }
 
 /**
@@ -131,6 +151,28 @@ export function exportFileName(projectName: string): string {
  */
 export async function exportHtml5(
   project: ProjectDto,
+  onProgress?: (step: number) => void,
+  outputName?: string,
+  icon?: string,
+): Promise<ExportResult> {
+  return runExport(project, 'web', undefined, onProgress, outputName, icon);
+}
+
+/** Matches the HTML5 core files + unsigned Tauri desktop wrapper (stage 40). */
+export async function exportDesktop(
+  project: ProjectDto,
+  desktop: DesktopSettings,
+  onProgress?: (step: number) => void,
+  outputName?: string,
+  icon?: string,
+): Promise<ExportResult> {
+  return runExport(project, 'desktop', desktop, onProgress, outputName, icon);
+}
+
+async function runExport(
+  project: ProjectDto,
+  target: 'web' | 'desktop',
+  desktop: DesktopSettings | undefined,
   onProgress?: (step: number) => void,
   outputName?: string,
   icon?: string,
@@ -167,6 +209,8 @@ export async function exportHtml5(
     fonts,
     gameCss: gameCssSource,
     icon: icon ?? 'logo',
+    target: target === 'desktop' ? 'desktop' : 'html5',
+    desktop: target === 'desktop' ? desktop : undefined,
   };
   const encoded = new TextEncoder().encode(JSON.stringify(request));
   const inPtr = wasm.pixia_alloc(encoded.length);
@@ -190,7 +234,9 @@ export async function exportHtml5(
     zipBytes,
     runHtml: response.runHtml,
     report: response.report,
-    fileName: exportFileName(title),
+    fileName: exportFileName(title, target),
+    target,
+    desktopInfo: response.desktopInfo,
   };
 }
 

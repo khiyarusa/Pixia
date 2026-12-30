@@ -5,6 +5,7 @@
   import type { ProjectDto } from './bridge';
   import {
     downloadExportZip,
+    exportDesktop,
     exportFileName,
     exportHtml5,
     openExportedGame,
@@ -36,6 +37,10 @@
 
   let outputName = $state(untrack(() => project.name));
   let icon = $state<(typeof ICONS)[number]['id']>('logo');
+  let target = $state<'web' | 'desktop'>('web');
+  let desktopWidth = $state(960);
+  let desktopHeight = $state(540);
+  let desktopFullscreen = $state(false);
   let step = $state(-1); // completed steps 0..2, 3 = all done
   let busy = $state(false);
   let error = $state('');
@@ -80,7 +85,7 @@
     }
   }
 
-  const CATEGORY_ORDER = ['shell', 'wasm', 'atlas', 'audio', 'data', 'fonts', 'docs'];
+  const CATEGORY_ORDER = ['shell', 'wasm', 'atlas', 'audio', 'data', 'fonts', 'desktop', 'docs'];
   const report = $derived(result?.report ?? null);
 
   function formatBytes(bytes: number | undefined): string {
@@ -98,14 +103,23 @@
     runBlocked = false;
     step = 0;
     try {
-      const built = await exportHtml5(
-        project,
-        (next) => {
-          step = next;
-        },
-        outputName,
-        icon,
-      );
+      const progress = (next: number) => {
+        step = next;
+      };
+      const built =
+        target === 'desktop'
+          ? await exportDesktop(
+              project,
+              {
+                width: Math.max(320, Math.min(7680, Math.round(desktopWidth || 960))),
+                height: Math.max(240, Math.min(4320, Math.round(desktopHeight || 540))),
+                fullscreen: desktopFullscreen,
+              },
+              progress,
+              outputName,
+              icon,
+            )
+          : await exportHtml5(project, progress, outputName, icon);
       result = built;
       step = 3;
     } catch (err) {
@@ -165,14 +179,39 @@
     </header>
 
     <div class="target-row" role="tablist" aria-label="target">
-      <button type="button" class="target active" role="tab" aria-selected="true" data-testid="export-target-web">
+      <button
+        type="button"
+        class="target {target === 'web' ? 'active' : ''}"
+        role="tab"
+        aria-selected={target === 'web'}
+        data-testid="export-target-web"
+        disabled={busy}
+        onclick={() => {
+          target = 'web';
+          result = null;
+          step = -1;
+          error = '';
+        }}
+      >
         <Icon name="globe" size={17} />
         <span>{ui.targetWeb}</span>
       </button>
-      <button type="button" class="target" role="tab" aria-selected="false" disabled>
+      <button
+        type="button"
+        class="target {target === 'desktop' ? 'active' : ''}"
+        role="tab"
+        aria-selected={target === 'desktop'}
+        data-testid="export-target-desktop"
+        disabled={busy}
+        onclick={() => {
+          target = 'desktop';
+          result = null;
+          step = -1;
+          error = '';
+        }}
+      >
         <Icon name="scene" size={17} />
         <span>{ui.targetDesktop}</span>
-        <em>{ui.soon}</em>
       </button>
       <button type="button" class="target" role="tab" aria-selected="false" disabled>
         <Icon name="play" size={17} />
@@ -215,6 +254,59 @@
         </div>
       </div>
     </div>
+
+    {#if target === 'desktop'}
+      <div class="desktop-settings" data-testid="export-desktop-settings">
+        <span class="report-label">{ui.desktopSettingsTitle}</span>
+        <div class="desktop-fields">
+          <label class="field">
+            <span>{ui.windowWidth}</span>
+            <input
+              type="number"
+              min="320"
+              max="7680"
+              value={desktopWidth}
+              data-testid="export-desktop-width"
+              disabled={busy}
+              oninput={(event) => {
+                desktopWidth = Number(event.currentTarget.value);
+              }}
+            />
+          </label>
+          <label class="field">
+            <span>{ui.windowHeight}</span>
+            <input
+              type="number"
+              min="240"
+              max="4320"
+              value={desktopHeight}
+              data-testid="export-desktop-height"
+              disabled={busy}
+              oninput={(event) => {
+                desktopHeight = Number(event.currentTarget.value);
+              }}
+            />
+          </label>
+          <label class="checkbox-field">
+            <input
+              type="checkbox"
+              checked={desktopFullscreen}
+              data-testid="export-desktop-fullscreen"
+              disabled={busy}
+              onchange={(event) => {
+                desktopFullscreen = event.currentTarget.checked;
+              }}
+            />
+            <span>{ui.fullscreen}</span>
+          </label>
+        </div>
+        <div class="unsigned-warning" data-testid="export-unsigned-warning" role="note">
+          <strong>{ui.unsignedTitle}</strong>
+          <p>{ui.unsignedBody}</p>
+          <p class="save-note">{ui.saveLocation}</p>
+        </div>
+      </div>
+    {/if}
 
     <ol class="steps" data-testid="export-steps">
       {#each ui.steps as label, index (label)}
@@ -288,6 +380,9 @@
             </ul>
           </details>
         {/if}
+        {#if result.desktopInfo?.coreFilesMatch}
+          <p class="core-match" data-testid="export-core-match">{ui.coreMatch} · {result.desktopInfo.coreHash}</p>
+        {/if}
         <p class="done-line" data-testid="export-done">{ui.done}</p>
         {#if runBlocked}
           <p class="error-line">{ui.runBlocked}</p>
@@ -347,7 +442,7 @@
         </button>
         <button type="button" class="btn-secondary" data-testid="export-download" onclick={() => result && downloadExportZip(result)}>
           <Icon name="export" size={16} />
-          <span>{ui.downloadZip}</span>
+          <span>{result.target === 'desktop' ? ui.downloadDesktop : ui.downloadZip}</span>
         </button>
         <button type="button" class="btn-ghost" data-testid="export-close-done" onclick={close}>
           {ui.close}
@@ -361,7 +456,7 @@
           disabled={busy || !outputName.trim()}
         >
           <Icon name="export" size={16} />
-          <span>{busy ? ui.exporting : ui.start}</span>
+          <span>{busy ? ui.exporting : target === 'desktop' ? ui.startDesktop : ui.start}</span>
         </button>
         <button type="button" class="btn-ghost" onclick={close} disabled={busy}>
           {ui.close}
@@ -745,5 +840,50 @@
     .export-dialog {
       animation: none;
     }
+  }
+
+  .desktop-settings {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--line, #2c3a42);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--panel, #16232a) 82%, transparent);
+  }
+  .desktop-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 10px;
+  }
+  .desktop-fields input[type='number'] {
+    width: 92px;
+  }
+  .checkbox-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.86rem;
+    padding-bottom: 6px;
+  }
+  .unsigned-warning {
+    border: 1px solid #b98a2e;
+    background: color-mix(in srgb, #b98a2e 14%, transparent);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 0.84rem;
+    line-height: 1.55;
+  }
+  .unsigned-warning p {
+    margin: 3px 0 0;
+  }
+  .unsigned-warning .save-note {
+    opacity: 0.82;
+  }
+  .core-match {
+    font-size: 0.82rem;
+    color: #7fd4b0;
+    margin: 6px 0 0;
+    word-break: break-all;
   }
 </style>

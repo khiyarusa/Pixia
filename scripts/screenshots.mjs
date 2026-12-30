@@ -1403,11 +1403,22 @@ try {
       dir: document.querySelector('[data-testid="export-dialog"]')?.getAttribute('dir'),
     }));
     check(dialogFa.title === 'خروجی HTML5', 'export dialog fa title');
-    check(dialogFa.targets === 3 && dialogFa.disabledTargets === 2, 'export dialog offers web now + desktop/android labelled soon');
+    check(dialogFa.targets === 3 && dialogFa.disabledTargets === 1, 'export dialog offers web + desktop now, android labelled soon');
     check(dialogFa.steps === 3, 'export dialog shows 3 progress steps');
     check(dialogFa.icons === 4, 'export dialog offers 4 real game icons');
     check(dialogFa.dir === 'rtl', 'export dialog mirrors RTL in fa');
     captureAndCompare('export-dialog-fa-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="export-target-desktop"]').click();
+    await waitForPaint(page);
+    const desktopFa = await page.evaluate(() => ({
+      settings: !!document.querySelector('[data-testid="export-desktop-settings"]'),
+      warning: document.querySelector('[data-testid="export-unsigned-warning"]')?.textContent ?? '',
+      start: document.querySelector('[data-testid="export-start"]')?.textContent?.trim(),
+    }));
+    check(desktopFa.settings, 'desktop target shows window settings');
+    check(/امضا نشده/.test(desktopFa.warning), 'desktop fa unsigned warning');
+    check(/خروجی کامپیوتر/.test(desktopFa.start ?? ''), 'desktop fa export button label');
+    captureAndCompare('export-desktop-fa-1280x800.png', await page.screenshot());
     await page.locator('[data-testid="export-close"]').click();
     await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
     await page.locator('[data-testid="editor-lang-btn"]').click();
@@ -1427,6 +1438,20 @@ try {
     check(dialogEn.dir === 'ltr', 'export dialog mirrors LTR in en');
     check(dialogEn.overflow <= 1, 'export dialog en no horizontal overflow');
     captureAndCompare('export-dialog-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="export-target-desktop"]').click();
+    await waitForPaint(page);
+    const desktopEn = await page.evaluate(() => ({
+      warning: document.querySelector('[data-testid="export-unsigned-warning"]')?.textContent ?? '',
+      start: document.querySelector('[data-testid="export-start"]')?.textContent?.trim(),
+      overflow: (() => {
+        const dlg = document.querySelector('.export-dialog');
+        return dlg ? dlg.scrollWidth - dlg.clientWidth : 0;
+      })(),
+    }));
+    check(/Unsigned/i.test(desktopEn.warning), 'desktop en unsigned warning');
+    check(/desktop build/i.test(desktopEn.start ?? ''), 'desktop en export button label');
+    check(desktopEn.overflow <= 1, 'desktop en no horizontal overflow');
+    captureAndCompare('export-desktop-en-1280x800.png', await page.screenshot());
     await page.locator('[data-testid="export-close"]').click();
     await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
     await page.locator('[data-testid="editor-lang-btn"]').click();

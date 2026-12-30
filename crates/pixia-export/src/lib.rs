@@ -119,6 +119,45 @@ pub struct ExportRequest {
     /// Selected game icon id (logo/sparkle/heart/coin), recorded in manifest.
     #[serde(default = "default_icon")]
     pub icon: String,
+    /// Export target: empty/"html5" (default), "desktop", or "android".
+    #[serde(default)]
+    pub target: String,
+    /// Desktop window settings (stage 40); defaults when absent.
+    #[serde(default)]
+    pub desktop: Option<DesktopSettings>,
+}
+
+/// Native window settings for the desktop wrapper (stage 40).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopSettings {
+    pub width: u32,
+    pub height: u32,
+    pub fullscreen: bool,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            width: 960,
+            height: 540,
+            fullscreen: false,
+        }
+    }
+}
+
+/// Honest desktop wrapper summary (unsigned label + byte-identity proof).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopInfo {
+    pub unsigned: bool,
+    pub core_files_match: bool,
+    pub core_hash: String,
+    pub width: u32,
+    pub height: u32,
+    pub fullscreen: bool,
+    pub wrapper_files: usize,
+    pub icon: String,
 }
 
 fn default_icon() -> String {
@@ -178,6 +217,8 @@ pub struct ExportResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<ExportReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop_info: Option<DesktopInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<ExportErrorInfo>,
 }
 
@@ -188,6 +229,7 @@ impl ExportResponse {
             zip_base64: None,
             run_html: None,
             report: None,
+            desktop_info: None,
             error: Some(ExportErrorInfo {
                 code: code.to_string(),
                 message: message.into(),
@@ -817,27 +859,556 @@ fn html_escape(value: &str) -> String {
         .replace('"', "&quot;")
 }
 
+/// Deterministic 8-bit RGBA icon generated from the selected project icon id.
+pub fn render_icon_png(icon: &str, size: u32) -> Result<Vec<u8>, ExportError> {
+    let size = size.clamp(16, 512);
+    let mut pixels = vec![0_u8; (size * size * 4) as usize];
+    let mut set = |x: i32, y: i32, c: [u8; 4]| {
+        if x < 0 || y < 0 || x >= size as i32 || y >= size as i32 {
+            return;
+        }
+        let i = ((y as u32 * size + x as u32) * 4) as usize;
+        pixels[i] = c[0];
+        pixels[i + 1] = c[1];
+        pixels[i + 2] = c[2];
+        pixels[i + 3] = c[3];
+    };
+    let f = size as f32;
+    let (bg, fg, accent) = match icon {
+        "sparkle" => (
+            [32, 46, 78, 255],
+            [255, 226, 122, 255],
+            [255, 250, 214, 255],
+        ),
+        "heart" => (
+            [66, 24, 44, 255],
+            [255, 104, 143, 255],
+            [255, 190, 208, 255],
+        ),
+        "coin" => ([62, 44, 18, 255], [255, 196, 64, 255], [255, 238, 160, 255]),
+        _ => ([20, 52, 64, 255], [88, 214, 190, 255], [240, 246, 236, 255]),
+    };
+    let radius = f * 0.44;
+    let center = (f - 1.0) / 2.0;
+    for y in 0..size {
+        for x in 0..size {
+            let dx = x as f32 - center;
+            let dy = y as f32 - center;
+            if dx * dx + dy * dy <= radius * radius {
+                set(x as i32, y as i32, bg);
+            }
+        }
+    }
+    let cx = center;
+    let cy = center;
+    match icon {
+        "sparkle" => {
+            for y in 0..size {
+                for x in 0..size {
+                    let dx = (x as f32 - cx).abs();
+                    let dy = (y as f32 - cy).abs();
+                    let d = dx + dy;
+                    if d <= f * 0.30 {
+                        set(x as i32, y as i32, if d <= f * 0.13 { accent } else { fg });
+                    }
+                }
+            }
+        }
+        "heart" => {
+            for y in 0..size {
+                for x in 0..size {
+                    let nx = (x as f32 - cx) / (f * 0.30);
+                    let ny = -(y as f32 - cy) / (f * 0.30) + 0.25;
+                    let v = (nx * nx + ny * ny - 1.0).powi(3) - nx * nx * ny.powi(3);
+                    if v <= 0.0 {
+                        let hi = nx < -0.35 && ny > 0.25;
+                        set(x as i32, y as i32, if hi { accent } else { fg });
+                    }
+                }
+            }
+        }
+        "coin" => {
+            for y in 0..size {
+                for x in 0..size {
+                    let dx = x as f32 - cx;
+                    let dy = y as f32 - cy;
+                    let d = (dx * dx + dy * dy).sqrt();
+                    if d <= f * 0.28 && d >= f * 0.20 {
+                        set(x as i32, y as i32, accent);
+                    } else if d < f * 0.20 {
+                        set(x as i32, y as i32, fg);
+                        if dx.abs() < f * 0.025 && dy.abs() < f * 0.11 {
+                            set(x as i32, y as i32, bg);
+                        }
+                    }
+                }
+            }
+        }
+        _ => {
+            // Pixia mark: rounded tile with a clean "P" bar + bowl.
+            for y in 0..size {
+                for x in 0..size {
+                    let nx = x as f32 / f;
+                    let ny = y as f32 / f;
+                    let stem = nx > 0.33 && nx < 0.43 && ny > 0.25 && ny < 0.75;
+                    let bowl = nx >= 0.33
+                        && nx < 0.68
+                        && ny > 0.25
+                        && ny < 0.51
+                        && !(nx > 0.43 && nx < 0.56 && ny > 0.33 && ny < 0.43);
+                    if stem || bowl {
+                        set(
+                            x as i32,
+                            y as i32,
+                            if stem && ny < 0.42 { accent } else { fg },
+                        );
+                    }
+                }
+            }
+        }
+    }
+    encode_png_rgba(size, size, &pixels)
+}
+
+fn core_hash(files: &[(String, Vec<u8>)]) -> String {
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    let mut sorted: Vec<&(String, Vec<u8>)> = files.iter().collect();
+    sorted.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut mix = |bytes: &[u8]| {
+        for byte in bytes {
+            hash ^= u64::from(*byte);
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for (path, bytes) in sorted {
+        mix(path.as_bytes());
+        mix(b":");
+        mix(&(bytes.len() as u64).to_le_bytes());
+        mix(bytes);
+    }
+    format!("{:016x}", hash)
+}
+
+#[derive(Debug, Clone)]
+pub struct DesktopBuild {
+    pub bundle: BuiltBundle,
+    pub info: DesktopInfo,
+}
+
+fn slug_identifier(name: &str) -> String {
+    let mut out = String::new();
+    for ch in name.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+        if out.len() >= 24 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    if trimmed.is_empty() {
+        "game".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn desktop_wrapper_files(
+    project: &Project,
+    settings: &DesktopSettings,
+    icon: &str,
+    core_manifest: &[ExportedFileInfo],
+) -> Result<Vec<(String, Vec<u8>)>, ExportError> {
+    let slug = slug_identifier(&project.name);
+    let width = settings.width.clamp(320, 7680);
+    let height = settings.height.clamp(240, 4320);
+    let icon32 = render_icon_png(icon, 32)?;
+    let icon128 = render_icon_png(icon, 128)?;
+    let icon256 = render_icon_png(icon, 256)?;
+
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    let conf = serde_json::json!({
+        "$schema": "https://schema.tauri.app/config/2",
+        "productName": project.name,
+        "version": "0.1.0",
+        "identifier": format!("com.pixia.game.{slug}"),
+        "build": { "frontendDist": "../../game" },
+        "app": {
+            "windows": [{
+                "label": "main",
+                "create": false,
+                "title": project.name,
+                "width": width,
+                "height": height,
+                "minWidth": 320,
+                "minHeight": 240,
+                "fullscreen": settings.fullscreen,
+                "resizable": true
+            }],
+            "security": { "csp": null }
+        },
+        "bundle": {
+            "active": true,
+            "targets": "all",
+            "icon": [
+                "icons/32x32.png",
+                "icons/128x128.png",
+                "icons/icon.png"
+            ]
+        }
+    });
+    let conf_bytes = serde_json::to_vec_pretty(&conf)
+        .map_err(|error| ExportError::Serialize(error.to_string()))?;
+    files.push(("desktop/src-tauri/tauri.conf.json".into(), conf_bytes));
+
+    let cargo_toml = format!(
+        "[package]\nname = \"pixia-game-{slug}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nname = \"pixia_game_lib\"\ncrate-type = [\"staticlib\", \"cdylib\", \"rlib\"]\n\n[[bin]]\nname = \"pixia-game\"\npath = \"src/main.rs\"\n\n[build-dependencies]\ntauri-build = {{ version = \"2\" }}\n\n[dependencies]\ntauri = {{ version = \"2\", features = [] }}\nserde = {{ version = \"1\", features = [\"derive\"] }}\nserde_json = \"1\"\n\n[profile.release]\nopt-level = \"z\"\nlto = true\ncodegen-units = 1\nstrip = true\n"
+    );
+    files.push((
+        "desktop/src-tauri/Cargo.toml".into(),
+        cargo_toml.into_bytes(),
+    ));
+    files.push((
+        "desktop/src-tauri/build.rs".into(),
+        b"fn main() { tauri_build::build() }\n".to_vec(),
+    ));
+    let main_rs = r#"//! Pixia desktop wrapper — unsigned build from the same HTML5 bundle.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+fn clean_key(part: &str) -> Result<String, String> {
+    let trimmed = part.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 96
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains("..")
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+    {
+        return Err("save key must be 1-96 letters, digits, '-', '_' or '.'".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn saves_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("saves");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    Ok(dir)
+}
+
+fn save_write_in(dir: &Path, key: &str, content: &str) -> Result<(), String> {
+    let key = clean_key(key)?;
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    let path = dir.join(format!("{key}.json"));
+    let tmp = dir.join(format!("{key}.json.tmp"));
+    std::fs::write(&tmp, content).map_err(|error| error.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|error| error.to_string())
+}
+
+fn save_read_in(dir: &Path, key: &str) -> Result<Option<String>, String> {
+    let key = clean_key(key)?;
+    match std::fs::read_to_string(dir.join(format!("{key}.json"))) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+fn save_remove_in(dir: &Path, key: &str) -> Result<(), String> {
+    let key = clean_key(key)?;
+    match std::fs::remove_file(dir.join(format!("{key}.json"))) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+fn game_save_write(app: tauri::AppHandle, key: String, content: String) -> Result<(), String> {
+    save_write_in(&saves_dir(&app)?, &key, &content)
+}
+
+#[tauri::command]
+fn game_save_read(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
+    save_read_in(&saves_dir(&app)?, &key)
+}
+
+#[tauri::command]
+fn game_save_remove(app: tauri::AppHandle, key: String) -> Result<(), String> {
+    save_remove_in(&saves_dir(&app)?, &key)
+}
+
+fn main() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            game_save_write,
+            game_save_read,
+            game_save_remove
+        ])
+        .setup(|app| {
+            let mut saved: BTreeMap<String, String> = BTreeMap::new();
+            if let Ok(dir) = saves_dir(app.handle()) {
+                if let Ok(entries) = std::fs::read_dir(&dir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                            continue;
+                        }
+                        if let (Some(stem), Ok(text)) = (
+                            path.file_stem().and_then(|s| s.to_str()),
+                            std::fs::read_to_string(&path),
+                        ) {
+                            saved.insert(stem.to_string(), text);
+                        }
+                    }
+                }
+            }
+            let script = format!(
+                "window.__PIXIA_DESKTOP__ = true; window.__PIXIA_DESKTOP_SAVES__ = {};",
+                serde_json::to_string(&saved).map_err(|e| e.to_string())?
+            );
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title(TITLE)
+                .inner_size(WIDTH as f64, HEIGHT as f64)
+                .fullscreen(FULLSCREEN)
+                .initialization_script(&script)
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Pixia game");
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+
+    #[test]
+    fn atomic_save_roundtrip_and_traversal_guard() {
+        let dir = std::env::temp_dir().join("pixia-desktop-save-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        save_write_in(&dir, "pixia.game.slot.1", "{\"ok\":true}").unwrap();
+        assert_eq!(
+            save_read_in(&dir, "pixia.game.slot.1").unwrap().as_deref(),
+            Some("{\"ok\":true}")
+        );
+        assert!(save_read_in(&dir, "../escape").is_err());
+        save_remove_in(&dir, "pixia.game.slot.1").unwrap();
+        assert!(save_read_in(&dir, "pixia.game.slot.1").unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+"#
+    .replace("TITLE", &format!("{:?}", project.name))
+    .replace("WIDTH", &width.to_string())
+    .replace("HEIGHT", &height.to_string())
+    .replace(
+        "FULLSCREEN",
+        if settings.fullscreen { "true" } else { "false" },
+    );
+    files.push(("desktop/src-tauri/src/main.rs".into(), main_rs.into_bytes()));
+    files.push(("desktop/src-tauri/icons/32x32.png".into(), icon32));
+    files.push(("desktop/src-tauri/icons/128x128.png".into(), icon128));
+    files.push(("desktop/src-tauri/icons/icon.png".into(), icon256));
+
+    let report = serde_json::json!({
+        "unsigned": true,
+        "signingNoteFa": "این نسخه امضا نشده؛ اگر ویندوز یا مک هشدار داد فقط از خروجی خودت استفاده کن.",
+        "signingNoteEn": "This build is unsigned; if Windows or macOS warns, run only builds you exported yourself.",
+        "window": { "width": width, "height": height, "fullscreen": settings.fullscreen },
+        "icon": icon,
+        "coreFiles": core_manifest,
+        "savesLocation": "OS app-data directory: <app_data_dir>/saves/*.json",
+    });
+    files.push((
+        "desktop/DESKTOP-REPORT.json".into(),
+        serde_json::to_vec_pretty(&report)
+            .map_err(|error| ExportError::Serialize(error.to_string()))?,
+    ));
+    let readme = format!(
+        "{} — Pixia desktop wrapper (UNSIGNED)\n=========================================\n\n\
+هشدار: این خروجی امضا نشده است. فقط فایل‌هایی را اجرا کن که خودت از پیکسیا گرفته‌ای.\n\
+Unsigned warning: this build has no code signature. Run it only when you exported it yourself.\n\n\
+Window: {}×{}{}\nIcon: {}\n\n\
+What is inside:\n\
+game/                      the exact HTML5 export files (byte-identical to Web export)\n\
+desktop/src-tauri/         Tauri 2 shell (window settings, app-data saves, icons)\n\
+desktop/DESKTOP-REPORT.json  settings, file hashes and unsigned notice\n\n\
+Build (install Rust + Node + Tauri 2 CLI):\n\
+1. cd desktop\n\
+2. npx @tauri-apps/cli@2 icon src-tauri/icons/icon.png   (optional: makes .ico/.icns for store bundles)\n\
+3. npx @tauri-apps/cli@2 build\n\n\
+Saves go to the OS app-data folder (saves/*.json), not the game folder.\n\
+Controls match the web build: keyboard + gamepad.\n\
+Created with Pixia for {}.\n",
+        project.name,
+        width,
+        height,
+        if settings.fullscreen {
+            " fullscreen"
+        } else {
+            ""
+        },
+        icon,
+        project.name
+    );
+    files.push(("desktop/README.txt".into(), readme.into_bytes()));
+    Ok(files)
+}
+
+/// Builds the desktop wrapper bundle (stage 40) from the same HTML5 core files.
+///
+/// Requires: valid project + assets. Ensures: `game/` files are byte-identical
+/// to the HTML5 export, icons generated from the chosen project icon, unsigned
+/// label recorded in report + warnings.
+pub fn build_desktop_bundle(
+    request: &ExportRequest,
+    settings: &DesktopSettings,
+) -> Result<DesktopBuild, ExportError> {
+    let base = build_html5_bundle(request)?;
+    let before = core_hash(&base.files);
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for (path, bytes) in &base.files {
+        files.push((format!("game/{path}"), bytes.clone()));
+    }
+    let wrapper = desktop_wrapper_files(
+        &request.project,
+        settings,
+        &request.icon,
+        &base.report.files,
+    )?;
+    let wrapper_count = wrapper.len();
+    files.extend(wrapper);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let core_again: Vec<(String, Vec<u8>)> = files
+        .iter()
+        .filter_map(|(path, bytes)| {
+            path.strip_prefix("game/")
+                .map(|rest| (rest.to_string(), bytes.clone()))
+        })
+        .collect();
+    let after = core_hash(&core_again);
+    let core_files_match = before == after && core_again.len() == base.files.len();
+    if !core_files_match {
+        return Err(ExportError::Input(
+            "desktop core files drifted from HTML5 export".into(),
+        ));
+    }
+
+    let zip = write_zip(&files)?;
+    let mut categories = base.report.categories.clone();
+    let wrapper_bytes: usize = files
+        .iter()
+        .filter(|(path, _)| path.starts_with("desktop/"))
+        .map(|(_, bytes)| bytes.len())
+        .sum();
+    categories.insert("desktop".to_string(), wrapper_bytes);
+    let total_bytes: usize = files.iter().map(|(_, bytes)| bytes.len()).sum();
+    let file_infos: Vec<ExportedFileInfo> = files
+        .iter()
+        .map(|(path, bytes)| ExportedFileInfo {
+            path: path.clone(),
+            size: bytes.len(),
+            hash: fnv_hex(bytes),
+        })
+        .collect();
+    let mut warnings = base.report.warnings.clone();
+    warnings.insert(
+        0,
+        "Unsigned desktop build — Windows/macOS will warn; only run your own export. نسخهٔ بدون امضا".to_string(),
+    );
+    let report = ExportReport {
+        title: base.report.title,
+        engine: base.report.engine,
+        schema_version: base.report.schema_version,
+        scene_count: base.report.scene_count,
+        files: file_infos,
+        total_bytes,
+        zip_bytes: zip.len(),
+        zip_hash: fnv_hex(&zip),
+        categories,
+        stripped: base.report.stripped,
+        warnings,
+    };
+    let info = DesktopInfo {
+        unsigned: true,
+        core_files_match,
+        core_hash: after,
+        width: settings.width.clamp(320, 7680),
+        height: settings.height.clamp(240, 4320),
+        fullscreen: settings.fullscreen,
+        wrapper_files: wrapper_count,
+        icon: request.icon.clone(),
+    };
+    Ok(DesktopBuild {
+        bundle: BuiltBundle {
+            files,
+            zip,
+            run_html: base.run_html,
+            report,
+        },
+        info,
+    })
+}
+
 /// JSON request used by the WASM bridge / Tauri command.
 pub fn handle_export_request(request: &ExportRequest) -> ExportResponse {
+    let target = request.target.trim().to_ascii_lowercase();
+    if target == "android" {
+        return ExportResponse::error(
+            "unsupported",
+            "Android export is handled by the mobile stage 41 pipeline",
+        );
+    }
+    if target == "desktop" {
+        let settings = request.desktop.clone().unwrap_or_default();
+        return match build_desktop_bundle(request, &settings) {
+            Ok(built) => ExportResponse {
+                ok: true,
+                zip_base64: Some(encode_b64(&built.bundle.zip)),
+                run_html: Some(built.bundle.run_html),
+                report: Some(built.bundle.report),
+                desktop_info: Some(built.info),
+                error: None,
+            },
+            Err(error) => export_error_response(error),
+        };
+    }
     match build_html5_bundle(request) {
         Ok(built) => ExportResponse {
             ok: true,
             zip_base64: Some(encode_b64(&built.zip)),
             run_html: Some(built.run_html),
             report: Some(built.report),
+            desktop_info: None,
             error: None,
         },
-        Err(error) => {
-            let code = match &error {
-                ExportError::Compile(_) => "validation",
-                ExportError::Unsupported(_) => "unsupported",
-                ExportError::Input(_) => "badInput",
-                ExportError::Image(_) => "image",
-                ExportError::Serialize(_) => "serialize",
-            };
-            ExportResponse::error(code, error.to_string())
-        }
+        Err(error) => export_error_response(error),
     }
+}
+
+fn export_error_response(error: ExportError) -> ExportResponse {
+    let code = match &error {
+        ExportError::Compile(_) => "validation",
+        ExportError::Unsupported(_) => "unsupported",
+        ExportError::Input(_) => "badInput",
+        ExportError::Image(_) => "image",
+        ExportError::Serialize(_) => "serialize",
+    };
+    ExportResponse::error(code, error.to_string())
 }
 
 #[cfg(test)]
@@ -877,6 +1448,8 @@ mod tests {
             fonts,
             game_css: Some("body{margin:0}".to_string()),
             icon: "logo".to_string(),
+            target: String::new(),
+            desktop: None,
         }
     }
 
@@ -970,5 +1543,89 @@ mod tests {
             bundle.zip[bundle.zip.len() - 11],
         ]);
         assert_eq!(usize::from(count), bundle.files.len());
+    }
+
+    #[test]
+    fn desktop_bundle_keeps_html5_core_byte_identical_and_labels_unsigned() {
+        let mut request = template_request();
+        request.target = "desktop".into();
+        let settings = DesktopSettings {
+            width: 1280,
+            height: 720,
+            fullscreen: true,
+        };
+        let html = build_html5_bundle(&request).unwrap();
+        let desktop = build_desktop_bundle(&request, &settings).unwrap();
+        assert!(desktop.info.unsigned);
+        assert!(desktop.info.core_files_match);
+        assert_eq!(desktop.info.width, 1280);
+        assert_eq!(desktop.info.height, 720);
+        assert!(desktop.info.fullscreen);
+        for (path, bytes) in &html.files {
+            let found = desktop
+                .bundle
+                .files
+                .iter()
+                .find(|(p, _)| p == &format!("game/{path}"))
+                .expect("core file present in desktop bundle");
+            assert_eq!(&found.1, bytes, "core file drifted: {path}");
+        }
+        for needed in [
+            "desktop/src-tauri/tauri.conf.json",
+            "desktop/src-tauri/Cargo.toml",
+            "desktop/src-tauri/src/main.rs",
+            "desktop/src-tauri/icons/32x32.png",
+            "desktop/src-tauri/icons/icon.png",
+            "desktop/DESKTOP-REPORT.json",
+            "desktop/README.txt",
+        ] {
+            assert!(
+                desktop.bundle.files.iter().any(|(p, _)| p == needed),
+                "missing {needed}"
+            );
+        }
+        let conf = desktop
+            .bundle
+            .files
+            .iter()
+            .find(|(p, _)| p == "desktop/src-tauri/tauri.conf.json")
+            .unwrap();
+        let text = String::from_utf8(conf.1.clone()).unwrap();
+        assert!(text.contains("\"width\": 1280"));
+        assert!(text.contains("\"fullscreen\": true"));
+        assert!(desktop
+            .bundle
+            .report
+            .warnings
+            .iter()
+            .any(|w| w.contains("Unsigned")));
+    }
+
+    #[test]
+    fn icons_render_deterministically_and_differ_per_choice() {
+        let a = render_icon_png("heart", 32).unwrap();
+        let b = render_icon_png("heart", 32).unwrap();
+        let c = render_icon_png("coin", 32).unwrap();
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        let (w, h) = png_size(&a).unwrap();
+        assert_eq!((w, h), (32, 32));
+        let desktop = render_icon_png("desktop-target-default", 128).unwrap();
+        assert_eq!(png_size(&desktop).unwrap(), (128, 128));
+    }
+
+    #[test]
+    fn handle_export_request_desktop_sets_info_and_rejects_unknown_target() {
+        let mut request = template_request();
+        request.target = "desktop".into();
+        let response = handle_export_request(&request);
+        assert!(response.ok);
+        assert!(response.desktop_info.is_some());
+        assert!(response.report.is_some());
+        let mut android = template_request();
+        android.target = "android".into();
+        let resp = handle_export_request(&android);
+        assert!(!resp.ok);
+        assert_eq!(resp.error.unwrap().code, "unsupported");
     }
 }

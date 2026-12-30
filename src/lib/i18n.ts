@@ -673,6 +673,16 @@ export interface EditorCopy {
     targetDesktop: string;
     targetAndroid: string;
     soon: string;
+    startDesktop: string;
+    downloadDesktop: string;
+    desktopSettingsTitle: string;
+    windowWidth: string;
+    windowHeight: string;
+    fullscreen: string;
+    unsignedTitle: string;
+    unsignedBody: string;
+    coreMatch: string;
+    saveLocation: string;
     nameLabel: string;
     iconLabel: string;
     start: string;
@@ -1263,6 +1273,16 @@ export const COPY: Record<Lang, Copy> = {
         targetDesktop: 'کامپیوتر',
         targetAndroid: 'اندروید',
         soon: 'به‌زودی',
+        startDesktop: 'خروجی کامپیوتر بگیر',
+        downloadDesktop: 'دانلود بستهٔ کامپیوتر',
+        desktopSettingsTitle: 'اندازهٔ پنجره',
+        windowWidth: 'عرض',
+        windowHeight: 'ارتفاع',
+        fullscreen: 'تمام‌صفحه',
+        unsignedTitle: 'بدون امضای دیجیتال',
+        unsignedBody: 'ویندوز یا مک ممکنه هشدار بده چون این نسخه امضا نشده. فقط خروجی خودت رو اجرا کن.',
+        coreMatch: 'فایل‌های بازی مو‌به‌مو مثل خروجی وب هستن.',
+        saveLocation: 'ذخیره‌ها توی پوشهٔ دادهٔ برنامهٔ سیستم می‌مونن.',
         nameLabel: 'اسم فایل خروجی',
         iconLabel: 'آیکون بازی',
         start: 'خروجی HTML5 بگیر',
@@ -1293,6 +1313,7 @@ export const COPY: Record<Lang, Copy> = {
           audio: 'صداها',
           fonts: 'فونت‌ها',
           docs: 'راهنما و مجوزها',
+          desktop: 'پوستهٔ کامپیوتر',
         },
       },
       runtimeLoading: 'داریم بازی رو آماده می‌کنیم…',
@@ -2219,6 +2240,16 @@ export const COPY: Record<Lang, Copy> = {
         targetDesktop: 'Desktop',
         targetAndroid: 'Android',
         soon: 'Soon',
+        startDesktop: 'Export desktop build',
+        downloadDesktop: 'Download desktop bundle',
+        desktopSettingsTitle: 'Window size',
+        windowWidth: 'Width',
+        windowHeight: 'Height',
+        fullscreen: 'Fullscreen',
+        unsignedTitle: 'Unsigned build',
+        unsignedBody: 'Windows or macOS may warn because this build has no code signature. Run only exports you made yourself.',
+        coreMatch: 'Game files are byte-identical to the web export.',
+        saveLocation: 'Saves live in the OS app-data folder.',
         nameLabel: 'Output file name',
         iconLabel: 'Game icon',
         start: 'Export HTML5',
@@ -2249,6 +2280,7 @@ export const COPY: Record<Lang, Copy> = {
           audio: 'Audio',
           fonts: 'Fonts',
           docs: 'Docs & licences',
+          desktop: 'Desktop wrapper',
         },
       },
       runtimeLoading: 'Getting your game ready…',

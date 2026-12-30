@@ -560,8 +560,22 @@
     saveScope = 'game-' + ((hash >>> 0).toString(16));
   }
   function gameKey(part) { return 'pixia.game.' + saveScope + '.' + part; }
+  function desktopSaves() {
+    if (!window.__PIXIA_DESKTOP__ || !window.__PIXIA_DESKTOP_SAVES__) return null;
+    if (typeof window.__PIXIA_DESKTOP_SAVES__ !== 'object') return null;
+    return window.__PIXIA_DESKTOP_SAVES__;
+  }
+  function desktopInvoke(command, key, value) {
+    var internals = window.__TAURI_INTERNALS__;
+    if (!internals || typeof internals.invoke !== 'function') return;
+    var args = { key: key };
+    if (value !== undefined) args.content = value;
+    try { internals.invoke(command, args).catch(function () {}); } catch (e) { /* web build */ }
+  }
   function saveRead(part) {
     var key = gameKey(part);
+    var desk = desktopSaves();
+    if (desk && Object.prototype.hasOwnProperty.call(desk, key)) return desk[key];
     try {
       var value = window.localStorage.getItem(key);
       if (value !== null) return value;
@@ -571,6 +585,9 @@
   function saveWrite(part, value) {
     var key = gameKey(part);
     saveMem[key] = value;
+    var desk = desktopSaves();
+    if (desk) desk[key] = value;
+    desktopInvoke('game_save_write', key, value);
     try { window.localStorage.setItem(key, value); } catch (e) { /* session-only fallback */ }
     return true;
   }
