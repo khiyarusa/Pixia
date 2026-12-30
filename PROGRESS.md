@@ -3,6 +3,55 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 29 — Template gallery polish and sample games pack (2026-12-30)
+
+- Code commit `4afba00`; CI run `52709293929` green (docs incl. manifest
+  checks, Rust fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/
+  budgets, full Playwright goldens/smoke suite, template manifest + exported
+  HTML5 playtest matrix).
+- Template products: `templates/manifest.json` + versioned JSON schema
+  (schemaVersion 1) record fa/en names, taglines, genre, difficulty, minutes,
+  accent, real preview poster/video, tutorial hints, credits, CC0 licence,
+  feel numbers, sound list and juice notes for all five templates; docs CI
+  validates all five ids, project folders, preview files, CC0 licence and
+  required fields. Template quality pass recorded in the manifest: platformer
+  move 190/jump 420/gravity 1400, topdown speed 170, runner speed 220→520,
+  puzzle 10 levels/32px cells, shooter fire 9 ticks/64-bullet pool, plus each
+  template's sound/juice set (art cohesion is the shared original Pixia CC0
+  sprites/audio + CC0 Kenney tiles already recorded in `assets-cc0/SOURCE.md`).
+- Each template now ships an in-game tutorial hint widget in its HUD
+  (fa/en), keeps its menu/pause/win/lose/settings screens (puzzle gains a
+  lose screen for parity) and carries credits in the gallery/export
+  `CREDITS.txt` (`licence` stays CC0-1.0 for every asset).
+- Gallery: new lazy `TemplateGallery.svelte` on Home shows five cards with
+  real captured animated `<video autoplay loop muted>` previews + poster
+  fallbacks, genre/difficulty/time chips, fa/en tagline, quick tips, credits
+  and two actions (play template / remix copy); previous three primary choice
+  cards remain. Remix opens a fresh template copy named `… — ریمیکس/Remix`
+  while the built-in template stays untouched (verified in Playwright after
+  returning to home). OpenGame GUI reference (genre + screen type + style:
+  Main Menu card grids, Game HUD bars and Level Select layout patterns) was
+  used for hierarchy/density/flow reference only; no OpenGame pictures were
+  copied, traced or bundled — all gallery previews are original captures of
+  Pixia's own CC0 templates. All requested layout patterns remain original.
+- Preview capture pipeline `scripts/capture_gallery.mjs` (Playwright preview +
+  short webm + sharp poster, npm `gallery:capture`): produced real captures in
+  `src/assets/gallery/` (5 posters + 5 webm, ~1.0 MB total; source/licence
+  recorded in `assets-cc0/SOURCE.md`). CI playtest matrix
+  `scripts/template_matrix.mjs` (npm `templates:matrix`, new frontend CI step)
+  validates the manifest and for all five templates plays the editor preview,
+  exports standalone HTML5, opens it from file://, plays with real inputs and
+  asserts tick progress + WebGL renderer + zero console errors.
+- Tests: check_docs validates manifest/schema/preview files/licences; template
+  matrix green for all 5 exported games (ticks 65/65/76/63/80, webgl2, 0
+  console errors); Playwright stage 29 covers 5 gallery cards/videos/chips/
+  tips/credits, fa/en gallery goldens, remix naming + original untouched and
+  in-game tutorial hint widget; refreshed home/gallery/template goldens
+  (`gallery-fa/en-1280x800.png`, home fa/en 1280/1920 + recent, runtime
+  template goldens re-verified 0 px diff); bundle budget OK (largest JS
+  119.1 KB gzip, CSS 26.5 KB, dist 4.77 MB of 6 MB including gallery videos);
+  zero console errors.
+
 ## Stage 28 — Save system, checkpoints, level map (2026-12-30)
 
 - Code commit `419dc35`; CI run `52699018326` green (docs, Rust
@@ -1307,7 +1356,7 @@ here (+ screenshots for visual stages). Newest first.
 | 26 Particles and juice | done | commit 5a7b0a7, CI 52479364594 green; IR v14 ParticleEmitter/WeatherSettings/juice actions + SetParticleEmitter/SetSceneWeather with undo, pooled capped deterministic visual-only particles + Low tier halving + ABI 15 preview/export FX, hit-stop/shake/flash/squash/tweens, Effects panel live preview/2000-particle stress + fa/en copy, Top-Down Adventure & Tiny Platformer upgraded, 2 command + 5 effects playtests + Playwright/export file:// checks, effects/effects-weather/effects-ingame fa/en goldens |
 | 27 Dialogue, quests, inventory | done | commit ddbf749, CI 52512637245 green; IR v15 Dialogue/Quest/ItemDef/Npc + SetNpc/Add/Set/Remove story commands + warnings, ABI 16 deterministic story state (facing prompt, conditional choices, typewriter payload, quest tracker+variable rewards, inventory stacks use/equip, save contract export/import), Top-Down Adventure upgraded with Elder dialogue/quest/items, Story panel fa/en with live preview + grid, 2 command + 3 story playtests + Playwright/export file:// checks, story dialogue/inventory + in-game dialogue/inventory fa/en goldens |
 | 28 Save system, checkpoints, level map | done | commit 419dc35, CI 52699018326 green; IR v16 PersistenceSettings + persistent Variable flags + LevelMap/Node + SetPersistence/SetLevelMap with undo/validation, migration 15→16, ABI 17 versioned save v2 (metadata, story+sim state, RNG/AI state, legacy v1 migration, corrupt rejection), persistent variable profile, checkpoint serial autosave, saveStore IndexedDB/localStorage/Tauri desktop file transport with sandboxed atomic writes, backup+autosave+healthy-slot corrupt recovery with plain fa/en message, Save & Map editor tab, runtime save/map overlays with thumbnails/export/import, exported file:// saves+map, Crate Puzzle 10-level map + persistent stars, 2 command + 5 save playtests + 4 Vitest + Playwright/export checks, save-map/level-map/saves fa/en goldens |
-| 29 Template gallery polish + sample games pack | not started | — |
+| 29 Template gallery polish + sample games pack | done | commit 4afba00, CI 52709293929 green; template manifest+schema with fa/en copy/genre/difficulty/time/credits/tutorials/feel numbers/sound/juice for all 5, lazy Home gallery with real captured webm+poster previews and remix copies, in-game tutorial HUD hints + puzzle lose screen, capture pipeline (Playwright video+sharp) and manifest-driven CI exported HTML5 playtest matrix all 5 green, Playwright gallery/remix/tutorial checks, gallery fa/en goldens + refreshed home/template goldens, dist 4.77MB budget OK |
 | 30 Agent tools: full catalogue | not started | — |
 | 31 Agent playtest-fix loop depth | not started | — |
 | 32 Agent safety: confirmations, cost, injection defence | not started | — |
