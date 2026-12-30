@@ -3,6 +3,41 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 35 — Agent builds a whole game from a sentence (2026-12-30)
+
+- Code commit `c64afc6`; CI run `52753703754` green.
+- Whole-game planner `plan_whole_game` (template-first remix): detects fa/en
+  whole-game requests (بازی کامل/کل بازی/whole game/complete game), selects
+  genre from keywords, emits an approval checklist step first (plan_game
+  requires_confirm with genre/scenes/asset plan/menu-HUD-win-tutorial/
+  playtest checklist), then one undoable build_scene transaction per scene
+  (coins/platform customisation; checkpoint per scene), then run_playtest,
+  screenshot and export_report final card (how to play fa/en, next steps,
+  cost within cap).
+- Tests: 3 Persian whole-game prompts produce multi-scene playtest-green
+  games with checklist-first approval, >=2 scene transactions, report card
+  and cost under default cap; Playwright stage 35 runs the whole flow in the
+  real editor (confirm checklist, 3 scene steps, playtest passed, screenshot,
+  final report card in chat); full goldens suite clean; budgets OK
+  (dist 4.83 MB).
+
+## Stage 34 — Agent asset help: library search and generation assist (2026-12-30)
+
+- Code commit `da771a0`; CI run `52749527524` green.
+- Asset metadata index: `AssetMetadata` for all 12 library entries (fa/en
+  tags, palette hex tokens, width/height, licence/source); semantic
+  fa/en keyword+tag scoring `search_library_ranked` ranks matches and
+  `style_score` scores palette overlap + size/tileset consistency (0–100);
+  search_library preview shows score/style/palette and remains CC0-only.
+- Approval gate: deterministic original 8×8 mirrored `pixel_draft` generator
+  and `draft_pixel_art` Confirm tool with visual grid preview + CC0 licence
+  notice; `apply_plan` now refuses any requires_confirm step (including
+  empty-command drafts/exports) until explicit confirmation. Import library
+  asset re-checks licence/source before AddAsset, records source/licence and
+  rejects duplicates; test confirms existing user assets are never changed.
+- Tests: asset search/style/draft/licence-gate test, contract tests updated
+  for 26 tools, all agent/command/IR/store tests green; budgets OK.
+
 ## Stage 33 — Agent project understanding and memory (2026-12-30)
 
 - Code commit `8f655b7` (also fixes bridge schema assertion from stage-32
@@ -1485,8 +1520,8 @@ here (+ screenshots for visual stages). Newest first.
 | 31 Agent playtest-fix loop depth | done | commit 0a9c77d, CI 52733163123 green; genre goal-directed playtest planner (5 genres) on shared Rust/WASM harness, PlaytestReport genre/assertions/FailureKind taxonomy, screenshot critique checklist (blank/hero/HUD/fa/alive) via wasm + AgentPanel canvas metrics, diagnose_failure 10 seeded-bug rules + run_fix_loop capped 3 with hard cost cap/options, AgentPanel live diagnose-transaction-retest loop + before/after evidence card with Undo, seeded-bug eval 10/10 fixed + cost cap tests, Playwright playtest+critique check, full shots clean |
 | 32 Agent safety: confirmations, cost, injection defence | done | commit fbf561b, CI 52739348034 green; Rust PermissionPreset careful/balanced/fast enforced in tool layer, confirm gates mandatory for delete/export/broad, sanitize_untrusted+scan_injection injection defence, red-team corpus of malicious names/dialogue/tools/presets zero unauthorized deletes/exports, audit log JSON export+delete + preset selector UI, Playwright audit-log/presets checks, full shots clean |
 | 33 Agent project understanding and memory | done | commit 8f655b7, CI 52744920094 green; summary builder with tag/system/palette/memory + 1200-char budget, IR v17 Project.agent_memory + validation + migration 16→17 + SetAgentMemory command/bridge/UI notes save+wipe with Undo, refactor tools rename_everywhere/replace_asset/retune_feel/remember_note preserving playtests, summary/query drilldown tests, Playwright memory Command Bus check, templates/schema tests updated, full shots clean |
-| 34 Agent asset help: library search and generation assist | not started | — |
-| 35 Agent builds a whole game from a sentence | not started | — |
+| 34 Agent asset help: library search and generation assist | done | commit da771a0, CI 52749527524 green; CC0 asset metadata (fa/en tags/palette/size/licence), semantic ranked search + style consistency scoring, deterministic 8×8 pixel-draft tool with confirm preview + CC0 notice, apply_plan confirmation gate for all confirm steps, import licence/source gate + no reliscensing/duplicate, asset tests, budgets OK |
+| 35 Agent builds a whole game from a sentence | done | commit c64afc6, CI 52753703754 green; whole-game template-first planner with approval checklist step, per-scene undoable build_scene transactions, playtest screenshot + final report card how-to-play/next steps/cost, 3 Persian prompts multi-scene playtest-green + cost cap test, Playwright real app confirm→3 scenes→playtest→screenshot→report, full shots clean |
 | 36 Agent extensions: sandboxed templates and skills | not started | — |
 | 37 Agent Persian quality and voice of the assistant | not started | — |
 | 38 Agent eval suite and regression gate | not started | — |
