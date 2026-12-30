@@ -3,6 +3,49 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 30 — Agent tools: full catalogue (2026-12-30)
+
+- Code commit `4b836e4`; CI run `52720626620` green.
+- Rust agent core `TOOL_SCHEMA_VERSION = 1` + `ToolDefinition` (name, class,
+  requires_confirm, broad, fa/en description, JSON input schema) for the full
+  docs/14 catalogue: read_project_summary, query_entities, screenshot,
+  read_log, run_playtest, export_report, search_library, ask_user,
+  create_entity, modify_entity, paint_tiles, attach_behaviour, set_variable,
+  import_library_asset, create_scene, delete_entity, delete_scene, edit_code,
+  export_game plus stage-09 aliases; `tool_definitions_json()` exported via
+  WASM `pixia_agent_definitions` and consumed by TypeScript
+  `agentToolDefinitions()` (cached, included in provider system prompt).
+- Implemented missing/changed tools through typed Command Bus transactions:
+  `set_variable` now actually emits `SetVariable` for number/bool/text/list;
+  `create_scene` emits `CreateScene`; `delete_scene` detaches owned
+  behaviours/state machines with preview + confirm; `search_library` returns
+  CC0-only catalogue entries; `import_library_asset` emits `AddAsset` with
+  source/licence; `edit_code` aliases diff-preview `SetBehaviourScript`;
+  `query_entities`/`read_project_summary`/`export_report`/`search_library`
+  return real previews; `export_game` reports asset/licence summary.
+- Typed error taxonomy `ToolErrorInfo { code, message_fa, message_en, details,
+  repairable }` attached to `PlanResponse.errorInfo` (unknown_tool, no_scenes,
+  not_found, invalid_args, unsupported, requires_confirm, validation_failed)
+  with model-repairable details (available tools list, field expectations).
+- Context builder `build_context` + WASM `pixia_agent_context` returns bounded
+  summary, selection snapshots, viewport, last-6 truncated recent history and
+  project counts, never keys/secrets; exposed to TS `buildAgentContext()` and
+  wired into AgentPanel data attributes.
+- Per-tool metrics: `LogEntry` gains class/latency/errorCode, `SessionLog::
+  record_metric` + totals/by-tool rollup; TS `planAgentTool`/`planAgentRequest`
+  measure latency; AgentPanel logs tool class, latency and error code and
+  displays them in the audit log.
+- Command Bus determinism fix: `CreateEntity` keeps entities sorted by id and
+  `CreateScene` keeps scenes sorted by id so delete undo restores byte-equal
+  content (verified by contract tests).
+- Tests: 6 new agent tests (schema definitions vs catalogue, error taxonomy,
+  library CC0-only + licence-carrying import, bounded context builder,
+  metrics rollup, per-tool contract test executing all mutating/confirm tools
+  with undo restoring project content); Playwright stage 30 verifies real app
+  loads 21 definitions schema v1 + 95-char context and logs per-tool metrics;
+  existing agent goldens unchanged; full goldens suite clean; budgets OK
+  (largest JS 119.6 KB gzip, CSS 26.5 KB, dist 4.81 MB).
+
 ## Stage 29 — Template gallery polish and sample games pack (2026-12-30)
 
 - Code commit `4afba00`; CI run `52709293929` green (docs incl. manifest
@@ -1357,7 +1400,7 @@ here (+ screenshots for visual stages). Newest first.
 | 27 Dialogue, quests, inventory | done | commit ddbf749, CI 52512637245 green; IR v15 Dialogue/Quest/ItemDef/Npc + SetNpc/Add/Set/Remove story commands + warnings, ABI 16 deterministic story state (facing prompt, conditional choices, typewriter payload, quest tracker+variable rewards, inventory stacks use/equip, save contract export/import), Top-Down Adventure upgraded with Elder dialogue/quest/items, Story panel fa/en with live preview + grid, 2 command + 3 story playtests + Playwright/export file:// checks, story dialogue/inventory + in-game dialogue/inventory fa/en goldens |
 | 28 Save system, checkpoints, level map | done | commit 419dc35, CI 52699018326 green; IR v16 PersistenceSettings + persistent Variable flags + LevelMap/Node + SetPersistence/SetLevelMap with undo/validation, migration 15→16, ABI 17 versioned save v2 (metadata, story+sim state, RNG/AI state, legacy v1 migration, corrupt rejection), persistent variable profile, checkpoint serial autosave, saveStore IndexedDB/localStorage/Tauri desktop file transport with sandboxed atomic writes, backup+autosave+healthy-slot corrupt recovery with plain fa/en message, Save & Map editor tab, runtime save/map overlays with thumbnails/export/import, exported file:// saves+map, Crate Puzzle 10-level map + persistent stars, 2 command + 5 save playtests + 4 Vitest + Playwright/export checks, save-map/level-map/saves fa/en goldens |
 | 29 Template gallery polish + sample games pack | done | commit 4afba00, CI 52709293929 green; template manifest+schema with fa/en copy/genre/difficulty/time/credits/tutorials/feel numbers/sound/juice for all 5, lazy Home gallery with real captured webm+poster previews and remix copies, in-game tutorial HUD hints + puzzle lose screen, capture pipeline (Playwright video+sharp) and manifest-driven CI exported HTML5 playtest matrix all 5 green, Playwright gallery/remix/tutorial checks, gallery fa/en goldens + refreshed home/template goldens, dist 4.77MB budget OK |
-| 30 Agent tools: full catalogue | not started | — |
+| 30 Agent tools: full catalogue | done | commit 4b836e4, CI 52720626620 green; Rust schema v1 ToolDefinition+JSON schema for all docs/14 tools + wasm definitions/context/diagnose exports, typed ToolErrorInfo fa/en taxonomy with repairable details, context builder (summary/selection/viewport/recent history/counts), set_variable/create_scene/delete_scene/search_library/import_library_asset/edit_code/export_report implemented via Command Bus with previews+undo, SessionLog per-tool class/latency/cost metrics + agent.ts latency measurement + audit log display, contract test per tool with undo, Playwright definitions+context+metrics check, 21 tools/4 log rows green, full shots clean |
 | 31 Agent playtest-fix loop depth | not started | — |
 | 32 Agent safety: confirmations, cost, injection defence | not started | — |
 | 33 Agent project understanding and memory | not started | — |
