@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "generous-coins",
+  "nameFa": "سکه‌های سخاوتمند",
+  "nameEn": "Generous Coins",
+  "version": "1.0.0",
+  "licence": "CC0-1.0",
+  "source": "Original Pixia work",
+  "tool": "create_entity",
+  "args": { "name": "Bonus Coin", "x": 360, "y": 380, "tag": "coin", "collectible": true }
+}

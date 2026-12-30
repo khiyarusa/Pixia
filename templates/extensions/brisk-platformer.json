@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "brisk-platformer",
+  "nameFa": "پلتفرمر تند و تیز",
+  "nameEn": "Brisk Platformer",
+  "version": "1.0.0",
+  "licence": "CC0-1.0",
+  "source": "Original Pixia work",
+  "tool": "retune_feel",
+  "args": { "moveSpeed": 260, "jumpPower": 590 }
+}

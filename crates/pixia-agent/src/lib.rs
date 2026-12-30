@@ -1988,6 +1988,145 @@ pub fn pixel_draft(prompt: &str, palette: &[String], seed: u64) -> Vec<String> {
     rows
 }
 
+/// Data-only extension pack (stage 36): no executable code, validated schema,
+/// licence required, installs through the same typed tool/confirm gates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtensionPack {
+    pub schema_version: u32,
+    pub id: String,
+    pub name_fa: String,
+    pub name_en: String,
+    pub version: String,
+    pub licence: String,
+    pub source: String,
+    pub tool: String,
+    #[serde(default)]
+    pub args: serde_json::Value,
+}
+
+impl ExtensionPack {
+    pub fn validate(&self) -> Result<(), ToolErrorInfo> {
+        if self.schema_version != 1 {
+            return Err(ToolErrorInfo::new(
+                "validation_failed",
+                serde_json::json!({ "field": "schemaVersion", "expected": 1 }),
+            ));
+        }
+        if self.id.trim().is_empty() || self.id.len() > 64 || self.version.trim().is_empty() {
+            return Err(ToolErrorInfo::new(
+                "validation_failed",
+                serde_json::json!({ "reason": "extension id/version required" }),
+            ));
+        }
+        if self.licence.trim().len() < 3 || self.source.trim().len() < 3 {
+            return Err(ToolErrorInfo::new(
+                "validation_failed",
+                serde_json::json!({ "reason": "extension needs source and licence" }),
+            ));
+        }
+        let Some(class) = tool_class(&self.tool) else {
+            return Err(ToolErrorInfo::new(
+                "unknown_tool",
+                serde_json::json!({ "tool": self.tool }),
+            ));
+        };
+        if class != ToolClass::Mutate {
+            return Err(ToolErrorInfo::new(
+                "requires_confirm",
+                serde_json::json!({ "reason": "extensions may only use non-destructive mutate tools" }),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub fn parse_extension(text: &str) -> Result<ExtensionPack, ToolErrorInfo> {
+    let pack: ExtensionPack = serde_json::from_str(text).map_err(|error| {
+        ToolErrorInfo::new(
+            "invalid_args",
+            serde_json::json!({ "reason": format!("extension JSON invalid: {error}") }),
+        )
+    })?;
+    pack.validate()?;
+    Ok(pack)
+}
+
+/// Preview + permission checklist for installing one data extension; the
+/// actual mutation still rides the Command Bus with Undo (rollback).
+pub fn plan_extension_install(project: &Project, pack: &ExtensionPack, lang: &str) -> PlanResponse {
+    if let Err(error) = pack.validate() {
+        return PlanResponse {
+            ok: false,
+            steps: Vec::new(),
+            reply_fa: None,
+            reply_en: None,
+            error: Some(error.message_en.clone()),
+            error_info: Some(error),
+            latency_ms: 0.0,
+            tool_class: None,
+        };
+    }
+    let mut inner = plan_tool(&ToolRequest {
+        project: project.clone(),
+        tool: pack.tool.clone(),
+        args: pack.args.clone(),
+        lang: lang.to_string(),
+        preset: Some("balanced".to_string()),
+    });
+    if !inner.ok {
+        return inner;
+    }
+    let mut notes = project.agent_memory.clone();
+    notes.push(format!(
+        "extension:{}@{} ({})",
+        sanitize_untrusted(&pack.id),
+        sanitize_untrusted(&pack.version),
+        pack.licence
+    ));
+    notes.truncate(pixia_ir::MAX_AGENT_MEMORY_NOTES);
+    let mut steps = inner.steps.clone();
+    for step in &mut steps {
+        step.requires_confirm = true;
+        let preview_fa = format!(
+            "افزونهٔ «{}» نسخهٔ {} ({}) نصب می‌شه؛ مجوز: {}، منبع: {}؛ ابزار: {}؛ با واگرد کامل برمی‌گرده.",
+            pack.name_fa, pack.version, pack.id, pack.licence, pack.source, pack.tool
+        );
+        let preview_en = format!(
+            "Extension \"{}\" v{} ({}) will install; licence: {}, source: {}; tool: {}; one Undo rolls it back.",
+            pack.name_en, pack.version, pack.id, pack.licence, pack.source, pack.tool
+        );
+        step.preview_fa = Some(preview_fa.clone());
+        step.preview_en = Some(preview_en);
+    }
+    let note_step = PlanStep {
+        id: "extension-record".to_string(),
+        title_fa: format!("ثبت افزونهٔ «{}»", pack.name_fa),
+        title_en: format!("Record extension \"{}\"", pack.name_en),
+        tool: "remember_note".to_string(),
+        commands: vec![pixia_commands::Command::SetAgentMemory { notes }],
+        requires_confirm: true,
+        preview_fa: Some(format!(
+            "افزونه در حافظهٔ پروژه با مجوز {} ثبت می‌شه و با حذفش برمی‌گرده.",
+            pack.licence
+        )),
+        preview_en: Some(format!(
+            "The extension is recorded in project memory ({}) and removed on rollback.",
+            pack.licence
+        )),
+        focus_x: None,
+        focus_y: None,
+        read_only: false,
+    };
+    steps.insert(0, note_step);
+    inner.steps = steps;
+    inner.reply_fa = Some("پیش‌نمایش افزونه آماده‌ست؛ با تأیید نصب و با واگرد حذف می‌شه.".to_string());
+    inner.reply_en =
+        Some("Extension preview ready; confirm to install, Undo to roll back.".to_string());
+    inner.tool_class = Some("confirm".to_string());
+    inner
+}
+
 /// Context builder request: compact project summary + selection + viewport +
 /// bounded recent history (stage 30).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4465,6 +4604,10 @@ pub fn apply_plan(
 }
 
 /// Compact read-only project summary for agent context.
+pub fn sum_project_summary_under_budget(project: &Project) -> bool {
+    project_summary(project).chars().count() <= 1200
+}
+
 pub fn project_summary(project: &Project) -> String {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     let mut tags: BTreeMap<String, usize> = BTreeMap::new();
@@ -5767,5 +5910,44 @@ mod tests {
                 "whole game cost {cost} must fit default cap"
             );
         }
+    }
+    #[test]
+    fn extension_packs_validate_licence_gate_and_install_rollback() {
+        let project = template();
+        let good = r#"{"schemaVersion":1,"id":"brisk","nameFa":"تند","nameEn":"Brisk","version":"1.0.0","licence":"CC0-1.0","source":"Original Pixia work","tool":"retune_feel","args":{"moveSpeed":260,"jumpPower":590}}"#;
+        let pack = parse_extension(good).unwrap();
+        let plan = plan_extension_install(&project, &pack, "en");
+        assert!(plan.ok, "{:?}", plan.error);
+        assert!(plan.steps.iter().all(|step| step.requires_confirm));
+        assert!(plan.steps[0]
+            .preview_en
+            .as_deref()
+            .unwrap()
+            .contains("CC0-1.0"));
+        let (next, undo_steps) = apply_plan(&project, &plan.steps, true).unwrap();
+        assert_eq!(undo_steps, 2);
+        assert!(next
+            .agent_memory
+            .iter()
+            .any(|note| note.contains("brisk@1.0.0")));
+        assert!(run_playtest(&next, 3600).passed);
+        // Unlicensed / code-bearing / confirm-tool extensions are rejected.
+        let unlicensed = good.replace("CC0-1.0", "");
+        assert!(parse_extension(&unlicensed).is_err());
+        let code = good.replace("retune_feel", "edit_code");
+        assert_eq!(
+            parse_extension(&code).err().unwrap().code,
+            "requires_confirm"
+        );
+        let bad_schema = good.replace("\"schemaVersion\":1", "\"schemaVersion\":9");
+        assert_eq!(
+            parse_extension(&bad_schema).err().unwrap().code,
+            "validation_failed"
+        );
+        let bad_tool = good.replace("retune_feel", "shell");
+        assert_eq!(
+            parse_extension(&bad_tool).err().unwrap().code,
+            "unknown_tool"
+        );
     }
 }
