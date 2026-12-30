@@ -6045,6 +6045,7 @@ impl RuntimeEngine {
                     .map(|(index, choice)| {
                         serde_json::json!({
                             "index": index,
+                            "id": choice.id.raw(),
                             "textFa": choice.text_fa,
                             "textEn": choice.text_en,
                         })

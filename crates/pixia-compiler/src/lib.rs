@@ -230,6 +230,8 @@ pub struct BakedData {
     pub mobile: pixia_ir::MobileSettings,
     #[serde(default = "pixia_ir::default_touch_controls")]
     pub touch_controls: Vec<pixia_ir::TouchControl>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strings: Vec<pixia_ir::LocaleEntry>,
 }
 
 fn default_difficulty() -> f32 {
@@ -532,6 +534,7 @@ fn bake_data(
         persistence: project.persistence.clone(),
         mobile: project.mobile.clone(),
         touch_controls: project.touch_controls.clone(),
+        strings: project.strings.clone(),
         level_map: project.level_map.clone(),
     }
 }

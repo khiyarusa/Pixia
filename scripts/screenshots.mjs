@@ -1943,7 +1943,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 18'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 19'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -7435,6 +7435,157 @@ game.on('start', (ctx: EventCtx): void => {
     await waitForPaint(palPage);
     captureAndCompare('palette-en-1280x800.png', await palPage.screenshot());
     await palCtx.close();
+  }
+
+
+  // ---- Stage 45: localization string table, extraction, runtime fa/en ----
+  {
+    const locCtx = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+      acceptDownloads: true,
+    });
+    const locPage = await locCtx.newPage();
+    locPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`locale45: ${msg.text()}`);
+    });
+    locPage.on('pageerror', (err) => errors.push(`locale45: ${err.message}`));
+    await locPage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(locPage);
+    await openEditorFromHome(locPage, 'template', 12);
+    await locPage.locator('[data-section="locale"]').click();
+    await locPage.waitForSelector('[data-testid="locale-panel"]');
+    await waitForPaint(locPage);
+    const emptyLocale = await locPage.evaluate(() => ({
+      empty: Boolean(document.querySelector('[data-testid="locale-empty"]')),
+      extract: Boolean(document.querySelector('[data-testid="locale-extract"]')),
+    }));
+    check(emptyLocale.empty && emptyLocale.extract, 'locale panel starts empty with extract action');
+    const undoBeforeExtract = await undoDepth(locPage);
+    await locPage.locator('[data-testid="locale-extract"]').click();
+    await locPage.waitForFunction(() => document.querySelectorAll('[data-testid^="locale-row-"]').length > 5);
+    const localeInfo = await locPage.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-testid^="locale-row-"]')];
+      const keys = rows.map((row) => row.getAttribute('data-testid'));
+      const missing = Number(document.querySelector('[data-testid="locale-missing-count"]')?.textContent ?? '0');
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return {
+        rows: rows.length,
+        keys,
+        missing,
+        canvasShare: canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0,
+        count: document.querySelector('[data-testid="locale-count"]')?.textContent ?? '',
+      };
+    });
+    check(localeInfo.rows > 5 && localeInfo.keys.some((k) => /ui\./.test(k)), `locale extraction pulls UI strings into table (${localeInfo.rows} rows)`);
+    check(localeInfo.missing === 0, 'extracted template strings have both fa and en translations');
+    check(localeInfo.canvasShare >= 0.9, `locale panel keeps canvas >=90% (${localeInfo.canvasShare.toFixed(2)})`);
+    const undoAfterExtract = await undoDepth(locPage);
+    check(undoAfterExtract > undoBeforeExtract, 'extract text is one undoable Command Bus transaction');
+    await waitForPaint(locPage);
+    captureAndCompare('locale-fa-1280x800.png', await locPage.screenshot());
+
+    // Add a string with a missing translation -> warning, then fill it.
+    await locPage.locator('[data-testid="locale-add"]').click();
+    await locPage.waitForFunction(() => document.querySelector('[data-testid="locale-missing-count"]')?.textContent === '1');
+    const addedIdx = await locPage.evaluate(() => Number(document.querySelector('[data-testid="locale-count"]')?.textContent?.split(' ')[0] ?? '0') - 1);
+    await locPage.locator('[data-testid="locale-key-' + addedIdx + '"]').fill('text.sample');
+    await locPage.locator('[data-testid="locale-key-' + addedIdx + '"]').press('Tab');
+    await locPage.locator('[data-testid="locale-fa-' + addedIdx + '"]').fill('سلام دنیا');
+    await locPage.locator('[data-testid="locale-fa-' + addedIdx + '"]').press('Tab');
+    await locPage.waitForFunction(() => document.querySelector('[data-testid="locale-missing-count"]')?.textContent === '1');
+    check(true, 'string table flags missing en translation');
+    await locPage.locator('[data-testid="locale-en-' + addedIdx + '"]').fill('Hello world');
+    await locPage.locator('[data-testid="locale-en-' + addedIdx + '"]').press('Tab');
+    await locPage.waitForFunction(() => document.querySelector('[data-testid="locale-missing-count"]')?.textContent === '0');
+    check(true, 'filling missing translation clears warning');
+
+    // Localize a real menu widget through the extracted key.
+    const startRow = await locPage.evaluate(() => {
+      const rows = [...document.querySelectorAll('[data-testid^="locale-row-"]')];
+      for (const row of rows) {
+        const en = row.querySelector('textarea[data-testid^="locale-en-"]')?.value ?? '';
+        if (en === 'Start game' || en === 'Start' || /Start/.test(en)) {
+          return row.getAttribute('data-testid')?.replace('locale-row-', '') ?? null;
+        }
+      }
+      return null;
+    });
+    check(Boolean(startRow), `found extracted start widget key (${startRow})`);
+    if (startRow) {
+      const idx = await locPage.evaluate((key) => {
+        const rows = [...document.querySelectorAll('[data-testid^="locale-row-"]')];
+        const pos = rows.findIndex((row) => row.getAttribute('data-testid') === 'locale-row-' + key);
+        return pos >= 0 ? Number(rows[pos].querySelector('textarea[data-testid^="locale-en-"]')?.getAttribute('data-testid')?.split('-').pop()) : -1;
+      }, startRow);
+      if (idx >= 0) {
+        await locPage.locator(`[data-testid="locale-fa-${idx}"]`).fill('بزن بریم!');
+        await locPage.locator(`[data-testid="locale-fa-${idx}"]`).press('Tab');
+        await locPage.locator(`[data-testid="locale-en-${idx}"]`).fill("Let's play!");
+        await locPage.locator(`[data-testid="locale-en-${idx}"]`).press('Tab');
+        await locPage.waitForTimeout(120);
+      }
+    }
+    await locPage.locator('[data-testid="editor-lang-btn"]').click();
+    await locPage.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(locPage);
+    captureAndCompare('locale-en-1280x800.png', await locPage.screenshot());
+
+    // Export and verify localized menu fa <-> en in the real runtime.
+    await locPage.locator('[data-testid="export-btn"]').click();
+    await locPage.locator('[data-testid="export-dialog"]').waitFor();
+    await locPage.locator('[data-testid="export-start"]').click();
+    await locPage.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    const dl = locPage.waitForEvent('download');
+    await locPage.locator('[data-testid="export-download"]').click();
+    const downloaded = await dl;
+    await downloaded.saveAs('/tmp/opencode/pixia-locale.zip');
+    await locCtx.close();
+
+    const locDir = '/tmp/opencode/pixia-locale';
+    execFileSync('rm', ['-rf', locDir]);
+    execFileSync('mkdir', ['-p', locDir]);
+    execFileSync('unzip', ['-q', '/tmp/opencode/pixia-locale.zip', '-d', locDir]);
+    const dataJson = JSON.parse(readFileSync(join(locDir, 'data.json'), 'utf8'));
+    const manifestJson = JSON.parse(readFileSync(join(locDir, 'manifest.json'), 'utf8'));
+    check((dataJson.strings ?? []).length > 5, 'exported data.json carries the localization string table');
+    check(
+      manifestJson.localization?.entries > 5 &&
+        /Vazirmatn/.test(manifestJson.localization?.fontStack?.fa ?? '') &&
+        /Inter/.test(manifestJson.localization?.fontStack?.en ?? '') &&
+        manifestJson.localization?.persianGlyphs === true,
+      'manifest records per-language font fallback chain with Persian glyph support',
+    );
+    const cssText = readFileSync(join(locDir, 'game.css'), 'utf8');
+    check(/html\[lang='fa'\].*Vazirmatn/.test(cssText) && /html\[lang='en'\].*Inter/.test(cssText), 'exported CSS sets per-language font fallback chain');
+    const runtimeCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const runtimePage = await runtimeCtx.newPage();
+    runtimePage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`localized45: ${msg.text()}`);
+    });
+    runtimePage.on('pageerror', (err) => errors.push(`localized45: ${err.message}`));
+    await runtimePage.goto('file://' + join(locDir, 'index.html'), { waitUntil: 'load' });
+    await runtimePage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const locFaRuntime = await runtimePage.evaluate(() => ({
+      entries: document.getElementById('game-root')?.getAttribute('data-locale-entries'),
+      start: document.querySelector('[data-testid="runtime-start"]')?.textContent?.trim() ?? '',
+      htmlLang: document.documentElement.lang,
+    }));
+    check(Number(locFaRuntime.entries) > 5 && /بزن بریم/.test(locFaRuntime.start), `exported runtime shows edited fa string from table (${locFaRuntime.start})`);
+    await runtimePage.locator('[data-testid="export-lang"]').click();
+    await runtimePage.waitForFunction(() => document.documentElement.lang === 'en');
+    await runtimePage.waitForTimeout(300);
+    const locEnRuntime = await runtimePage.evaluate(() => ({
+      start: document.querySelector('[data-testid="runtime-start"]')?.textContent?.trim() ?? '',
+      numbers: document.querySelector('[data-testid="runtime-dialogue"]')?.textContent ?? '',
+    }));
+    check(/Let's play/.test(locEnRuntime.start), `exported runtime shows edited en string from table (${locEnRuntime.start})`);
+    await runtimeCtx.close();
   }
 
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.

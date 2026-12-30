@@ -220,6 +220,54 @@
   }
   root.setAttribute('role', 'application');
   root.setAttribute('aria-label', (data.projectName || 'Pixia Game') + ' — Pixia');
+  function stringEntry(key) {
+    var list = data.strings || [];
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i] && list[i].key === key) return list[i];
+    }
+    return null;
+  }
+  function localizeText(fa, en) {
+    var textFa = fa == null ? '' : String(fa);
+    var textEn = en == null ? '' : String(en);
+    var entry = stringEntry(textFa) || (textEn ? stringEntry(textEn) : null);
+    if (entry) {
+      var preferred = lang === 'fa' ? entry.fa : entry.en;
+      var fallback = lang === 'fa' ? entry.en : entry.fa;
+      return preferred && preferred.trim() !== '' ? preferred : (fallback || textFa || textEn);
+    }
+    if (lang === 'en') return textEn !== '' ? textEn : textFa;
+    return textFa !== '' ? textFa : textEn;
+  }
+  function localizeKey(key, fa, en) {
+    var entry = key ? stringEntry(key) : null;
+    if (entry) {
+      var preferred = lang === 'fa' ? entry.fa : entry.en;
+      var fallback = lang === 'fa' ? entry.en : entry.fa;
+      if (preferred && preferred.trim() !== '') return preferred;
+      if (fallback && fallback.trim() !== '') return fallback;
+    }
+    return localizeText(fa, en);
+  }
+  function formatNumber(value, tryLang) {
+    var num = Number(value);
+    if (!isFinite(num)) return String(value);
+    var rounded = Math.abs(num - Math.round(num)) < 0.005 ? String(Math.round(num)) : num.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+    var parts = rounded.split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, (tryLang || lang) === 'fa' ? '٬' : ',');
+    var out = parts.join((tryLang || lang) === 'fa' ? '٫' : '.');
+    if ((tryLang || lang) === 'fa') out = out.replace(/[0-9]/g, function (d) { return '۰۱۲۳۴۵۶۷۸۹'[Number(d)]; });
+    return out;
+  }
+  function localizedPlural(count, one, many, tryLang) {
+    var n = Number(count) || 0;
+    return formatNumber(n, tryLang) + ' ' + (n === 1 ? one : many);
+  }
+  function bidiIsolate(text) {
+    return '\u2066' + String(text == null ? '' : text) + '\u2069';
+  }
+  root.setAttribute('data-language', lang);
+  root.setAttribute('data-locale-entries', String((data.strings || []).length));
 
   function el(tag, attrs, html) {
     var node = document.createElement(tag);
@@ -405,7 +453,8 @@
   }
   function storyFullText(dialogue) {
     if (!dialogue) return '';
-    return lang === 'fa' ? dialogue.textFa : dialogue.textEn;
+    var key = dialogue.dialogueId != null && dialogue.nodeId != null ? 'dialogue.' + dialogue.dialogueId + '.node.' + dialogue.nodeId : '';
+    return localizeKey(key, dialogue.textFa, dialogue.textEn);
   }
   function clearNode(node) {
     while (node.firstChild) node.removeChild(node.firstChild);
@@ -500,11 +549,11 @@
     storyQuests.appendChild(el('strong', null, tr().quests));
     quests.forEach(function (quest) {
       var row = el('div', { class: 'export-quest-row', 'data-testid': 'runtime-quest-' + quest.id });
-      row.appendChild(el('span', { class: 'export-quest-name' }, lang === 'fa' ? quest.nameFa : quest.nameEn));
-      (quest.steps || []).forEach(function (step) {
+      row.appendChild(el('span', { class: 'export-quest-name' }, localizeKey('quest.' + quest.id + '.name', quest.nameFa, quest.nameEn)));
+      (quest.steps || []).forEach(function (step, stepIndex) {
         var line = el('div', { class: 'export-quest-step' + (step.done ? ' done' : '') });
-        line.appendChild(el('span', null, lang === 'fa' ? step.textFa : step.textEn));
-        line.appendChild(el('span', { class: 'export-quest-num' }, Math.floor(step.current) + '/' + step.target));
+        line.appendChild(el('span', null, localizeKey('quest.' + quest.id + '.step.' + (stepIndex + 1), step.textFa, step.textEn)));
+        line.appendChild(el('span', { class: 'export-quest-num' }, bidiIsolate(formatNumber(Math.floor(step.current)) + '/' + formatNumber(step.target))));
         row.appendChild(line);
       });
       storyQuests.appendChild(row);
@@ -517,7 +566,7 @@
     if (state !== 'play' || !prompt || storyState.dialogue) { storyPrompt.style.display = 'none'; return; }
     storyPrompt.style.display = 'inline-flex';
     storyPrompt.appendChild(el('kbd', null, 'E'));
-    storyPrompt.appendChild(el('span', null, lang === 'fa' ? prompt.promptFa : prompt.promptEn));
+    storyPrompt.appendChild(el('span', null, localizeKey(prompt.npcId != null ? 'npc.' + prompt.npcId + '.prompt' : '', prompt.promptFa, prompt.promptEn)));
     storyPrompt.appendChild(el('em', null, tr().interactHint));
   }
   function renderStoryDialogue() {
@@ -539,7 +588,7 @@
     if (key !== storyDialogueKey) startStoryTyping(key, full);
     var card = el('div', { class: 'export-dialogue-card' });
     var head = el('div', { class: 'export-dialogue-head' });
-    head.appendChild(el('span', { class: 'export-dialogue-speaker' }, dialogue.speaker));
+    head.appendChild(el('span', { class: 'export-dialogue-speaker' }, dialogue.speaker ? bidiIsolate(localizeText(dialogue.speaker, dialogue.speaker)) : ''));
     var close = el('button', { type: 'button', class: 'export-dialogue-close', 'data-testid': 'runtime-dialogue-close', 'aria-label': tr().dialogueClose }, '×');
     close.addEventListener('click', storyClose);
     head.appendChild(close);
@@ -549,7 +598,8 @@
     var choices = el('div', { class: 'export-dialogue-choices' });
     choices.style.display = storyTypedDone ? 'flex' : 'none';
     (dialogue.choices || []).forEach(function (choice) {
-      var btn = el('button', { type: 'button', class: 'export-dialogue-choice', 'data-testid': 'runtime-dialogue-choice-' + choice.index }, lang === 'fa' ? choice.textFa : choice.textEn);
+      var choiceKey = dialogue.dialogueId != null && choice.id != null ? 'dialogue.' + dialogue.dialogueId + '.choice.' + choice.id : '';
+      var btn = el('button', { type: 'button', class: 'export-dialogue-choice', 'data-testid': 'runtime-dialogue-choice-' + choice.index }, localizeKey(choiceKey, choice.textFa, choice.textEn));
       btn.addEventListener('click', function () { storyChoose(choice.index); });
       choices.appendChild(btn);
     });
@@ -597,8 +647,8 @@
       var glyph = el('span', { class: 'export-inv-glyph kind-' + item.kind });
       glyph.innerHTML = storyIcon(item.kind);
       slot.appendChild(glyph);
-      slot.appendChild(el('span', { class: 'export-inv-title' }, lang === 'fa' ? item.nameFa : item.nameEn));
-      slot.appendChild(el('span', { class: 'export-inv-count' }, '×' + item.count));
+      slot.appendChild(el('span', { class: 'export-inv-title', title: localizeKey('item.' + item.itemId + '.desc', item.descriptionFa, item.descriptionEn) }, localizeKey('item.' + item.itemId + '.name', item.nameFa, item.nameEn)));
+      slot.appendChild(el('span', { class: 'export-inv-count' }, '×' + bidiIsolate(formatNumber(item.count))));
       if (item.usable) {
         var use = el('button', { type: 'button', class: 'export-inv-action', 'data-testid': 'runtime-item-use-' + item.index }, tr().use);
         use.addEventListener('click', function () { storyUseItem(item.index); });
@@ -1007,7 +1057,7 @@
     var lm = levelMapData();
     if (!lm) { mapPanelOpen = false; mapPanel.style.display = 'none'; return; }
     var head = el('div', { class: 'export-saves-head' });
-    head.appendChild(el('strong', null, lang === 'fa' ? lm.titleFa : lm.titleEn));
+    head.appendChild(el('strong', null, localizeText(lm.titleFa, lm.titleEn)));
     head.appendChild(makeButton('export-panel-close', 'runtime-map-close', tr().close, function () {
       mapPanelOpen = false; renderMapPanel();
     }));
@@ -1029,7 +1079,7 @@
       art.appendChild(el('span', { class: 'export-level-num' }, faNum(i + 1)));
       if (!unlocked) art.appendChild(el('span', { class: 'export-level-lock' }, LOCK_SVG + ' ' + tr().locked));
       card.appendChild(art);
-      card.appendChild(el('span', { class: 'export-level-name' }, lang === 'fa' ? node.titleFa : node.titleEn));
+      card.appendChild(el('span', { class: 'export-level-name' }, localizeText(node.titleFa, node.titleEn)));
       var row = el('span', { class: 'export-level-stars' });
       for (var st = 0; st < 3; st += 1) {
         row.appendChild(el('span', { class: 'export-level-star' + (st < stars ? ' on' : '') }, STAR_SVG));
@@ -1384,6 +1434,7 @@
     updatePwaLabel();
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
+    root.setAttribute('data-language', lang);
     langBtn.textContent = tr().lang;
     updateQualityBtn();
     var a11yLabel = A11Y_TEXT[lang].button;
@@ -2870,8 +2921,17 @@
     } catch (e) { return null; }
   }
   function uiText(widget) {
-    if (lang === 'en' && widget.textEn !== undefined && widget.textEn !== null && widget.textEn !== '') return widget.textEn;
-    return widget.text || '';
+    var textEn = widget.textEn !== undefined && widget.textEn !== null ? widget.textEn : widget.text;
+    var screens = uiScreens();
+    for (var si = 0; si < screens.length; si += 1) {
+      var widgets = screens[si].widgets || [];
+      for (var wi = 0; wi < widgets.length; wi += 1) {
+        if (widgets[wi].id === widget.id) {
+          return localizeKey('ui.' + screens[si].id + '.' + widget.id, widget.text || '', textEn);
+        }
+      }
+    }
+    return localizeText(widget.text || '', textEn);
   }
   function uiTestId(screen, widget) {
     if (widget.name === 'start') return 'runtime-start';
@@ -3054,8 +3114,9 @@
       if (widget.kind === 'text') {
         if (!widget.binding) continue;
         if (runtime.value) {
-          if (widget.name === 'win-coins') runtime.value.textContent = uiText(widget) + ': ' + value.text;
-          else runtime.value.textContent = value.text;
+          var shownValue = /^-?\d+(\.\d+)?$/.test(String(value.text)) ? formatNumber(value.text) : value.text;
+          if (widget.name === 'win-coins') runtime.value.textContent = uiText(widget) + ': ' + shownValue;
+          else runtime.value.textContent = shownValue;
         }
       } else if (widget.kind === 'bar' && widget.binding && widget.binding.type === 'hearts') {
         var current = Math.ceil(value.value);
@@ -3275,7 +3336,7 @@
     card.appendChild(el('h2', null, tr().winTitle));
     card.appendChild(el('p', null, tr().winSubtitle));
     var coins = wasm.pixia_runtime_variable_count() > 0 ? wasm.pixia_runtime_variable_value(0) : 0;
-    card.appendChild(el('span', { class: 'win-coins', 'data-testid': 'runtime-win-coins' }, COIN_SVG + '<strong>' + Math.round(coins * 100) / 100 + '</strong><span>' + tr().coins + '</span>'));
+    card.appendChild(el('span', { class: 'win-coins', 'data-testid': 'runtime-win-coins' }, COIN_SVG + '<strong>' + bidiIsolate(formatNumber(Math.round(coins * 100) / 100)) + '</strong><span>' + tr().coins + '</span>'));
     var btn = el('button', { class: 'screen-btn', type: 'button', 'data-testid': 'runtime-replay' }, RESET_SVG + '<span>' + tr().replay + '</span>');
     btn.addEventListener('click', replay);
     card.appendChild(btn);

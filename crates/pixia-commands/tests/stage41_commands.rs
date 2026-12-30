@@ -83,7 +83,7 @@ fn mobile_settings_and_touch_controls_undo_redo_validate_and_roundtrip() {
     let text = serialize_project(bus.project()).unwrap();
     assert!(text.contains("\"touchControls\""));
     let parsed = deserialize_project(&text).unwrap();
-    assert_eq!(parsed.schema_version, 18);
+    assert_eq!(parsed.schema_version, 19);
     assert_eq!(parsed, *bus.project());
 
     // Invalid layout: duplicate key, joystick with wrong action, out of bounds,
@@ -151,5 +151,5 @@ fn mobile_settings_and_touch_controls_undo_redo_validate_and_roundtrip() {
         .is_err());
     // Failed commands left project untouched.
     assert_eq!(bus.project().touch_controls, controls);
-    assert_eq!(bus.project().schema_version, 18);
+    assert_eq!(bus.project().schema_version, 19);
 }

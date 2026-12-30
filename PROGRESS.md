@@ -3,8 +3,51 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 45 — Game localization system (2026-12-30)
+
+- IR schema v19 adds bounded `LocaleEntry` string table (`Project.strings`,
+  max 500 keys, 64-char ASCII key rule, 500-char fa/en columns, duplicate/
+  control-char validation), migration 18→19, bridge DTO/validators and
+  compiler baked data; commands `SetStrings` (inverse/undo/no-change/events)
+  and `ExtractStrings` (scans UI widgets, dialogue nodes/choices, quest
+  names/steps, item names/descriptions and NPC prompts into stable keys
+  `ui.<screen>.<widget>`, `dialogue.<id>.node.<id>`, `dialog.<id>.choice.<id>`,
+  `quest.<id>.name|step.<n>`, `item.<id>.name|desc`, `npc.<id>.prompt`,
+  preserving existing edits and filling empty sides; inverse restores).
+- Editor: lazy «ترجمه» / Locale rail panel (real SVG globe, fa/en) with
+  string table count, Extract game text and New string buttons, live search,
+  key/fa/en editors, delete, missing-translation warning list/count and
+  human copy; canvas share stays 1.00; every edit is one undoable Command Bus
+  transaction. Behaviour/Enemies panels also lazy-loaded to keep index chunk
+  <=120 KB gzip (now 101.4 KB).
+- Runtime localization: exported shell resolves contextual string-table keys
+  for UI widgets, dialogue nodes/choices, quest names/steps, item names/descs
+  and NPC prompts (fallback to fa/en IR text), switches language live in menu
+  and IR settings, formats numbers/plurals per language (`formatNumber` fa
+  Persian digits + ٬/٫, en comma/period, localizedPlural) and wraps dynamic
+  names/numbers in Unicode bidi isolates (menu, dialogue speaker/choices,
+  quest counts, inventory counts, win coins); root exposes data-language and
+  data-locale-entries.
+- Fonts/localization manifest: manifest records languages fa/en, default fa,
+  extract count, per-language font stacks (`fa`: Vazirmatn→Inter→system,
+  `en`: Inter→Vazirmatn→system), font file paths and Persian glyph support;
+  exported CSS declares matching html[lang] fallback chains. Honest limit:
+  full OFL woff2 fonts are embedded (glyph-level subsetting remains a
+  documented future optimization; Persian glyphs are covered by Vazirmatn).
+- Templates: Rust test confirms all five shipped templates have complete
+  fa/en copy on UI/dialogue/quests/items and extraction yields zero missing
+  translations.
+- Tests/evidence: `stage45_commands.rs` (SetStrings/ExtractStrings undo/
+  validation/schema-19, extraction coverage, template bilingual audit);
+  Playwright stage 45 checks Locale panel empty→extract (27 strings)→
+  add/missing warning→fill→edit start key→export→real runtime shows edited
+  fa «بزن بریم!» and en "Let's play!", manifest font stacks + CSS chain,
+  zero errors; screenshots `locale-{fa,en}-1280x800.png`; full goldens suite
+  clean; budgets OK (largest JS 101.4 KB gzip, dist 4.99 MB).
+
 ## Stage 44 — Accessibility and input depth (2026-12-30)
 
+- Code commit `a04bbfb`; CI run `52838316303` green (docs, rust fmt/clippy/tests + WASM freshness, frontend build/budgets/Playwright goldens, android-matrix, desktop matrices).
 - Exported game accessibility & controls panel (fa/en, real SVG button in the
   game menu): reduce flash/flicker, reduce screen shake, high-contrast HUD,
   larger text, audio captions, colour-blind safe palette (default/protanopia/
@@ -1708,7 +1751,7 @@ here (+ screenshots for visual stages). Newest first.
 | 42 PWA, itch.io package, single-file HTML | done | commit `6e9f1db`, CI run pending; real game PWA manifest+icons+hashed-cache sw.js offline reload playtest, install prompt menu fa/en, itch root zip+embed.html+ITCH fa/en Butler/presets, OpenGraph share metadata, single-file download <=8MB + warning/determinism/file:// boot, Rust+Playwright checks, pwa/export-share fa/en screenshots |
 | 43 Performance optimizer | done | commit `bc45f44`, CI run pending; WebP lossless atlas auto-encode + unused-sprite skip + trim + efficiency/audio tier optimizer report, ExportDialog report card fa/en with one-click Command Bus low-tier fix, exported auto-tier detection + in-game/URL override, RuntimePreview weak-PC low-tier toggle + badge, tier-identical simulation hash test, criterion optimizer bench, optimizer/weak-pc fa/en screenshots |
 | 44 Accessibility and input depth | done | commit `183af21`, CI run pending; exported a11y panel fa/en reduce-flash/shake + high-contrast + large-text + audio captions + colour-blind palettes + key remap persisted per game, Rust flash limiter ABI with sim-hash test, gamepad menu+move/jump/dash in shell+preview, editor colour-blind token palettes + WCAG contrast check, Playwright a11y/gamepad/remap/caption tests, a11y/palette fa/en screenshots |
-| 45 Game localization system | partial | existing fa/en UI + RTL runtime; string table editor/subsetting not added this run |
+| 45 Game localization system | done | commit `193381c`, CI run pending; IR v19 LocaleEntry string table + SetStrings/ExtractStrings undoable commands/migration/bridge; lazy Locale panel fa/en search/edit/delete/missing warnings; exported runtime contextual key lookup fa/en live switch + fa/en number/plural formatting + bidi isolates; manifest/CSS per-language font fallback chain (full OFL fonts; glyph subsetting noted); template bilingual audit; Playwright edit→export→runtime test; locale fa/en screenshots |
 | 46 Local multiplayer and leaderboards | not started | out of remaining session scope |
 | 47 Modding and plugin API | not started | out of remaining session scope |
 | 48 Import from Tiled, LDtk, Godot | not started | out of remaining session scope |

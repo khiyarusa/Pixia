@@ -1,9 +1,10 @@
 use pixia_ir::{
     AiWaypoint, Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
     BossPhase, CameraSettings, Component, ComponentKind, Dialogue, EnemyAi, Entity, FieldError,
-    FieldValue, Id, ItemDef, LevelMap, MobileSettings, Npc, ParticleEmitter, PersistenceSettings,
-    Project, Quest, Scene, StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry,
-    TouchControl, Transform, UiScreen, ValidationError, Variable, WeatherSettings,
+    FieldValue, Id, ItemDef, LevelMap, LocaleEntry, MobileSettings, Npc, ParticleEmitter,
+    PersistenceSettings, Project, Quest, Scene, StateMachine, TileCell, TileLayer, TileProperties,
+    TilePropertiesEntry, TouchControl, Transform, UiScreen, ValidationError, Variable,
+    WeatherSettings,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -510,6 +511,12 @@ pub enum Command {
     SetTouchControls {
         controls: Vec<TouchControl>,
     },
+    /// Replaces the localization string table (stage 45).
+    SetStrings {
+        entries: Vec<LocaleEntry>,
+    },
+    /// Scans UI/dialogue/quest/item/NPC text into the string table (stage 45).
+    ExtractStrings,
     AddDialogue {
         dialogue: Dialogue,
     },
@@ -1340,6 +1347,19 @@ impl Command {
                 }
                 project.touch_controls = controls.clone();
             }
+            Self::SetStrings { entries } => {
+                if project.strings == *entries {
+                    return Err(CommandError::NoChange);
+                }
+                project.strings = entries.clone();
+            }
+            Self::ExtractStrings => {
+                let merged = extract_project_strings(project);
+                if merged == project.strings {
+                    return Err(CommandError::NoChange);
+                }
+                project.strings = merged;
+            }
             Self::AddDialogue { dialogue } => {
                 if dialogue.id.is_zero() {
                     return Err(CommandError::Validation(ValidationError::InvalidId(
@@ -1654,6 +1674,8 @@ impl IrCommand for Command {
             Self::SetAgentMemory { .. } => "تنظیم حافظهٔ دستیار".to_string(),
             Self::SetMobileSettings { .. } => "تنظیم نمایش موبایل".to_string(),
             Self::SetTouchControls { .. } => "تنظیم دکمه‌های لمسی".to_string(),
+            Self::SetStrings { .. } => "ویرایش جدول ترجمه".to_string(),
+            Self::ExtractStrings => "استخراج متن‌ها به جدول ترجمه".to_string(),
             Self::AddDialogue { dialogue } => format!("ساختن گفت‌وگو «{}»", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("برداشتن گفت‌وگوی «{}»", dialogue.name)
@@ -1744,6 +1766,8 @@ impl IrCommand for Command {
             Self::SetAgentMemory { .. } => "Tune assistant memory".to_string(),
             Self::SetMobileSettings { .. } => "Tune phone display".to_string(),
             Self::SetTouchControls { .. } => "Tune touch controls".to_string(),
+            Self::SetStrings { .. } => "Edit string table".to_string(),
+            Self::ExtractStrings => "Extract text to string table".to_string(),
             Self::AddDialogue { dialogue } => format!("Create dialogue \"{}\"", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("Remove dialogue \"{}\"", dialogue.name)
@@ -2171,6 +2195,9 @@ impl IrCommand for Command {
             Self::SetTouchControls { .. } => Ok(Self::SetTouchControls {
                 controls: before.touch_controls.clone(),
             }),
+            Self::SetStrings { .. } | Self::ExtractStrings => Ok(Self::SetStrings {
+                entries: before.strings.clone(),
+            }),
             Self::AddDialogue { dialogue } => Ok(Self::RemoveDialogue {
                 dialogue: dialogue.clone(),
                 restore_next_id: Some(before.next_id),
@@ -2500,6 +2527,9 @@ impl IrCommand for Command {
             Self::SetTouchControls { .. } => {
                 vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("touchControls")]
             }
+            Self::SetStrings { .. } | Self::ExtractStrings => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("strings")]
+            }
             Self::AddDialogue { dialogue } => {
                 vec![ChangeEvent::new(ChangeKind::DialogueAdded).on_dialogue(dialogue.id)]
             }
@@ -2564,6 +2594,114 @@ impl IrCommand for Command {
 /// Re-export convenience: a scene builder used by tests and bridge defaults.
 pub fn new_scene_with_id(id: Id, name: impl Into<String>) -> Scene {
     Scene::new(id, name)
+}
+
+fn extract_project_strings(project: &Project) -> Vec<LocaleEntry> {
+    let mut extracted: BTreeMap<String, LocaleEntry> = BTreeMap::new();
+    let mut push = |key: String, fa: &str, en: &str| {
+        if fa.trim().is_empty() && en.trim().is_empty() {
+            return;
+        }
+        extracted.insert(
+            key.clone(),
+            LocaleEntry {
+                key,
+                fa: fa.to_string(),
+                en: en.to_string(),
+            },
+        );
+    };
+    for screen in &project.ui_screens {
+        for widget in &screen.widgets {
+            let fa = widget.text.clone();
+            let en = widget
+                .text_en
+                .clone()
+                .unwrap_or_else(|| widget.text.clone());
+            push(
+                format!("ui.{}.{}", screen.id.raw(), widget.id.raw()),
+                &fa,
+                &en,
+            );
+        }
+    }
+    for dialogue in &project.dialogues {
+        for node in &dialogue.nodes {
+            push(
+                format!("dialogue.{}.node.{}", dialogue.id.raw(), node.id.raw()),
+                &node.text_fa,
+                &node.text_en,
+            );
+            for choice in &node.choices {
+                push(
+                    format!("dialogue.{}.choice.{}", dialogue.id.raw(), choice.id.raw()),
+                    &choice.text_fa,
+                    &choice.text_en,
+                );
+            }
+        }
+    }
+    for quest in &project.quests {
+        push(
+            format!("quest.{}.name", quest.id.raw()),
+            &quest.name_fa,
+            &quest.name_en,
+        );
+        for (index, step) in quest.steps.iter().enumerate() {
+            push(
+                format!("quest.{}.step.{}", quest.id.raw(), index + 1),
+                &step.text_fa,
+                &step.text_en,
+            );
+        }
+    }
+    for item in &project.items {
+        push(
+            format!("item.{}.name", item.id.raw()),
+            &item.name_fa,
+            &item.name_en,
+        );
+        push(
+            format!("item.{}.desc", item.id.raw()),
+            &item.description_fa,
+            &item.description_en,
+        );
+    }
+    for scene in &project.scenes {
+        for entity in &scene.entities {
+            for component in &entity.components {
+                if let Component::Npc(npc) = component {
+                    push(
+                        format!("npc.{}.prompt", entity.id.raw()),
+                        &npc.prompt_fa,
+                        &npc.prompt_en,
+                    );
+                }
+            }
+        }
+    }
+    // Keep existing user edits; fill empty sides and add newly discovered keys.
+    let mut merged: BTreeMap<String, LocaleEntry> = project
+        .strings
+        .iter()
+        .map(|entry| (entry.key.clone(), entry.clone()))
+        .collect();
+    for (key, found) in extracted {
+        match merged.get_mut(&key) {
+            Some(existing) => {
+                if existing.fa.trim().is_empty() {
+                    existing.fa = found.fa;
+                }
+                if existing.en.trim().is_empty() {
+                    existing.en = found.en;
+                }
+            }
+            None => {
+                merged.insert(key, found);
+            }
+        }
+    }
+    merged.into_values().collect()
 }
 
 #[cfg(test)]

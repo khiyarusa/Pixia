@@ -3473,3 +3473,19 @@ impl BehaviourAction {
         }
     }
 }
+
+/// Localization string table entry (stage 45): stable key + fa/en columns.
+/// Empty one side is allowed so the editor can warn about missing translations.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocaleEntry {
+    pub key: String,
+    #[serde(default)]
+    pub fa: String,
+    #[serde(default)]
+    pub en: String,
+}
+
+pub const MAX_LOCALE_ENTRIES: usize = 500;
+pub const MAX_LOCALE_KEY_CHARS: usize = 64;
+pub const MAX_LOCALE_TEXT_CHARS: usize = 500;

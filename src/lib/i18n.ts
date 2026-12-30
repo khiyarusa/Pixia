@@ -1,7 +1,7 @@
 export type Lang = 'fa' | 'en';
 export type ChoiceId = 'template' | 'continue' | 'empty';
 export type ToastId = ChoiceId;
-export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'mobile' | 'ai';
+export type RailSection = 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'mobile' | 'locale' | 'ai';
 export type AiPresetId = 'patrol' | 'chase' | 'flee' | 'guard' | 'shoot' | 'leap';
 export type ParticlePresetId = 'explosion' | 'sparkle' | 'dust' | 'rain' | 'snow' | 'fireflies';
 export type WeatherKindId = 'none' | 'rain' | 'snow' | 'fireflies';
@@ -928,6 +928,7 @@ export const COPY: Record<Lang, Copy> = {
         enemies: 'دشمن',
         story: 'داستان',
         mobile: 'موبایل',
+        locale: 'ترجمه',
         ai: 'دستیار',
       },
       panels: {
@@ -941,6 +942,7 @@ export const COPY: Record<Lang, Copy> = {
         enemies: 'به هر دشمن یک مغز بده: گشت، تعقیب، فرار، نگهبانی، تیراندازی یا جهش؛ مسیر گشت و مراحل رئیس رو هم همین‌جا بچین.',
         story: 'گفت‌وگو، مأموریت و کیف وسایل بازی رو این‌جا بساز: انتخاب‌ها، شرط‌ها، جایزه و NPC.',
         mobile: 'دکمه‌های لمسی گوشی رو بچین، جهت صفحه و حاشیهٔ امن را تنظیم کن و کیفیت گوشی‌های ضعیف را کم کن.',
+        locale: 'جدول ترجمه: کلید، فارسی، انگلیسی و هشدار ترجمهٔ جامانده.',
         ai: 'دستیار هنوز راه نیفتاده. وقتی بیاد، با کلید خودت کنار تو بازی می‌سازه.',
       },
       uiUi: {
@@ -1898,6 +1900,7 @@ export const COPY: Record<Lang, Copy> = {
         enemies: 'Enemies',
         story: 'Story',
         mobile: 'Mobile',
+        locale: 'Locale',
         ai: 'Assistant',
       },
       panels: {
@@ -1911,6 +1914,7 @@ export const COPY: Record<Lang, Copy> = {
         enemies: 'Give each enemy a brain — patrol, chase, flee, guard, shoot or leap — plus patrol path hints and boss phases.',
         story: 'Build dialogue, quests and inventory here: choices, conditions, rewards and NPCs.',
         mobile: 'Arrange phone touch controls, pick screen orientation and safe-area padding, and default weak phones to low quality.',
+        locale: 'String table: key, Persian, English and missing-translation warnings.',
         ai: 'The assistant is not wired up yet. When it arrives, it builds beside you with your own key.',
       },
       comingSoon: 'Coming soon',

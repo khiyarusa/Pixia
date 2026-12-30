@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 18;
+export const IR_SCHEMA_VERSION = 19;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -244,6 +244,12 @@ export interface TouchControlDto {
   height: number;
   labelFa: string;
   labelEn: string;
+}
+
+export interface LocaleEntryDto {
+  key: string;
+  fa: string;
+  en: string;
 }
 
 export interface NpcDto {
@@ -793,6 +799,7 @@ export interface ProjectDto {
   mobile?: MobileSettingsDto;
   touchControls?: TouchControlDto[];
   agentMemory?: string[];
+  strings?: LocaleEntryDto[];
   difficulty?: number;
 }
 
@@ -854,6 +861,8 @@ export type CommandDto =
   | { type: 'setAgentMemory'; notes: string[] }
   | { type: 'setMobileSettings'; settings: MobileSettingsDto }
   | { type: 'setTouchControls'; controls: TouchControlDto[] }
+  | { type: 'setStrings'; entries: LocaleEntryDto[] }
+  | { type: 'extractStrings' }
   | { type: 'addDialogue'; dialogue: DialogueDto }
   | { type: 'removeDialogue'; dialogue: DialogueDto; restoreNextId?: number }
   | { type: 'setDialogue'; dialogue: DialogueDto }
@@ -1725,6 +1734,10 @@ export function isUiScreenDto(value: unknown): value is UiScreenDto {
   );
 }
 
+export function isLocaleEntryDto(value: unknown): value is LocaleEntryDto {
+  return isRecord(value) && isString(value.key) && isString(value.fa) && isString(value.en);
+}
+
 export function isNpcDto(value: unknown): value is NpcDto {
   return (
     isRecord(value) &&
@@ -1959,6 +1972,8 @@ export function isProjectDto(value: unknown): value is ProjectDto {
     (value.mobile === undefined || isMobileSettingsDto(value.mobile)) &&
     (value.touchControls === undefined ||
       (Array.isArray(value.touchControls) && value.touchControls.every(isTouchControlDto))) &&
+    (value.strings === undefined ||
+      (Array.isArray(value.strings) && value.strings.every(isLocaleEntryDto))) &&
     (value.agentMemory === undefined ||
       (Array.isArray(value.agentMemory) && value.agentMemory.every(isString))) &&
     (value.runnerChunks === undefined ||
@@ -2185,6 +2200,10 @@ export function isCommandDto(value: unknown): value is CommandDto {
       return isMobileSettingsDto(value.settings);
     case 'setTouchControls':
       return Array.isArray(value.controls) && value.controls.every(isTouchControlDto);
+    case 'setStrings':
+      return Array.isArray(value.entries) && value.entries.every(isLocaleEntryDto);
+    case 'extractStrings':
+      return true;
     case 'addDialogue':
       return isDialogueDto(value.dialogue);
     case 'removeDialogue':

@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 18;
+pub const SCHEMA_VERSION: u32 = 19;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -166,6 +166,9 @@ pub struct Project {
         skip_serializing_if = "touch_controls_are_default"
     )]
     pub touch_controls: Vec<TouchControl>,
+    /// Localization string table (stage 45): key -> fa/en text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub strings: Vec<LocaleEntry>,
     /// User-editable local agent memory notes (stage 33).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_memory: Vec<String>,
@@ -210,6 +213,7 @@ impl Project {
             level_map: None,
             mobile: MobileSettings::default(),
             touch_controls: default_touch_controls(),
+            strings: Vec::new(),
             agent_memory: Vec::new(),
         }
     }
@@ -892,6 +896,42 @@ impl Project {
                 return Err(ValidationError::InvalidPersistence {
                     reason: "a joystick must feed the Move action".to_string(),
                 });
+            }
+        }
+        if self.strings.len() > MAX_LOCALE_ENTRIES {
+            return Err(ValidationError::InvalidPersistence {
+                reason: format!("at most {MAX_LOCALE_ENTRIES} string table entries are allowed"),
+            });
+        }
+        let mut locale_keys = BTreeSet::new();
+        for entry in &self.strings {
+            let key = entry.key.trim();
+            if key.is_empty()
+                || key.chars().count() > MAX_LOCALE_KEY_CHARS
+                || !key
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '.' || ch == '_' || ch == '-')
+            {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: "string key must be 1-64 ASCII letters, digits, '.', '_' or '-'"
+                        .to_string(),
+                });
+            }
+            if !locale_keys.insert(key.to_string()) {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: format!("duplicate string table key '{key}'"),
+                });
+            }
+            for (side, text) in [("fa", &entry.fa), ("en", &entry.en)] {
+                if text.chars().count() > MAX_LOCALE_TEXT_CHARS
+                    || text.chars().any(|ch| ch.is_control() && ch != '\n')
+                {
+                    return Err(ValidationError::InvalidPersistence {
+                        reason: format!(
+                            "string '{key}' {side} text is too long or has control characters"
+                        ),
+                    });
+                }
             }
         }
         if self.items.len() > 128 {

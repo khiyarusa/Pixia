@@ -2,8 +2,6 @@
   import { onMount, untrack, type Component } from 'svelte';
   import Icon from './Icon.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
-  import BehaviourPanel from './BehaviourPanel.svelte';
-  import EnemyPanel from './EnemyPanel.svelte';
 
   type LazyComp = Component<Record<string, unknown>>;
   import {
@@ -92,10 +90,11 @@
     { id: 'enemies', icon: 'enemies' },
     { id: 'story', icon: 'story' },
     { id: 'mobile', icon: 'mobile' },
+    { id: 'locale', icon: 'globe' },
     { id: 'ai', icon: 'ai' },
   ] as const satisfies ReadonlyArray<{
     id: RailSection;
-    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'mobile' | 'ai';
+    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'mobile' | 'globe' | 'ai';
   }>;
 
   type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
@@ -189,6 +188,9 @@
   let StoryPanelComp = $state<LazyComp | null>(null);
   let EffectsPanelComp = $state<LazyComp | null>(null);
   let MobilePanelComp = $state<LazyComp | null>(null);
+  let LocalePanelComp = $state<LazyComp | null>(null);
+  let BehaviourPanelComp = $state<LazyComp | null>(null);
+  let EnemyPanelComp = $state<LazyComp | null>(null);
   let PixelEditorComp = $state<LazyComp | null>(null);
   let RuntimePreviewComp = $state<LazyComp | null>(null);
   let importSeedFiles = $state<File[]>([]);
@@ -703,6 +705,21 @@
     if (lastPanel === 'mobile' && !MobilePanelComp) {
       void import('./MobilePanel.svelte').then((module) => {
         MobilePanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'locale' && !LocalePanelComp) {
+      void import('./LocalePanel.svelte').then((module) => {
+        LocalePanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'behaviour' && !BehaviourPanelComp) {
+      void import('./BehaviourPanel.svelte').then((module) => {
+        BehaviourPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'enemies' && !EnemyPanelComp) {
+      void import('./EnemyPanel.svelte').then((module) => {
+        EnemyPanelComp = module.default as unknown as LazyComp;
       });
     }
   });
@@ -2701,14 +2718,14 @@
           {/if}
         {/if}
       {:else if lastPanel === 'behaviour'}
-        {#if project}
-          <BehaviourPanel
+        {#if project && BehaviourPanelComp}
+          <BehaviourPanelComp
             {lang}
             {project}
             selectedEntityId={selectedEntity?.id ?? null}
             selectedEntityName={selectedEntity?.name ?? null}
             onApply={applyCommands}
-          />
+          ></BehaviourPanelComp>
         {/if}
       {:else if lastPanel === 'ui'}
         {#if project && UiPanelComp}
@@ -2756,9 +2773,13 @@
             onApply={applyCommands}
           ></MobilePanelComp>
         {/if}
+      {:else if lastPanel === 'locale'}
+        {#if project && LocalePanelComp}
+          <LocalePanelComp {lang} {project} onApply={applyCommands}></LocalePanelComp>
+        {/if}
       {:else if lastPanel === 'enemies'}
-        {#if project}
-          <EnemyPanel
+        {#if project && EnemyPanelComp}
+          <EnemyPanelComp
             {lang}
             {project}
             selectedEntityId={selectedEntityAny?.id ?? null}
@@ -2771,7 +2792,7 @@
               selection = [id];
             }}
             onApply={applyCommands}
-          />
+          ></EnemyPanelComp>
         {/if}
       {:else if lastPanel === 'ai'}
         {#if project}

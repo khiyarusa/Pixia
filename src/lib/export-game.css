@@ -1196,3 +1196,7 @@ html[dir='rtl'] .bar span { animation-direction: alternate-reverse; }
 #game-root[data-cb-palette='protanopia'] #game-canvas { filter: saturate(0.82) contrast(1.08) hue-rotate(-10deg); }
 #game-root[data-cb-palette='deuteranopia'] #game-canvas { filter: saturate(0.82) contrast(1.08) hue-rotate(18deg); }
 #game-root[data-cb-palette='tritanopia'] #game-canvas { filter: saturate(0.86) contrast(1.1) hue-rotate(165deg); }
+
+/* Stage 45: per-language font fallback chain (Persian glyphs via Vazirmatn) */
+html[lang='fa'] #game-root { font-family: 'Vazirmatn', 'Inter', system-ui, sans-serif; }
+html[lang='en'] #game-root { font-family: 'Inter', 'Vazirmatn', system-ui, sans-serif; }

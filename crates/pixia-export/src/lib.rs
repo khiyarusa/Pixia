@@ -1016,6 +1016,21 @@ pub fn build_html5_bundle(request: &ExportRequest) -> Result<BuiltBundle, Export
         "languages": ["fa", "en"],
         "icon": request.icon,
         "orientation": project.mobile.orientation.as_str(),
+        "localization": {
+            "languages": ["fa", "en"],
+            "default": "fa",
+            "entries": project.strings.len(),
+            "fontStack": {
+                "fa": "'Vazirmatn','Inter',system-ui,sans-serif",
+                "en": "'Inter','Vazirmatn',system-ui,sans-serif"
+            },
+            "fonts": {
+                "fa": "assets/fonts/Vazirmatn-Variable.woff2",
+                "en": "assets/fonts/Inter-Variable.woff2"
+            },
+            "persianGlyphs": true,
+            "fontNote": "OFL Vazirmatn covers Persian glyphs and stays first in the fa stack; Inter leads en with Vazirmatn fallback."
+        },
         "pwa": { "serviceWorker": "sw.js", "cacheName": cache_name },
         "embedPresets": ["960x540", "1280x720", "854x480"],
         "files": file_infos,
