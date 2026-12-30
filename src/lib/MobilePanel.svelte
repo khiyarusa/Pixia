@@ -18,6 +18,24 @@
   }
 
   let { lang, project, onApply }: Props = $props();
+  const CB_PALETTES = ['default', 'protanopia', 'deuteranopia', 'tritanopia'] as const;
+  type CbPalette = (typeof CB_PALETTES)[number];
+  const CB_LABELS = {
+    fa: { default: 'رنگ عادی', protanopia: 'رنگ سرخ‌کوری', deuteranopia: 'رنگ سبزکوری', tritanopia: 'رنگ آبی‌کوری', title: 'رنگ‌بندی دسترسی' },
+    en: { default: 'Default palette', protanopia: 'Protanopia palette', deuteranopia: 'Deuteranopia palette', tritanopia: 'Tritanopia palette', title: 'Accessible colours' },
+  } as const;
+  function initialPalette(): CbPalette {
+    const attr = document.documentElement.dataset.cbPalette;
+    return attr && (CB_PALETTES as readonly string[]).includes(attr) ? (attr as CbPalette) : 'default';
+  }
+  let cbPalette = $state<CbPalette>(initialPalette());
+  function cyclePalette(): void {
+    const index = CB_PALETTES.indexOf(cbPalette);
+    const next = CB_PALETTES[(index + 1) % CB_PALETTES.length] ?? 'default';
+    cbPalette = next;
+    document.documentElement.dataset.cbPalette = next;
+    try { window.localStorage.setItem('pixia.cbPalette', next); } catch { /* best effort */ }
+  }
   const COPY_LOCAL = {
     fa: {
       orientation: 'جهت صفحه',
@@ -211,6 +229,14 @@
 </script>
 
 <div class="mobile-panel" data-testid="mobile-panel">
+  <section class="card">
+    <h3>{CB_LABELS[lang].title}</h3>
+    <button type="button" class="seg-btn palette-cycle" data-testid="editor-palette" data-palette={cbPalette} aria-label={CB_LABELS[lang][cbPalette]} onclick={cyclePalette}>
+      <Icon name="sparkle" size={14} />
+      <span>{CB_LABELS[lang][cbPalette]}</span>
+    </button>
+  </section>
+
   <section class="card">
     <h3>{copy.orientation}</h3>
     <div class="segmented" role="group" aria-label={copy.orientation}>

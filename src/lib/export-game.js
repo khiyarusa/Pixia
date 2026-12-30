@@ -141,6 +141,86 @@
   var root = document.getElementById('game-root');
   if (!root) return;
 
+  var DEFAULT_A11Y = { reduceFlash: false, reduceShake: false, highContrast: false, largeText: false, captions: false, palette: 'default' };
+  var DEFAULT_KEYS = {
+    left: ['ArrowLeft', 'KeyA'], right: ['ArrowRight', 'KeyD'], up: ['ArrowUp', 'KeyW'], down: ['ArrowDown', 'KeyS'],
+    jump: ['Space', 'KeyZ', 'ArrowUp', 'KeyW'], run: ['ShiftLeft', 'ShiftRight'], dash: ['KeyX', 'KeyC'], fire: ['Space'], interact: ['KeyE'], pause: ['KeyP']
+  };
+  var A11Y_TEXT = {
+    fa: {
+      button: 'دسترسی و کلیدها', title: 'دسترسی و کنترل‌ها', close: 'بستن',
+      reduceFlash: 'کم کردن چشمک و فلش', reduceShake: 'کم کردن لرزش صفحه', highContrast: 'کنتراست بالای نوار بازی',
+      largeText: 'متن بزرگ‌تر', captions: 'زیرنویس صداها', palette: 'رنگ‌های مناسب کوررنگی',
+      palettes: { default: 'عادی', protanopia: 'سرخ‌کوری', deuteranopia: 'سبزکوری', tritanopia: 'آبی‌کوری' },
+      keys: 'تغییر کلیدها', rebind: 'عوض کن', pressKey: 'یک کلید بزن…', reset: 'برگردون به پیش‌فرض',
+      actions: { left: 'چپ', right: 'راست', up: 'بالا', down: 'پایین', jump: 'پرش', run: 'دویدن', dash: 'جهش', fire: 'شلیک', interact: 'گفت‌وگو', pause: 'مکث' },
+      captionPrefix: 'صدا: '
+    },
+    en: {
+      button: 'Accessibility & controls', title: 'Accessibility & controls', close: 'Close',
+      reduceFlash: 'Reduce flash / flicker', reduceShake: 'Reduce screen shake', highContrast: 'High-contrast HUD',
+      largeText: 'Larger text', captions: 'Audio captions', palette: 'Colour-blind safe palette',
+      palettes: { default: 'Default', protanopia: 'Protanopia', deuteranopia: 'Deuteranopia', tritanopia: 'Tritanopia' },
+      keys: 'Remap controls', rebind: 'Rebind', pressKey: 'Press a key…', reset: 'Reset defaults',
+      actions: { left: 'Left', right: 'Right', up: 'Up', down: 'Down', jump: 'Jump', run: 'Run', dash: 'Dash', fire: 'Fire', interact: 'Interact', pause: 'Pause' },
+      captionPrefix: 'Sound: '
+    }
+  };
+  function playerSettingsKey() { return 'pixia.settings.' + (data.projectName || 'Pixia Game'); }
+  var a11ySettings = JSON.parse(JSON.stringify(DEFAULT_A11Y));
+  var keyBindings = JSON.parse(JSON.stringify(DEFAULT_KEYS));
+  (function loadPlayerSettings() {
+    try {
+      var raw = window.localStorage.getItem(playerSettingsKey());
+      if (!raw) return;
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        if (parsed.a11y && typeof parsed.a11y === 'object') {
+          for (var k in DEFAULT_A11Y) {
+            if (Object.prototype.hasOwnProperty.call(parsed.a11y, k)) a11ySettings[k] = parsed.a11y[k];
+          }
+          if (!A11Y_TEXT.fa.palettes[a11ySettings.palette]) a11ySettings.palette = 'default';
+        }
+        if (parsed.keys && typeof parsed.keys === 'object') {
+          for (var action in DEFAULT_KEYS) {
+            if (Array.isArray(parsed.keys[action]) && parsed.keys[action].length > 0) {
+              var clean = parsed.keys[action].filter(function (code) { return typeof code === 'string' && code.length > 0; }).slice(0, 3);
+              if (clean.length > 0) keyBindings[action] = clean;
+            }
+          }
+        }
+      }
+    } catch (e) { /* keep defaults on corrupt local settings */ }
+  })();
+  function savePlayerSettings() {
+    try {
+      window.localStorage.setItem(playerSettingsKey(), JSON.stringify({ a11y: a11ySettings, keys: keyBindings }));
+    } catch (e) { /* storage may be unavailable */ }
+  }
+  function anyBound(action) {
+    var list = keyBindings[action] || [];
+    for (var i = 0; i < list.length; i += 1) if (keys[list[i]]) return true;
+    return false;
+  }
+  function effectiveFxAlpha(alpha) {
+    return a11ySettings.reduceFlash ? Math.min(alpha, 0.12) : alpha;
+  }
+  function applyA11y() {
+    root.classList.toggle('a11y-reduce-flash', !!a11ySettings.reduceFlash);
+    root.classList.toggle('a11y-reduce-shake', !!a11ySettings.reduceShake);
+    root.classList.toggle('a11y-high-contrast', !!a11ySettings.highContrast);
+    root.classList.toggle('a11y-large-text', !!a11ySettings.largeText);
+    root.setAttribute('data-cb-palette', a11ySettings.palette || 'default');
+    root.setAttribute('data-a11y-reduce-flash', a11ySettings.reduceFlash ? 'true' : 'false');
+    root.setAttribute('data-a11y-reduce-shake', a11ySettings.reduceShake ? 'true' : 'false');
+    root.setAttribute('data-a11y-high-contrast', a11ySettings.highContrast ? 'true' : 'false');
+    root.setAttribute('data-a11y-large-text', a11ySettings.largeText ? 'true' : 'false');
+    root.setAttribute('data-a11y-captions', a11ySettings.captions ? 'true' : 'false');
+    if (wasm && wasm.pixia_runtime_set_flash_limiter) wasm.pixia_runtime_set_flash_limiter(a11ySettings.reduceFlash ? 1 : 0);
+  }
+  root.setAttribute('role', 'application');
+  root.setAttribute('aria-label', (data.projectName || 'Pixia Game') + ' — Pixia');
+
   function el(tag, attrs, html) {
     var node = document.createElement(tag);
     if (attrs) {
@@ -158,10 +238,17 @@
   var RESET_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.3-5.7L4 8.6"/><path d="M4 4v4.6h4.6"/></svg>';
   var SPARK_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8L12 2z"/></svg>';
 
-  var canvas = el('canvas', { id: 'game-canvas' });
+  var canvas = el('canvas', { id: 'game-canvas', role: 'img', 'aria-label': (data.projectName || 'Pixia Game') + ' — game canvas' });
   var badge = el('div', { class: 'export-badge', html: '<i></i>Pixia' });
   var langBtn = el('button', { class: 'lang-btn', type: 'button', 'data-testid': 'export-lang' });
   var qualityBtn = el('button', { class: 'lang-btn quality-btn', type: 'button', 'data-testid': 'export-quality' });
+  var A11Y_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+  var a11yBtn = el('button', { class: 'lang-btn a11y-btn', type: 'button', 'data-testid': 'export-a11y' }, A11Y_SVG + '<span></span>');
+  var a11yPanel = el('div', { class: 'a11y-panel', 'data-testid': 'a11y-panel', role: 'dialog' });
+  a11yPanel.style.display = 'none';
+  var captionEl = el('div', { class: 'audio-caption', 'data-testid': 'audio-caption', role: 'status', 'aria-live': 'polite' });
+  captionEl.style.display = 'none';
+  var captionTimer = null;
   var hud = el('div', { class: 'runtime-hud', 'data-testid': 'runtime-hud' });
   var hint = el('div', { class: 'runtime-hint' });
   var creator = el('div', { class: 'creator-corner', html: 'ساختهٔ امین' });
@@ -171,6 +258,9 @@
   root.appendChild(badge);
   root.appendChild(langBtn);
   root.appendChild(qualityBtn);
+  root.appendChild(a11yBtn);
+  root.appendChild(a11yPanel);
+  root.appendChild(captionEl);
   root.appendChild(hud);
   root.appendChild(hint);
   root.appendChild(creator);
@@ -178,7 +268,7 @@
   root.appendChild(uiLayer);
   var storyQuests = el('div', { class: 'export-quests', 'data-testid': 'runtime-quests' });
   var storyPrompt = el('button', { type: 'button', class: 'export-prompt', 'data-testid': 'runtime-interact' });
-  var storyDialogue = el('div', { class: 'export-dialogue', 'data-testid': 'runtime-dialogue' });
+  var storyDialogue = el('div', { class: 'export-dialogue', 'data-testid': 'runtime-dialogue', role: 'log', 'aria-live': 'polite' });
   var storyInventoryBtn = el('button', { type: 'button', class: 'export-inventory-btn', 'data-testid': 'runtime-inventory-toggle' });
   var storyInventory = el('div', { class: 'export-inventory', 'data-testid': 'runtime-inventory' });
   root.appendChild(storyQuests);
@@ -1174,6 +1264,121 @@
     try { window.localStorage.setItem('pixia.quality.' + (data.projectName || 'Pixia Game'), next ? 'low' : 'high'); } catch (e) {}
     applyQuality(next, 'user');
   });
+  var a11yOpen = false;
+  var rebindAction = null;
+  function toggleA11y(open) {
+    a11yOpen = open;
+    a11yPanel.style.display = open ? 'grid' : 'none';
+    if (open) renderA11yPanel();
+    root.setAttribute('data-a11y-panel', open ? 'open' : 'closed');
+  }
+  function showCaption(clip) {
+    if (!clip) return;
+    var t = A11Y_TEXT[lang];
+    captionEl.textContent = t.captionPrefix + clip;
+    captionEl.style.display = 'block';
+    if (captionTimer) clearTimeout(captionTimer);
+    captionTimer = setTimeout(function () { captionEl.style.display = 'none'; captionTimer = null; }, 1400);
+  }
+  function renderA11yPanel() {
+    var t = A11Y_TEXT[lang];
+    a11yPanel.innerHTML = '';
+    a11yPanel.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
+    a11yPanel.setAttribute('aria-label', t.title);
+    var head = el('div', { class: 'a11y-head' });
+    head.appendChild(el('strong', null, t.title));
+    var closeBtn = el('button', { type: 'button', class: 'a11y-close', 'data-testid': 'a11y-close', 'aria-label': t.close }, '×');
+    closeBtn.addEventListener('click', function () { toggleA11y(false); });
+    head.appendChild(closeBtn);
+    a11yPanel.appendChild(head);
+    var toggles = [
+      ['a11y-reduce-flash', 'reduceFlash', t.reduceFlash],
+      ['a11y-reduce-shake', 'reduceShake', t.reduceShake],
+      ['a11y-high-contrast', 'highContrast', t.highContrast],
+      ['a11y-large-text', 'largeText', t.largeText],
+      ['a11y-captions', 'captions', t.captions]
+    ];
+    for (var ti = 0; ti < toggles.length; ti += 1) {
+      (function (entry) {
+        var row = el('label', { class: 'a11y-row' });
+        var input = el('input', { type: 'checkbox', 'data-testid': entry[0] });
+        input.checked = !!a11ySettings[entry[1]];
+        input.addEventListener('change', function () {
+          a11ySettings[entry[1]] = input.checked;
+          savePlayerSettings();
+          applyA11y();
+        });
+        row.appendChild(input);
+        row.appendChild(el('span', null, entry[2]));
+        a11yPanel.appendChild(row);
+      })(toggles[ti]);
+    }
+    var paletteRow = el('label', { class: 'a11y-row a11y-col' });
+    paletteRow.appendChild(el('span', null, t.palette));
+    var select = el('select', { 'data-testid': 'a11y-palette' });
+    ['default', 'protanopia', 'deuteranopia', 'tritanopia'].forEach(function (key) {
+      var option = el('option', { value: key }, t.palettes[key]);
+      if ((a11ySettings.palette || 'default') === key) option.selected = true;
+      select.appendChild(option);
+    });
+    select.addEventListener('change', function () {
+      a11ySettings.palette = select.value;
+      savePlayerSettings();
+      applyA11y();
+    });
+    paletteRow.appendChild(select);
+    a11yPanel.appendChild(paletteRow);
+    a11yPanel.appendChild(el('strong', { class: 'a11y-section' }, t.keys));
+    for (var action in DEFAULT_KEYS) {
+      if (!Object.prototype.hasOwnProperty.call(DEFAULT_KEYS, action)) continue;
+      (function (act) {
+        var row = el('div', { class: 'a11y-key-row' });
+        row.appendChild(el('span', null, t.actions[act] || act));
+        var binding = keyBindings[act] && keyBindings[act][0] ? keyBindings[act][0] : '';
+        var btn = el('button', { type: 'button', class: 'a11y-rebind', 'data-testid': 'rebind-' + act, 'data-binding': binding }, rebindAction === act ? t.pressKey : (t.rebind + ': ' + binding));
+        btn.addEventListener('click', function (event) {
+          event.preventDefault();
+          rebindAction = act;
+          root.setAttribute('data-rebind-action', act);
+          renderA11yPanel();
+        });
+        row.appendChild(btn);
+        a11yPanel.appendChild(row);
+      })(action);
+    }
+    var resetBtn = el('button', { type: 'button', class: 'a11y-reset', 'data-testid': 'a11y-reset' }, t.reset);
+    resetBtn.addEventListener('click', function () {
+      a11ySettings = JSON.parse(JSON.stringify(DEFAULT_A11Y));
+      keyBindings = JSON.parse(JSON.stringify(DEFAULT_KEYS));
+      savePlayerSettings();
+      applyA11y();
+      renderA11yPanel();
+    });
+    a11yPanel.appendChild(resetBtn);
+  }
+  window.addEventListener('keydown', function (event) {
+    if (!rebindAction) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    var action = rebindAction;
+    if (event.code === 'Escape') {
+      rebindAction = null;
+      root.removeAttribute('data-rebind-action');
+      renderA11yPanel();
+      return;
+    }
+    keyBindings[action] = [event.code];
+    rebindAction = null;
+    root.removeAttribute('data-rebind-action');
+    root.setAttribute('data-rebound', action + ':' + event.code);
+    keys = {};
+    savePlayerSettings();
+    renderA11yPanel();
+  }, true);
+  a11yBtn.addEventListener('click', function (event) {
+    event.stopPropagation();
+    toggleA11y(!a11yOpen);
+  });
   function applyLangDom() {
     touchRelabel();
     updatePwaLabel();
@@ -1181,6 +1386,12 @@
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
     langBtn.textContent = tr().lang;
     updateQualityBtn();
+    var a11yLabel = A11Y_TEXT[lang].button;
+    var a11ySpan = a11yBtn.querySelector('span');
+    if (a11ySpan) a11ySpan.textContent = a11yLabel;
+    a11yBtn.setAttribute('aria-label', a11yLabel);
+    a11yBtn.setAttribute('title', a11yLabel);
+    if (a11yOpen) renderA11yPanel();
     hint.textContent = tr().hint;
     hud.setAttribute('dir', lang === 'fa' ? 'rtl' : 'ltr');
     var loadingText = document.querySelector('.loading-text');
@@ -1569,7 +1780,7 @@
           arr[ob] = this.toClipX(rxpb, scale, offsetX); arr[ob + 1] = this.toClipY(rypb, scale, offsetY);
           arr[ob + 2] = 0; arr[ob + 3] = 0;
           arr[ob + 4] = this.engineFx[fxOff + 1] || 1; arr[ob + 5] = this.engineFx[fxOff + 2] || 1; arr[ob + 6] = this.engineFx[fxOff + 3] || 1;
-          arr[ob + 7] = -fxAlpha;
+          arr[ob + 7] = -effectiveFxAlpha(fxAlpha);
           vc += 1;
         }
       }
@@ -1683,7 +1894,7 @@
       if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
       ctx.drawImage(this.atlas, rx, v.rect.y, fw, v.rect.height, (-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
       if (fxAlpha2 > 0.001) {
-        ctx.globalAlpha = fxAlpha2;
+        ctx.globalAlpha = effectiveFxAlpha(fxAlpha2);
         ctx.fillStyle = 'rgb(' + Math.round((this.engineFx[fxOff2 + 1] || 1) * 255) + ',' + Math.round((this.engineFx[fxOff2 + 2] || 1) * 255) + ',' + Math.round((this.engineFx[fxOff2 + 3] || 1) * 255) + ')';
         ctx.fillRect((-w * scale) / 2, (-h * scale) / 2, w * scale, h * scale);
       }
@@ -1802,6 +2013,7 @@
     }
     var resolvedQuality = resolveInitialQuality();
     applyQuality(resolvedQuality.low, resolvedQuality.source);
+    applyA11y();
     statePtr = wasm.pixia_runtime_state_ptr();
     stateLen = wasm.pixia_runtime_state_len();
     stateView = null;
@@ -2184,7 +2396,10 @@
         var kind = wasm.pixia_runtime_last_sound_kind ? wasm.pixia_runtime_last_sound_kind() : 0;
         if (clip) {
           if (kind === 1) audioPlayMusic(clip, wasm.pixia_runtime_last_sound_crossfade());
-          else audioPlaySfx(clip, wasm.pixia_runtime_last_sound_volume(), wasm.pixia_runtime_last_sound_pan(), 'sfx');
+          else {
+            audioPlaySfx(clip, wasm.pixia_runtime_last_sound_volume(), wasm.pixia_runtime_last_sound_pan(), 'sfx');
+            if (a11ySettings.captions) showCaption(clip);
+          }
         }
       }
     }
@@ -2374,13 +2589,13 @@
   }
   function inputMask() {
     var mask = 0;
-    if (keys.ArrowLeft || keys.KeyA) mask |= 1;
-    if (keys.ArrowRight || keys.KeyD) mask |= 2;
-    if (keys.ArrowUp || keys.KeyW) mask |= 4;
-    if (keys.ArrowDown || keys.KeyS) mask |= 8;
-    if (keys.Space || keys.KeyZ || keys.ArrowUp || keys.KeyW) mask |= 16;
-    if (keys.ShiftLeft || keys.ShiftRight) mask |= 32;
-    if (keys.KeyX || keys.KeyC) mask |= 64;
+    if (anyBound('left') || padMoveX < -0.35) mask |= 1;
+    if (anyBound('right') || padMoveX > 0.35) mask |= 2;
+    if (anyBound('up') || padMoveY < -0.35) mask |= 4;
+    if (anyBound('down') || padMoveY > 0.35) mask |= 8;
+    if (anyBound('jump') || anyBound('up') || padJump) mask |= 16;
+    if (anyBound('run')) mask |= 32;
+    if (anyBound('dash') || padDash) mask |= 64;
     if (touchState.moveX < -0.3) mask |= 1;
     if (touchState.moveX > 0.3) mask |= 2;
     if (touchState.moveY < -0.3) mask |= 4;
@@ -2389,10 +2604,15 @@
     if (touchState.actions.dash) mask |= 64;
     return mask;
   }
-  var GAME_CODES = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyZ: 1, Space: 1, ShiftLeft: 1, ShiftRight: 1, KeyX: 1, KeyC: 1 };
+  function isGameCode(code) {
+    for (var action in keyBindings) {
+      if (keyBindings[action] && keyBindings[action].indexOf(code) >= 0) return true;
+    }
+    return false;
+  }
   window.addEventListener('keydown', function (e) {
-    if (GAME_CODES[e.code]) { keys[e.code] = true; if (state === 'play') e.preventDefault(); }
-    if (e.code === 'Space') { keyFire = true; syncShooterFire(); }
+    if (isGameCode(e.code)) { keys[e.code] = true; if (state === 'play') e.preventDefault(); }
+    if (e.code === 'Space' || (keyBindings.fire && keyBindings.fire.indexOf(e.code) >= 0)) { keyFire = true; syncShooterFire(); }
     if (state === 'play' && wasm) {
       if (e.code === 'KeyI') {
         e.preventDefault();
@@ -2440,11 +2660,12 @@
     }
   });
   window.addEventListener('keyup', function (e) {
-    if (GAME_CODES[e.code]) keys[e.code] = false;
-    if (e.code === 'Space') { keyFire = false; syncShooterFire(); }
+    if (isGameCode(e.code)) keys[e.code] = false;
+    if (e.code === 'Space' || (keyBindings.fire && keyBindings.fire.indexOf(e.code) >= 0)) { keyFire = false; syncShooterFire(); }
   });
-  window.addEventListener('blur', function () { keys = {}; pointerDown = false; keyFire = false; padFire = false; syncShooterFire(); });
+  window.addEventListener('blur', function () { keys = {}; pointerDown = false; keyFire = false; padFire = false; padMoveX = 0; padMoveY = 0; padJump = false; padDash = false; syncShooterFire(); });
   var pointerDown = false, keyFire = false, padFire = false;
+  var padMoveX = 0, padMoveY = 0, padJump = false, padDash = false, padPausePrev = false, padInteractPrev = false;
   function syncShooterFire() {
     if (wasm && wasm.pixia_runtime_set_fire) wasm.pixia_runtime_set_fire(pointerDown || keyFire || padFire || !!touchState.actions.fire ? 1 : 0);
   }
@@ -2500,6 +2721,21 @@
     var trigger = pad.buttons[7];
     var fire = !!((trigger && trigger.value > 0.25) || (trigger && trigger.pressed) || (pad.buttons[5] && pad.buttons[5].pressed));
     if (fire !== padFire) { padFire = fire; syncShooterFire(); }
+    var lx = pad.axes[0] || 0;
+    var ly = pad.axes[1] || 0;
+    padMoveX = Math.abs(lx) > 0.35 ? lx : ((pad.buttons[15] && pad.buttons[15].pressed) ? 1 : ((pad.buttons[14] && pad.buttons[14].pressed) ? -1 : 0));
+    padMoveY = Math.abs(ly) > 0.35 ? ly : ((pad.buttons[13] && pad.buttons[13].pressed) ? 1 : ((pad.buttons[12] && pad.buttons[12].pressed) ? -1 : 0));
+    padJump = !!(pad.buttons[0] && pad.buttons[0].pressed);
+    padDash = !!((pad.buttons[2] && pad.buttons[2].pressed) || (pad.buttons[1] && pad.buttons[1].pressed));
+    var pauseNow = !!(pad.buttons[9] && pad.buttons[9].pressed);
+    if (pauseNow && !padPausePrev && state === 'play' && wasm && wasm.pixia_runtime_toggle_pause) { wasm.pixia_runtime_toggle_pause(); uiSync(); }
+    padPausePrev = pauseNow;
+    var interactNow = !!(pad.buttons[3] && pad.buttons[3].pressed);
+    if (interactNow && !padInteractPrev && state === 'play') {
+      if (storyState.dialogue) { if (!(storyState.dialogue.choices || []).length) storyAdvance(); else if (!storyTypedDone) { storyTyped = storyDialogueFull.length; storyTypedDone = true; clearStoryTyping(); renderStory(true); } }
+      else storyInteract();
+    }
+    padInteractPrev = interactNow;
   }, 120);
   window.addEventListener('resize', function () {
     if (renderer) syncSize();
@@ -2526,6 +2762,7 @@
     root.setAttribute('data-variables', vars.join(','));
     root.setAttribute('data-goal', goal ? 'true' : 'false');
     root.setAttribute('data-tick', String(Math.round(wasm.pixia_runtime_tick_count())));
+    root.setAttribute('data-input-mask', String(inputMask()));
   }
   function updateStats() {
     var vc = wasm.pixia_runtime_variable_count();
@@ -3232,6 +3469,7 @@
       uiSync();
       uiLayout();
       ensurePwaButton();
+      applyA11y();
       initTouchControls();
       updateStats();
     } catch (err) {

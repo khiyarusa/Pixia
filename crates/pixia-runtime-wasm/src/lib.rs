@@ -262,6 +262,12 @@ pub extern "C" fn pixia_runtime_set_quality(low: u32) {
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]
+pub extern "C" fn pixia_runtime_set_flash_limiter(limit: u32) {
+    with_engine(|| (), |engine| engine.set_flash_limiter(limit != 0));
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
 pub extern "C" fn pixia_runtime_hit_stop_ticks() -> u32 {
     with_engine(|| 0, |engine| engine.hit_stop_ticks())
 }

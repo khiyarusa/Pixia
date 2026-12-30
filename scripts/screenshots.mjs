@@ -7198,6 +7198,245 @@ game.on('start', (ctx: EventCtx): void => {
     await qualityCtx.close();
   }
 
+
+  // ---- Stage 44: accessibility, remapping, gamepad, colour-blind palettes ----
+  {
+    const a11yCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const a11yPage = await a11yCtx.newPage();
+    a11yPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`a11y44: ${msg.text()}`);
+    });
+    a11yPage.on('pageerror', (err) => errors.push(`a11y44: ${err.message}`));
+    await a11yPage.goto('file:///tmp/opencode/pixia-export-stage08/index.html', { waitUntil: 'load' });
+    await a11yPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const a11yAttrs = await a11yPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      const canvas = document.getElementById('game-canvas');
+      return {
+        role: root?.getAttribute('role'),
+        aria: root?.getAttribute('aria-label'),
+        canvasLabel: canvas?.getAttribute('aria-label'),
+        button: Boolean(document.querySelector('[data-testid="export-a11y"]')),
+      };
+    });
+    check(a11yAttrs.role === 'application' && /Pixia/.test(a11yAttrs.aria ?? '') && /canvas/.test(a11yAttrs.canvasLabel ?? ''), 'exported shell has screen-reader role/labels for app + canvas');
+    check(a11yAttrs.button, 'exported game menu exposes accessibility & controls button');
+    await a11yPage.locator('[data-testid="export-a11y"]').click();
+    await a11yPage.waitForSelector('[data-testid="a11y-panel"]');
+    await waitForPaint(a11yPage);
+    await a11yPage.locator('[data-testid="a11y-reduce-flash"]').check();
+    await a11yPage.locator('[data-testid="a11y-reduce-shake"]').check();
+    await a11yPage.locator('[data-testid="a11y-high-contrast"]').check();
+    await a11yPage.locator('[data-testid="a11y-large-text"]').check();
+    await a11yPage.locator('[data-testid="a11y-captions"]').check();
+    await a11yPage.locator('[data-testid="a11y-palette"]').selectOption('deuteranopia');
+    await waitForPaint(a11yPage);
+    const a11yOn = await a11yPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      let stored = {};
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i) ?? '';
+        if (key.startsWith('pixia.settings.')) {
+          try { stored = JSON.parse(window.localStorage.getItem(key) ?? '{}'); } catch { stored = {}; }
+        }
+      }
+      return {
+        flash: root?.getAttribute('data-a11y-reduce-flash'),
+        shake: root?.getAttribute('data-a11y-reduce-shake'),
+        contrast: root?.getAttribute('data-a11y-high-contrast'),
+        large: root?.getAttribute('data-a11y-large-text'),
+        captions: root?.getAttribute('data-a11y-captions'),
+        palette: root?.getAttribute('data-cb-palette'),
+        hcClass: root?.classList.contains('a11y-high-contrast'),
+        stored: stored.a11y?.palette,
+        panelText: document.querySelector('[data-testid="a11y-panel"]')?.textContent ?? '',
+      };
+    });
+    check(
+      a11yOn.flash === 'true' && a11yOn.shake === 'true' && a11yOn.contrast === 'true' && a11yOn.large === 'true' && a11yOn.captions === 'true',
+      'accessibility toggles apply reduce-flash/shake, high-contrast HUD, larger text and captions',
+    );
+    check(a11yOn.palette === 'deuteranopia' && a11yOn.hcClass && a11yOn.stored === 'deuteranopia', 'colour-blind palette applies and persists per game');
+    check(/دسترسی و کنترل‌ها/.test(a11yOn.panelText) && /رنگ‌های مناسب/.test(a11yOn.panelText), 'accessibility panel is localized fa with colour-blind options');
+    captureAndCompare('a11y-fa-1280x800.png', await a11yPage.screenshot());
+
+    // Key remap: Left -> KeyJ, persisted, and drives real gameplay input.
+    await a11yPage.locator('[data-testid="rebind-left"]').click();
+    await a11yPage.keyboard.press('KeyJ');
+    await a11yPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-rebound') === 'left:KeyJ',
+    );
+    const rebound = await a11yPage.evaluate(() => {
+      let stored = {};
+      for (let i = 0; i < window.localStorage.length; i += 1) {
+        const key = window.localStorage.key(i) ?? '';
+        if (key.startsWith('pixia.settings.')) {
+          try { stored = JSON.parse(window.localStorage.getItem(key) ?? '{}'); } catch { stored = {}; }
+        }
+      }
+      return { left: stored.keys?.left?.[0], btn: document.querySelector('[data-testid="rebind-left"]')?.getAttribute('data-binding') };
+    });
+    check(rebound.left === 'KeyJ' && rebound.btn === 'KeyJ', 'control remap updates key binding and saves per game');
+    await a11yPage.locator('[data-testid="export-lang"]').click();
+    await a11yPage.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(a11yPage);
+    const a11yEn = await a11yPage.evaluate(() => document.querySelector('[data-testid="a11y-panel"]')?.textContent ?? '');
+    check(/Accessibility & controls/.test(a11yEn) && /Colour-blind safe palette/.test(a11yEn) && /Remap controls/.test(a11yEn), 'accessibility panel is localized en');
+    captureAndCompare('a11y-en-1280x800.png', await a11yPage.screenshot());
+    await a11yPage.locator('[data-testid="a11y-close"]').click();
+    await a11yPage.reload({ waitUntil: 'load' });
+    await a11yPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    const persisted = await a11yPage.evaluate(() => {
+      const root = document.getElementById('game-root');
+      return { palette: root?.getAttribute('data-cb-palette'), flash: root?.getAttribute('data-a11y-reduce-flash') };
+    });
+    check(persisted.palette === 'deuteranopia' && persisted.flash === 'true', 'accessibility settings persist across reload');
+    await a11yPage.locator('[data-testid="runtime-start"]').click();
+    await a11yPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
+    );
+    await a11yPage.keyboard.down('KeyJ');
+    await a11yPage.waitForFunction(
+      () => (Number(document.getElementById('game-root')?.getAttribute('data-input-mask') ?? '0') & 1) === 1,
+      undefined,
+      { timeout: 4000 },
+    );
+    const remapPlay = await a11yPage.evaluate(() => ({
+      mask: Number(document.getElementById('game-root')?.getAttribute('data-input-mask') ?? '0'),
+      caption: Boolean(document.querySelector('[data-testid="audio-caption"]')),
+    }));
+    check((remapPlay.mask & 1) === 1, `remapped KeyJ drives real gameplay input (mask ${remapPlay.mask})`);
+    await a11yPage.keyboard.up('KeyJ');
+    await a11yPage.keyboard.down('Space');
+    await a11yPage.waitForTimeout(340);
+    await a11yPage.keyboard.up('Space');
+    const captionShown = await a11yPage.evaluate(() => {
+      const el = document.querySelector('[data-testid="audio-caption"]');
+      return { exists: !!el, visible: el ? window.getComputedStyle(el).display !== 'none' : false, text: el?.textContent ?? '' };
+    });
+    check(captionShown.exists && captionShown.visible && captionShown.text.length > 0, `audio captions show live sound names (${captionShown.text})`);
+    await a11yCtx.close();
+
+    // Gamepad-only menu -> game loop with a simulated standard pad.
+    const padCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    await padCtx.addInitScript(() => {
+      const pad = {
+        id: 'Pixia Test Pad', index: 0, connected: true, mapping: 'standard', timestamp: 0,
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+      };
+      window.__fakePad = pad;
+      navigator.getGamepads = () => [pad];
+    });
+    const padPage = await padCtx.newPage();
+    padPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`pad44: ${msg.text()}`);
+    });
+    padPage.on('pageerror', (err) => errors.push(`pad44: ${err.message}`));
+    await padPage.goto('file:///tmp/opencode/pixia-export-stage08/index.html?lang=en', { waitUntil: 'load' });
+    await padPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-export-ready') === 'true',
+      undefined,
+      { timeout: 20000 },
+    );
+    await padPage.waitForTimeout(300);
+    await padPage.evaluate(() => {
+      window.__fakePad.buttons[0].pressed = true;
+      window.__fakePad.buttons[0].value = 1;
+    });
+    await padPage.waitForTimeout(260);
+    await padPage.evaluate(() => {
+      window.__fakePad.buttons[0].pressed = false;
+      window.__fakePad.buttons[0].value = 0;
+    });
+    await padPage.waitForFunction(
+      () => document.getElementById('game-root')?.getAttribute('data-started') === 'true',
+      undefined,
+      { timeout: 5000 },
+    );
+    await padPage.evaluate(() => {
+      window.__fakePad.axes[0] = 1;
+      window.__fakePad.buttons[0].pressed = true;
+      window.__fakePad.buttons[0].value = 1;
+    });
+    await padPage.waitForFunction(
+      () => {
+        const mask = Number(document.getElementById('game-root')?.getAttribute('data-input-mask') ?? '0');
+        return (mask & 2) === 2 && (mask & 16) === 16;
+      },
+      undefined,
+      { timeout: 5000 },
+    );
+    const padInfo = await padPage.evaluate(() => ({
+      started: document.getElementById('game-root')?.getAttribute('data-started'),
+      mask: Number(document.getElementById('game-root')?.getAttribute('data-input-mask') ?? '0'),
+    }));
+    check(padInfo.started === 'true' && (padInfo.mask & 2) === 2 && (padInfo.mask & 16) === 16, `gamepad-only menu start + move+jump works (mask ${padInfo.mask})`);
+    await padPage.evaluate(() => {
+      window.__fakePad.axes[0] = 0;
+      window.__fakePad.buttons[0].pressed = false;
+      window.__fakePad.buttons[0].value = 0;
+    });
+    await padCtx.close();
+
+    // Editor colour-blind palette options + contrast check.
+    const palCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const palPage = await palCtx.newPage();
+    palPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`palette44: ${msg.text()}`);
+    });
+    palPage.on('pageerror', (err) => errors.push(`palette44: ${err.message}`));
+    await palPage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(palPage);
+    await openEditorFromHome(palPage, 'template', 12);
+    await palPage.locator('[data-section="mobile"]').click();
+    await palPage.waitForSelector('[data-testid="mobile-panel"]');
+    const basePalette = await palPage.evaluate(() => ({
+      palette: document.documentElement.dataset.cbPalette ?? 'default',
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+      bodyColor: getComputedStyle(document.body).color,
+      bodyBg: getComputedStyle(document.body).backgroundColor,
+    }));
+    const parseRgb = (text) => (text.match(/\d+/g) ?? []).slice(0, 3).map(Number);
+    const contrastRatio = (a, b) => {
+      const lum = ([r, g, b]) => {
+        const norm = [r, g, b].map((v) => {
+          const c = v / 255;
+          return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+        });
+        return 0.2126 * norm[0] + 0.7152 * norm[1] + 0.0722 * norm[2];
+      };
+      const la = lum(parseRgb(a));
+      const lb = lum(parseRgb(b));
+      return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    };
+    check(contrastRatio(basePalette.bodyColor, basePalette.bodyBg) >= 4.5, 'editor body text contrast passes WCAG AA (>=4.5)');
+    await palPage.locator('[data-testid="editor-palette"]').click();
+    await palPage.waitForFunction(() => document.documentElement.dataset.cbPalette === 'protanopia');
+    const cbPalette = await palPage.evaluate(() => ({
+      palette: document.documentElement.dataset.cbPalette,
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
+      stored: window.localStorage.getItem('pixia.cbPalette'),
+      label: document.querySelector('[data-testid="editor-palette"]')?.textContent?.trim(),
+    }));
+    check(cbPalette.palette === 'protanopia' && cbPalette.accent !== basePalette.accent && cbPalette.stored === 'protanopia', 'editor colour-blind palette cycles token set and persists');
+    await waitForPaint(palPage);
+    captureAndCompare('palette-fa-1280x800.png', await palPage.screenshot());
+    await palPage.locator('[data-testid="editor-lang-btn"]').click();
+    await palPage.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(palPage);
+    captureAndCompare('palette-en-1280x800.png', await palPage.screenshot());
+    await palCtx.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

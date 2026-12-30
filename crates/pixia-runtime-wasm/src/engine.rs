@@ -1095,6 +1095,8 @@ pub struct RuntimeEngine {
     weather_accum: f32,
     fx_rng: u64,
     particle_quality_low: bool,
+    flash_limiter: bool,
+    flash_recent: Vec<(Id, u64)>,
     hit_stop_ticks: u32,
     flash_runtime: Vec<FlashRuntime>,
     opacity_tweens: Vec<OpacityTweenRuntime>,
@@ -1353,6 +1355,8 @@ impl RuntimeEngine {
             weather_accum: 0.0,
             fx_rng: seed ^ 0x5041_5254_4943_4c45,
             particle_quality_low: false,
+            flash_limiter: false,
+            flash_recent: Vec::new(),
             hit_stop_ticks: 0,
             flash_runtime: Vec::new(),
             opacity_tweens: Vec::new(),
@@ -3090,6 +3094,7 @@ impl RuntimeEngine {
         self.particle_count = 0;
         self.weather_accum = 0.0;
         self.flash_runtime.clear();
+        self.flash_recent.clear();
         self.opacity_tweens.clear();
         self.scale_tweens.clear();
         self.squash_runtime.clear();
@@ -3383,8 +3388,11 @@ impl RuntimeEngine {
         }
         for flash in &self.flash_runtime {
             if let Some(index) = self.fx_index(flash.entity) {
-                let alpha =
+                let mut alpha =
                     0.85 * (flash.remaining as f32 / flash.total.max(1) as f32).clamp(0.0, 1.0);
+                if self.flash_limiter {
+                    alpha = alpha.min(0.32);
+                }
                 let o = index * FX_STRIDE;
                 self.entity_fx[o + 1] = flash.color[0];
                 self.entity_fx[o + 2] = flash.color[1];
@@ -3543,6 +3551,10 @@ impl RuntimeEngine {
 
     pub fn set_particle_quality(&mut self, low: bool) {
         self.particle_quality_low = low;
+    }
+
+    pub fn set_flash_limiter(&mut self, on: bool) {
+        self.flash_limiter = on;
     }
 
     pub fn hit_stop_ticks(&self) -> u32 {
@@ -5268,6 +5280,18 @@ impl RuntimeEngine {
                 }
                 let rgb = hex_rgb(color);
                 let total = (*duration_ticks).max(1);
+                if self.flash_limiter {
+                    // Photosensitivity guard: at most ~2 flashes per second per
+                    // entity and dimmer pulse (visual FX only, never simulation).
+                    let now = self.tick_count();
+                    if let Some(&(_, last)) = self.flash_recent.iter().find(|(e, _)| *e == id) {
+                        if now.saturating_sub(last) < 30 {
+                            return;
+                        }
+                    }
+                    self.flash_recent.retain(|(e, _)| *e != id);
+                    self.flash_recent.push((id, now));
+                }
                 self.flash_runtime.retain(|flash| flash.entity != id);
                 self.flash_runtime.push(FlashRuntime {
                     entity: id,

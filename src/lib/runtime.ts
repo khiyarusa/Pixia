@@ -204,6 +204,7 @@ interface RuntimeWasmExports {
   pixia_runtime_fx_count?: () => number;
   pixia_runtime_fx_stride?: () => number;
   pixia_runtime_set_quality?: (low: number) => void;
+  pixia_runtime_set_flash_limiter?: (limit: number) => void;
   pixia_runtime_hit_stop_ticks?: () => number;
   pixia_runtime_goal_reached: () => number;
   pixia_runtime_sound_serial: () => number;
@@ -348,6 +349,7 @@ export interface RuntimeEngine {
   fxCount(): number;
   fxFloats(): Float32Array;
   setQuality(low: boolean): void;
+  setFlashLimiter(on: boolean): void;
   hitStopTicks(): number;
   step(): number;
   tickCount(): number;
@@ -508,6 +510,11 @@ export async function compileRuntime(
     fxFloats,
     setQuality: (low: boolean) => {
       if (wasm.pixia_runtime_set_quality) wasm.pixia_runtime_set_quality(low ? 1 : 0);
+    },
+    setFlashLimiter: (on: boolean) => {
+      if (wasm.pixia_runtime_set_flash_limiter) {
+        wasm.pixia_runtime_set_flash_limiter(on ? 1 : 0);
+      }
     },
     hitStopTicks: () =>
       wasm.pixia_runtime_hit_stop_ticks ? wasm.pixia_runtime_hit_stop_ticks() : 0,
@@ -722,6 +729,13 @@ export function runtimeControlMask(codes: ReadonlySet<string>): number {
   }
   if (codes.has('ShiftLeft') || codes.has('ShiftRight')) mask |= ACTION_RUN;
   if (codes.has('KeyX') || codes.has('KeyC')) mask |= ACTION_DASH;
+  if (codes.has('PadLeft')) mask |= ACTION_LEFT;
+  if (codes.has('PadRight')) mask |= ACTION_RIGHT;
+  if (codes.has('PadUp')) mask |= ACTION_UP;
+  if (codes.has('PadDown')) mask |= ACTION_DOWN;
+  if (codes.has('PadJump')) mask |= ACTION_JUMP;
+  if (codes.has('PadDash')) mask |= ACTION_DASH;
+  if (codes.has('PadRun')) mask |= ACTION_RUN;
   return mask;
 }
 
@@ -1834,6 +1848,28 @@ export class RuntimeShell {
       this.padFire = fire;
       this.syncFire();
     }
+    const axisX = pad.axes[0] ?? 0;
+    const axisY = pad.axes[1] ?? 0;
+    const padStates: Array<[string, boolean]> = [
+      ['PadLeft', axisX < -0.35 || Boolean(pad.buttons[14]?.pressed)],
+      ['PadRight', axisX > 0.35 || Boolean(pad.buttons[15]?.pressed)],
+      ['PadUp', axisY < -0.35 || Boolean(pad.buttons[12]?.pressed)],
+      ['PadDown', axisY > 0.35 || Boolean(pad.buttons[13]?.pressed)],
+      ['PadJump', Boolean(pad.buttons[0]?.pressed)],
+      ['PadDash', Boolean(pad.buttons[2]?.pressed) || Boolean(pad.buttons[1]?.pressed)],
+      ['PadRun', Boolean(pad.buttons[4]?.pressed) || Boolean(pad.buttons[6]?.pressed)],
+    ];
+    let changed = false;
+    for (const [code, active] of padStates) {
+      if (active && !this.keys.has(code)) {
+        this.keys.add(code);
+        changed = true;
+      } else if (!active && this.keys.has(code)) {
+        this.keys.delete(code);
+        changed = true;
+      }
+    }
+    if (changed) this.engine.setInput(runtimeControlMask(this.keys));
   }
 
   private pointerWorld(event: PointerEvent): [number, number] | null {
@@ -2396,6 +2432,10 @@ export class RuntimeShell {
 
   setQuality(low: boolean): void {
     this.engine.setQuality(low);
+  }
+
+  setFlashLimiter(on: boolean): void {
+    this.engine.setFlashLimiter(on);
   }
 
   start(): void {

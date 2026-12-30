@@ -3,8 +3,41 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 44 — Accessibility and input depth (2026-12-30)
+
+- Exported game accessibility & controls panel (fa/en, real SVG button in the
+  game menu): reduce flash/flicker, reduce screen shake, high-contrast HUD,
+  larger text, audio captions, colour-blind safe palette (default/protanopia/
+  deuteranopia/tritanopia), and remappable keys for left/right/up/down/jump/
+  run/dash/fire/interact/pause with press-a-key listening mode and reset;
+  settings persist per game in localStorage (`pixia.settings.<game>`) with
+  sane defaults; root role/aria-label, canvas aria label, dialogue aria-live
+  log, screen-reader labels on menu widgets.
+- Photosensitivity flash limiter in Rust runtime (`set_flash_limiter` ABI
+  `pixia_runtime_set_flash_limiter`): caps flash alpha to 0.32 and enforces
+  ~2 flashes/sec cooldown per entity; exported shell also clamps visual fx
+  alpha to 0.12 and drives the limiter from the reduce-flash toggle; Rust
+  playtest proves 90 ticks identical simulation hash with limiter on/off.
+- Gamepad depth: exported shell maps standard pad left stick + dpad to
+  movement, A jump, B/X dash, Start pause, Y interact, right stick aim +
+  triggers fire, with menu dpad/A navigation; editor RuntimePreview gamepad
+  also drives movement/jump/dash via shared pad codes. Audio captions show
+  live SFX names when enabled.
+- Editor: colour-blind token presets (`html[data-cb-palette]` Okabe-Ito
+  inspired --accent/--good/--bad/--info/--ai) selectable from the lazy Mobile
+  panel and applied on boot from localStorage; WCAG AA body text contrast
+  checked (>=4.5).
+- Tests/evidence: Playwright stage 44 checks shell aria labels, accessibility
+  toggles + persistence across reload, palette, key remap saving + driving
+  real gameplay input (KeyJ -> input mask bit 1), audio caption from real
+  jump SFX, gamepad-only menu start + move+jump mask, editor palette cycling
+  + contrast; screenshots `a11y-{fa,en}-1280x800.png`,
+  `palette-{fa,en}-1280x800.png`; Rust effects playtest 7/7; full goldens suite
+  clean; budgets OK (largest JS 119.9 KB gzip, dist 4.96 MB).
+
 ## Stage 43 — Performance optimizer: atlases, compression, tiers (2026-12-30)
 
+- Code commits `d5b78dc` + fix `4194592`; CI run `52830351737` green (docs, rust fmt/clippy/tests/benches + WASM freshness, frontend build/budgets/Playwright goldens, android-matrix, desktop matrices).
 - Rust image pipeline (`pixia-export`): lossless WebP encoder (`image` crate
   `webp` feature, pinned in docs/08) automatically encodes the packed atlas
   alongside PNG and ships the smaller one (`assets/atlas.webp` for templates,
@@ -1674,7 +1707,7 @@ here (+ screenshots for visual stages). Newest first.
 | 41 Android export | done | commit `b562c4e`, CI run pending; IR v18 MobileSettings+touchControls + SetMobileSettings/SetTouchControls undoable commands/migration; Mobile rail panel draggable layout fa/en; Android export = byte-identical HTML5 core + Tauri 2 mobile wrapper + orientation manifest + unsigned report/README fa/en; runtime virtual joystick/buttons multi-touch + safe-area + low-tier default; android-matrix CI + headless touch smoke; mobile/export-android fa/en screenshots; no signed APK on moz2 documented |
 | 42 PWA, itch.io package, single-file HTML | done | commit `6e9f1db`, CI run pending; real game PWA manifest+icons+hashed-cache sw.js offline reload playtest, install prompt menu fa/en, itch root zip+embed.html+ITCH fa/en Butler/presets, OpenGraph share metadata, single-file download <=8MB + warning/determinism/file:// boot, Rust+Playwright checks, pwa/export-share fa/en screenshots |
 | 43 Performance optimizer | done | commit `bc45f44`, CI run pending; WebP lossless atlas auto-encode + unused-sprite skip + trim + efficiency/audio tier optimizer report, ExportDialog report card fa/en with one-click Command Bus low-tier fix, exported auto-tier detection + in-game/URL override, RuntimePreview weak-PC low-tier toggle + badge, tier-identical simulation hash test, criterion optimizer bench, optimizer/weak-pc fa/en screenshots |
-| 44 Accessibility and input depth | partial | existing remap/gamepad/touch/reduced-motion foundations; colour-blind palettes/larger text UI not added this run |
+| 44 Accessibility and input depth | done | commit `183af21`, CI run pending; exported a11y panel fa/en reduce-flash/shake + high-contrast + large-text + audio captions + colour-blind palettes + key remap persisted per game, Rust flash limiter ABI with sim-hash test, gamepad menu+move/jump/dash in shell+preview, editor colour-blind token palettes + WCAG contrast check, Playwright a11y/gamepad/remap/caption tests, a11y/palette fa/en screenshots |
 | 45 Game localization system | partial | existing fa/en UI + RTL runtime; string table editor/subsetting not added this run |
 | 46 Local multiplayer and leaderboards | not started | out of remaining session scope |
 | 47 Modding and plugin API | not started | out of remaining session scope |

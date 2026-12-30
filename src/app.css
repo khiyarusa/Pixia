@@ -350,3 +350,29 @@ textarea:focus-visible {
 }
 
 .gui-text-widget[data-testid="audio-start-hint"] { color: #8fe3ff; font-weight: 700; }
+
+/* Stage 44: colour-blind safe editor palettes (Okabe-Ito-inspired tokens) */
+html[data-cb-palette='protanopia'] {
+  --accent: #56b4e9;
+  --accent-ink: #041826;
+  --good: #009e73;
+  --bad: #d55e00;
+  --info: #0072b2;
+  --ai: #cc79a7;
+}
+html[data-cb-palette='deuteranopia'] {
+  --accent: #f0e442;
+  --accent-ink: #1f1c00;
+  --good: #0072b2;
+  --bad: #d55e00;
+  --info: #56b4e9;
+  --ai: #cc79a7;
+}
+html[data-cb-palette='tritanopia'] {
+  --accent: #e69f00;
+  --accent-ink: #1c1200;
+  --good: #009e73;
+  --bad: #cc79a7;
+  --info: #0072b2;
+  --ai: #f0e442;
+}
