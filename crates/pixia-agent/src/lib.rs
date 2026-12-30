@@ -333,6 +333,11 @@ pub const TOOL_CATALOGUE: &[(&str, ToolClass, &str)] = &[
         ToolClass::Mutate,
         "append a project memory note",
     ),
+    (
+        "draft_pixel_art",
+        ToolClass::Confirm,
+        "palette-matched pixel-art draft preview",
+    ),
     ("delete_entity", ToolClass::Confirm, "preview required"),
     ("delete_scene", ToolClass::Confirm, "preview required"),
     ("edit_code", ToolClass::Confirm, "diff preview required"),
@@ -394,6 +399,7 @@ fn tool_description_fa(name: &str) -> &'static str {
         "replace_asset" => "عوض کردن دارایی اسپرایت‌ها در کل پروژه",
         "retune_feel" => "تنظیم یک‌بارهٔ حس حرکت همهٔ قهرمان‌ها",
         "remember_note" => "ثبت یادداشت کوتاه در حافظهٔ پروژه",
+        "draft_pixel_art" => "طراحی پیش‌نویس پیکسل‌آرت هم‌رنگ با تأیید کاربر",
         "delete_entity" => "حذف موجودیت (با پیش‌نمایش و تأیید)",
         "delete_scene" => "حذف صحنه (با پیش‌نمایش و تأیید)",
         "edit_code" => "ویرایش کد مستقیم رفتار (با پیش‌نمایش تفاوت)",
@@ -415,6 +421,7 @@ fn tool_input_schema(name: &str) -> serde_json::Value {
         "replace_asset" => vec!["asset"],
         "retune_feel" => vec![],
         "remember_note" => vec!["note"],
+        "draft_pixel_art" => vec!["prompt"],
         "delete_scene" => vec!["scene"],
         "edit_code" | "set_behaviour_script" => vec!["source"],
         "import_library_asset" => vec!["asset"],
@@ -468,6 +475,10 @@ fn tool_input_schema(name: &str) -> serde_json::Value {
         }),
         "remember_note" => serde_json::json!({
             "note": {"type": "string"}
+        }),
+        "draft_pixel_art" => serde_json::json!({
+            "prompt": {"type": "string"}, "palette": {"type": "array"},
+            "seed": {"type": "integer"}
         }),
         "search_library" => serde_json::json!({
             "query": {"type": "string"}, "kind": {"type": "string"}
@@ -1589,6 +1600,243 @@ pub fn search_library(query: &str, kind: Option<&str>) -> Vec<&'static LibraryEn
         .collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetMetadata {
+    pub id: String,
+    pub tags_fa: Vec<String>,
+    pub tags_en: Vec<String>,
+    pub palette: Vec<String>,
+    pub width: u32,
+    pub height: u32,
+    pub licence: String,
+}
+
+pub fn asset_metadata(entry: &LibraryEntry) -> AssetMetadata {
+    let (tags_fa, tags_en, palette, width, height): (&[&str], &[&str], &[&str], u32, u32) =
+        match entry.id {
+            "pixia-hero" => (
+                &["قهرمان", "شخصیت", "ماجرا", "پرش"],
+                &["hero", "character", "player", "adventure"],
+                &["#f5d6a0", "#4da3ff", "#1b2a3f"],
+                160,
+                32,
+            ),
+            "pixia-enemy" => (
+                &["دشمن", "هیولا", "خطر"],
+                &["enemy", "monster", "hazard"],
+                &["#b78cff", "#ff5d7a"],
+                64,
+                32,
+            ),
+            "pixia-coin" => (
+                &["سکه", "طلا", "امتیاز", "جایزه"],
+                &["coin", "gold", "score", "reward"],
+                &["#ffd166", "#fff4d6"],
+                32,
+                32,
+            ),
+            "pixia-key" => (
+                &["کلید", "در", "قفل"],
+                &["key", "door", "lock", "quest"],
+                &["#ffd166", "#8a6d3b"],
+                32,
+                32,
+            ),
+            "pixia-crate" => (
+                &["جعبه", "معما", "هل"],
+                &["crate", "box", "puzzle", "push"],
+                &["#8a6d3b", "#d9a441"],
+                32,
+                32,
+            ),
+            "pixia-target" => (
+                &["هدف", "معما", "ستاره"],
+                &["target", "goal", "puzzle"],
+                &["#3ecf6e", "#b78cff"],
+                32,
+                32,
+            ),
+            "pixia-jump" => (
+                &["پرش", "صدا", "افکت"],
+                &["jump", "sound", "sfx"],
+                &["#4da3ff"],
+                0,
+                0,
+            ),
+            "pixia-coin-sfx" => (
+                &["سکه", "صدا", "امتیاز"],
+                &["coin", "sound", "sfx", "score"],
+                &["#ffd166"],
+                0,
+                0,
+            ),
+            "pixia-win" => (
+                &["برد", "پیروزی", "صدا"],
+                &["win", "victory", "sound"],
+                &["#3ecf6e"],
+                0,
+                0,
+            ),
+            "kenney-grass" => (
+                &["چمن", "کاشی", "زمین"],
+                &["grass", "tile", "ground", "tileset"],
+                &["#3ecf6e", "#1b2a3f"],
+                128,
+                128,
+            ),
+            "kenney-gem" => (
+                &["جواهر", "سکه", "کاشی"],
+                &["gem", "coin", "tile", "score"],
+                &["#b78cff", "#4da3ff"],
+                128,
+                128,
+            ),
+            _ => (
+                &["پس‌زمینه", "آسمان"],
+                &["background", "sky", "backdrop"],
+                &["#4da3ff", "#1b2a3f"],
+                256,
+                256,
+            ),
+        };
+    AssetMetadata {
+        id: entry.id.to_string(),
+        tags_fa: tags_fa.iter().map(|tag| (*tag).to_string()).collect(),
+        tags_en: tags_en.iter().map(|tag| (*tag).to_string()).collect(),
+        palette: palette.iter().map(|color| (*color).to_string()).collect(),
+        width,
+        height,
+        licence: entry.licence.to_string(),
+    }
+}
+
+/// Semantic fa/en keyword + tag scoring for the CC0 library (stage 34).
+pub fn search_library_ranked(
+    query: &str,
+    kind: Option<&str>,
+) -> Vec<(&'static LibraryEntry, AssetMetadata, u32)> {
+    let q = query.trim().to_lowercase();
+    let tokens: Vec<&str> = q.split_whitespace().collect();
+    let mut rows: Vec<(&'static LibraryEntry, AssetMetadata, u32)> = ASSET_LIBRARY
+        .iter()
+        .filter(|entry| entry.licence.trim().len() >= 3 && entry.source.trim().len() > 3)
+        .filter(|entry| kind.is_none_or(|wanted| entry.kind.eq_ignore_ascii_case(wanted)))
+        .filter_map(|entry| {
+            let meta = asset_metadata(entry);
+            let mut score = 0u32;
+            if q.is_empty() {
+                score = 1;
+            } else {
+                for token in &tokens {
+                    if entry.name.to_lowercase().contains(token)
+                        || entry.id.contains(token)
+                        || entry.path.to_lowercase().contains(token)
+                        || entry.name_fa.contains(token)
+                    {
+                        score += 10;
+                    }
+                    if meta
+                        .tags_fa
+                        .iter()
+                        .any(|tag| tag.contains(token) || token.contains(tag))
+                        || meta
+                            .tags_en
+                            .iter()
+                            .any(|tag| tag.contains(token) || token.contains(tag))
+                    {
+                        score += 6;
+                    }
+                    if entry.kind.contains(token) {
+                        score += 3;
+                    }
+                }
+            }
+            (score > 0).then_some((entry, meta, score))
+        })
+        .collect();
+    rows.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.id.cmp(b.0.id)));
+    rows
+}
+
+/// Style consistency score 0..100 between the project palette and an asset.
+pub fn style_score(project: &Project, entry: &LibraryEntry) -> u32 {
+    let meta = asset_metadata(entry);
+    let mut project_colors: Vec<String> = Vec::new();
+    for scene in &project.scenes {
+        if let Some(color) = &scene.background {
+            project_colors.push(color.to_lowercase());
+        }
+        for entity in &scene.entities {
+            for component in &entity.components {
+                if let Component::Sprite(sprite) = component {
+                    project_colors.push(sprite.tint.to_lowercase());
+                }
+            }
+        }
+    }
+    let overlap = meta
+        .palette
+        .iter()
+        .filter(|color| project_colors.contains(&color.to_lowercase()))
+        .count();
+    let palette_score = if meta.palette.is_empty() {
+        0
+    } else {
+        (overlap * 70 / meta.palette.len()) as u32
+    };
+    let has_tiles = project
+        .assets
+        .iter()
+        .any(|asset| asset.kind == pixia_ir::AssetKind::Tileset);
+    let size_score = if meta.width == 0 {
+        15
+    } else if (meta.width == 32 && !has_tiles) || (meta.width == 128 && has_tiles) {
+        30
+    } else {
+        10
+    };
+    (palette_score + size_score).min(100)
+}
+
+/// Deterministic 8x8 pixel-art draft (original, palette-matched by caller).
+pub fn pixel_draft(prompt: &str, palette: &[String], seed: u64) -> Vec<String> {
+    let colors: Vec<String> = if palette.is_empty() {
+        vec![
+            "#1b2a3f".to_string(),
+            "#4da3ff".to_string(),
+            "#ffd166".to_string(),
+        ]
+    } else {
+        palette.iter().take(5).cloned().collect()
+    };
+    let mut state = seed
+        ^ args_fingerprint(prompt).bytes().fold(0u64, |acc, byte| {
+            acc.wrapping_mul(31).wrapping_add(u64::from(byte))
+        });
+    let mut rows = Vec::new();
+    for y in 0..8 {
+        let mut row = String::new();
+        for x in 0..8 {
+            // Mirror horizontally for a tidy symmetric silhouette.
+            let mx = if x < 4 { x } else { 7 - x };
+            let edge = mx == 0 || mx == 3 || y == 0 || y == 7;
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            let index = if edge {
+                0
+            } else {
+                (state >> 33) as usize % colors.len().max(1)
+            };
+            let letters = "ABCDEFGHIJ";
+            row.push(letters.chars().nth(index.min(9)).unwrap_or('A'));
+        }
+        rows.push(row);
+    }
+    rows
+}
+
 /// Context builder request: compact project summary + selection + viewport +
 /// bounded recent history (stage 30).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1832,14 +2080,20 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
         "search_library" => {
             let query = arg_str(args, "query").unwrap_or_default();
             let kind = arg_str(args, "kind");
-            let matches = search_library(&query, kind.as_deref());
+            let matches = search_library_ranked(&query, kind.as_deref());
             let rows: Vec<String> = matches
                 .iter()
                 .take(16)
-                .map(|entry| {
+                .map(|(entry, meta, score)| {
                     format!(
-                        "{} | {} | {} | {}",
-                        entry.id, entry.name, entry.kind, entry.licence
+                        "{} | {} | {} | {} | score {} | style {} | palette {}",
+                        entry.id,
+                        entry.name,
+                        entry.kind,
+                        meta.licence,
+                        score,
+                        style_score(project, entry),
+                        meta.palette.join(",")
                     )
                 })
                 .collect();
@@ -2546,6 +2800,12 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                     serde_json::json!({ "kind": "library_asset", "asset": wanted }),
                 );
             };
+            if entry.licence.trim().is_empty() || entry.source.trim().is_empty() {
+                return PlanResponse::fail(
+                    "validation_failed",
+                    serde_json::json!({ "reason": "unlicensed library asset blocked", "id": entry.id }),
+                );
+            }
             if request
                 .project
                 .assets
@@ -2779,6 +3039,48 @@ pub fn plan_tool(request: &ToolRequest) -> PlanResponse {
                 focus_y: None,
                 read_only: false,
             });
+        }
+        "draft_pixel_art" => {
+            let prompt = arg_str(args, "prompt").unwrap_or_else(|| "sprite".to_string());
+            let palette: Vec<String> = args
+                .get("palette")
+                .and_then(|value| value.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(str::to_string))
+                        .take(5)
+                        .collect()
+                })
+                .unwrap_or_default();
+            let seed = args
+                .get("seed")
+                .and_then(|value| value.as_u64())
+                .unwrap_or(1);
+            let rows = pixel_draft(&prompt, &palette, seed);
+            let grid = rows.join("\n");
+            let step_id = planner.next_step_id();
+            planner.steps.push(PlanStep {
+        id: step_id,
+        title_fa: "پیش‌نویس پیکسل‌آرت (نیاز به تأیید)".to_string(),
+        title_en: "Pixel-art draft (needs approval)".to_string(),
+        tool: "draft_pixel_art".to_string(),
+        commands: Vec::new(),
+        requires_confirm: true,
+        preview_fa: Some(format!(
+            "پیش‌نویس اصلی ۸×۸ برای «{}»:\n{}\nفقط بعد از تأیید تو توی پروژه گذاشته می‌شه و مجوزش CC0-1.0 ثبت می‌شه.",
+            sanitize_untrusted(&prompt),
+            grid
+        )),
+        preview_en: Some(format!(
+            "Original 8×8 draft for \"{}\" (approval required before insert, CC0-1.0 recorded):\n{}",
+            sanitize_untrusted(&prompt),
+            grid
+        )),
+        focus_x: None,
+        focus_y: None,
+        read_only: false,
+    });
         }
         other => {
             return PlanResponse::error(format!(
@@ -3993,11 +4295,11 @@ pub fn apply_plan(
         pixia_commands::CommandBus::new(project.clone()).map_err(|error| error.to_string())?;
     let mut undo_steps = 0usize;
     for step in steps {
-        if step.read_only || step.commands.is_empty() {
-            continue;
-        }
         if step.requires_confirm && !confirmed {
             return Err(format!("confirmation required for {}", step.tool));
+        }
+        if step.read_only || step.commands.is_empty() {
+            continue;
         }
         bus.execute_named(
             Actor::Ai,
@@ -4676,6 +4978,9 @@ mod tests {
                 "replace_asset" => serde_json::json!({"asset":"Coin"}),
                 "retune_feel" => serde_json::json!({"moveSpeed": 250, "jumpPower": 580}),
                 "remember_note" => serde_json::json!({"note":"Keep the palette warm"}),
+                "draft_pixel_art" => {
+                    serde_json::json!({"prompt":"coin", "seed": 7, "palette":["#ffd166","#1b2a3f"]})
+                }
                 "edit_code" | "set_behaviour_script" => {
                     serde_json::json!({"source":"game.on('start', () => {});", "language":"js"})
                 }
@@ -4743,11 +5048,13 @@ mod tests {
                 checks += 1;
             } else {
                 assert!(
-                    *class == ToolClass::Read || *name == "export_game",
+                    *class == ToolClass::Read
+                        || *name == "export_game"
+                        || *name == "draft_pixel_art",
                     "{name} mutate/confirm had no commands"
                 );
                 let step = &response.steps[0];
-                assert!(step.read_only || *name == "export_game");
+                assert!(step.read_only || *name == "export_game" || *name == "draft_pixel_art");
             }
         }
         assert!(
@@ -5192,5 +5499,66 @@ mod tests {
         assert!(!bus.project().agent_memory[0].contains('\n'));
         assert!(bus.undo().unwrap().is_some());
         assert_eq!(bus.project(), &project);
+    }
+    #[test]
+    fn asset_search_style_matching_drafts_and_licence_gate() {
+        let project = template();
+        let rows = search_library_ranked("سکه", None);
+        assert!(!rows.is_empty());
+        assert!(rows
+            .iter()
+            .any(|(entry, meta, _)| entry.id == "pixia-coin" && !meta.tags_fa.is_empty()));
+        let en = search_library_ranked("coin reward", Some("sprite"));
+        assert_eq!(en[0].0.id, "pixia-coin");
+        let coin_entry = ASSET_LIBRARY.iter().find(|e| e.id == "pixia-coin").unwrap();
+        let meta = asset_metadata(coin_entry);
+        assert_eq!(meta.licence, "CC0-1.0");
+        assert_eq!(meta.width, 32);
+        assert!(style_score(&project, coin_entry) > 0);
+        let draft = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "draft_pixel_art".to_string(),
+            args: serde_json::json!({"prompt":"fox", "seed": 12, "palette":["#ffd166","#4da3ff"]}),
+            lang: "en".to_string(),
+            preset: None,
+        });
+        assert!(draft.ok);
+        assert!(draft.steps[0].requires_confirm);
+        let preview = draft.steps[0].preview_en.as_deref().unwrap();
+        assert!(preview.contains("CC0-1.0"));
+        assert_eq!(preview.lines().filter(|line| line.len() == 8).count(), 8);
+        assert!(apply_plan(&project, &draft.steps, false).is_err());
+        // Import records licence and never changes already-present user assets.
+        let before_assets = project.assets.clone();
+        let import = plan_tool(&ToolRequest {
+            project: project.clone(),
+            tool: "import_library_asset".to_string(),
+            args: serde_json::json!({"asset":"pixia-key"}),
+            lang: "en".to_string(),
+            preset: None,
+        });
+        let (next, _) = apply_plan(&project, &import.steps, false).unwrap();
+        for asset in &before_assets {
+            assert!(
+                next.assets.iter().any(|item| item == asset),
+                "existing asset changed"
+            );
+        }
+        let imported = next
+            .assets
+            .iter()
+            .find(|asset| asset.path.ends_with("topdown-key.png"))
+            .unwrap();
+        assert_eq!(imported.licence, "CC0-1.0");
+        assert!(!imported.source.is_empty());
+        let duplicate = plan_tool(&ToolRequest {
+            project: next,
+            tool: "import_library_asset".to_string(),
+            args: serde_json::json!({"asset":"pixia-key"}),
+            lang: "en".to_string(),
+            preset: None,
+        });
+        assert!(!duplicate.ok);
+        assert_eq!(duplicate.error_info.unwrap().code, "validation_failed");
     }
 }
