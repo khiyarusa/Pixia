@@ -6496,6 +6496,53 @@ game.on('start', (ctx: EventCtx): void => {
     await context.close();
   }
 
+  // ---- Stage 31: playtest planner, screenshot critique, fix loop ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`agent31: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`agent31: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=platformer', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="ai"]').click();
+    await page.waitForSelector('[data-testid="agent-panel"]');
+    await page.locator('[data-testid="agent-input"]').fill('یه سکو بساز');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false' &&
+        Boolean(document.querySelector('[data-testid="agent-screenshot"] img')),
+      undefined,
+      { timeout: 20000 },
+    );
+    const stage31Info = await page.evaluate(() => ({
+      critique: document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-screenshot-critique'),
+      playtest: document.querySelector('[data-testid="agent-playtest"]')?.getAttribute('data-passed'),
+      steps: [...document.querySelectorAll('[data-testid^="agent-step-"]')].map((row) =>
+        row.getAttribute('data-tool'),
+      ),
+      text: document.querySelector('[data-testid="agent-chat"]')?.textContent ?? '',
+    }));
+    check(
+      stage31Info.critique === 'ok',
+      `screenshot critique checklist passes on a real template frame (${stage31Info.critique})`,
+    );
+    check(
+      stage31Info.playtest === 'true' &&
+        stage31Info.steps.includes('run_playtest') &&
+        stage31Info.steps.includes('screenshot'),
+      `playtest planner runs goal-directed script + screenshot critique (${stage31Info.steps.filter(Boolean).length} steps)`,
+    );
+    await context.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

@@ -3,8 +3,9 @@
 //! the current project snapshot + request; Rust returns typed Command Bus
 //! steps; the UI applies them to the live core session.
 use crate::{
-    build_context, plan_request, plan_tool, tool_definitions_json, AgentContextRequest,
-    AgentContextResponse, PlanRequest, PlanResponse, ToolErrorInfo, ToolRequest,
+    build_context, critique_screenshot, diagnose_failure, plan_request, plan_tool,
+    tool_definitions_json, AgentContextRequest, AgentContextResponse, PlanRequest, PlanResponse,
+    PlaytestReport, ScreenshotCritique, ScreenshotMetrics, ToolErrorInfo, ToolRequest,
 };
 
 #[no_mangle]
@@ -128,5 +129,73 @@ pub unsafe extern "C" fn pixia_agent_context(ptr: *mut u8, len: usize) -> *mut u
         },
     };
     let payload = serde_json::to_string(&response).unwrap_or_else(|_| "{\"ok\":false}".to_string());
+    encode_text(payload)
+}
+
+/// Diagnoses a playtest failure and returns undoable repair transactions
+/// (stage 31). The browser drives the shared runtime harness for retests.
+///
+/// # Safety
+/// `ptr` must come from `pixia_agent_alloc` and `len` must be its exact length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_agent_diagnose(ptr: *mut u8, len: usize) -> *mut u8 {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct DiagnoseRequest {
+        project: pixia_ir::Project,
+        report: PlaytestReport,
+    }
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let payload = match std::str::from_utf8(&input_box)
+        .ok()
+        .and_then(|text| serde_json::from_str::<DiagnoseRequest>(text).ok())
+    {
+        Some(request) => {
+            serde_json::to_string(&diagnose_failure(&request.project, &request.report))
+                .unwrap_or_else(|_| "{}".to_string())
+        }
+        None => format!(
+            "{{\"error\":{}}}",
+            serde_json::to_string(&ToolErrorInfo::new(
+                "invalid_args",
+                serde_json::json!({ "reason": "invalid diagnose request" })
+            ))
+            .unwrap_or_else(|_| "null".to_string())
+        ),
+    };
+    encode_text(payload)
+}
+
+/// Critiques screenshot metrics with a fixed checklist (stage 31).
+///
+/// # Safety
+/// `ptr` must come from `pixia_agent_alloc` and `len` must be its exact length.
+#[no_mangle]
+pub unsafe extern "C" fn pixia_agent_critique(ptr: *mut u8, len: usize) -> *mut u8 {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct CritiqueRequest {
+        project: pixia_ir::Project,
+        metrics: ScreenshotMetrics,
+    }
+    let input_box = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)) };
+    let payload = match std::str::from_utf8(&input_box)
+        .ok()
+        .and_then(|text| serde_json::from_str::<CritiqueRequest>(text).ok())
+    {
+        Some(request) => {
+            serde_json::to_string(&critique_screenshot(&request.project, &request.metrics))
+                .unwrap_or_else(|_| "{}".to_string())
+        }
+        None => format!(
+            "{{\"ok\":false,\"error\":{}}}",
+            serde_json::to_string(&ToolErrorInfo::new(
+                "invalid_args",
+                serde_json::json!({ "reason": "invalid critique request" })
+            ))
+            .unwrap_or_else(|_| "null".to_string())
+        ),
+    };
+    let _ = std::marker::PhantomData::<ScreenshotCritique>;
     encode_text(payload)
 }

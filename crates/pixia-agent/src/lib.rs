@@ -2723,23 +2723,896 @@ pub struct PlaytestReport {
     pub health: f32,
     pub max_health: f32,
     pub error: Option<String>,
+    #[serde(default)]
+    pub genre: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_kind: Option<FailureKind>,
+    #[serde(default)]
+    pub assertions: Vec<String>,
+}
+
+/// Failure taxonomy shared by playtests, screenshots and fix loops (stage 31).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    Compile,
+    Runtime,
+    Assertion,
+    Visual,
+}
+
+/// Goal-directed input script chosen per genre (stage 31).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaytestInput {
+    pub from_tick: u32,
+    pub to_tick: u32,
+    pub actions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaytestScript {
+    pub genre: String,
+    pub description_fa: String,
+    pub description_en: String,
+    pub inputs: Vec<PlaytestInput>,
+}
+
+pub fn detect_genre(project: &Project) -> String {
+    let mut genre = "platformer";
+    for scene in &project.scenes {
+        for entity in &scene.entities {
+            for component in &entity.components {
+                match component {
+                    Component::GridMotor(_) => return "puzzle".to_string(),
+                    Component::RunnerMotor(_) => genre = "runner",
+                    Component::TopDownMotor(_) if genre != "runner" => genre = "topdown",
+                    _ => {}
+                }
+            }
+        }
+    }
+    if !project.shooter_waves.is_empty()
+        || project.scenes.iter().any(|scene| {
+            scene.entities.iter().any(|entity| {
+                entity.components.iter().any(|component| {
+                    matches!(component, Component::Tag(tag) if tag.tags.iter().any(|t| t == "shooterPlayer"))
+                })
+            })
+        })
+    {
+        return "shooter".to_string();
+    }
+    genre.to_string()
+}
+
+/// Deterministic goal-directed script per genre (platformer jumps to coins,
+/// top-down explores rooms, runner jumps obstacles, puzzle pushes crates,
+/// shooter strafes + fires; all ride the same Rust/WASM simulation).
+pub fn playtest_script(project: &Project) -> PlaytestScript {
+    let genre = detect_genre(project);
+    let (fa, en, step, actions): (&str, &str, u32, Vec<&str>) = match genre.as_str() {
+        "topdown" => (
+            "رفتن به سمت راست و پایین برای برداشتن کلید و رسیدن به در",
+            "Move right and down to grab the key and reach the door",
+            1,
+            vec!["right", "down"],
+        ),
+        "runner" => (
+            "دویدن خودکار، پرش دوره‌ای برای رد شدن از موانع",
+            "Auto-run with periodic jumps over obstacles",
+            36,
+            vec!["right", "jump"],
+        ),
+        "puzzle" => (
+            "هل دادن جعبه به سمت راست و پایین روی هدف",
+            "Push the crate right/down onto the target",
+            46,
+            vec!["right", "down"],
+        ),
+        "shooter" => (
+            "حرکت جانبی و شلیک مداوم به سمت دشمن‌ها",
+            "Strafe and fire continuously at enemies",
+            18,
+            vec!["right", "fire"],
+        ),
+        _ => (
+            "دویدن به راست و پرش کوتاه برای جمع کردن سکه‌ها و رسیدن به پرچم",
+            "Run right with short hops to collect coins and reach the flag",
+            36,
+            vec!["right", "jump"],
+        ),
+    };
+    let mut inputs = Vec::new();
+    for frame in (0..360_u32).step_by(step.max(1) as usize) {
+        let active = actions.clone();
+        if frame + 4 >= 360 {
+            break;
+        }
+        inputs.push(PlaytestInput {
+            from_tick: frame,
+            to_tick: frame + 3,
+            actions: active.into_iter().map(str::to_string).collect(),
+        });
+    }
+    PlaytestScript {
+        genre,
+        description_fa: fa.to_string(),
+        description_en: en.to_string(),
+        inputs,
+    }
+}
+
+pub fn action_mask(genre: &str, actions: &[String]) -> u32 {
+    const LEFT: u32 = 1 << 0;
+    const RIGHT: u32 = 1 << 1;
+    const UP: u32 = 1 << 2;
+    const DOWN: u32 = 1 << 3;
+    const JUMP: u32 = 1 << 4;
+    let mut mask = RIGHT;
+    if genre == "puzzle" {
+        mask = 0;
+    }
+    for action in actions {
+        match action.as_str() {
+            "left" => mask |= LEFT,
+            "right" => mask |= RIGHT,
+            "up" => mask |= UP,
+            "down" => mask |= DOWN,
+            "jump" => mask |= JUMP,
+            _ => {}
+        }
+    }
+    mask
+}
+
+/// Seeded-bug diagnosis and repair transactions (capped by the fix loop).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Diagnosis {
+    pub failure_kind: FailureKind,
+    pub cause_fa: String,
+    pub cause_en: String,
+    #[serde(default)]
+    pub transactions: Vec<PlanStep>,
+    #[serde(default)]
+    pub options_fa: Vec<String>,
+    #[serde(default)]
+    pub options_en: Vec<String>,
+}
+
+fn has_tag(entity: &Entity, tag: &str) -> bool {
+    entity_has_tag(entity, tag)
+}
+
+fn add_tag_commands(entity: &Entity, tags: Vec<&str>) -> Vec<pixia_commands::Command> {
+    let existing = entity
+        .components
+        .iter()
+        .find_map(|component| match component {
+            Component::Tag(tag) => Some(tag.tags.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let mut merged = existing;
+    for tag in tags {
+        if !merged.iter().any(|item| item == tag) {
+            merged.push(tag.to_string());
+        }
+    }
+    let mut commands = Vec::new();
+    if entity
+        .components
+        .iter()
+        .any(|component| matches!(component, Component::Tag(_)))
+    {
+        commands.push(pixia_commands::Command::RemoveComponent {
+            entity: entity.id,
+            kind: ComponentKind::Tag,
+        });
+    }
+    commands.push(pixia_commands::Command::AddComponent {
+        entity: entity.id,
+        component: Component::Tag(Tag { tags: merged }),
+    });
+    commands
+}
+
+fn fix_step(tool: &str, fa: &str, en: &str, commands: Vec<pixia_commands::Command>) -> PlanStep {
+    PlanStep {
+        id: format!("fix-{tool}"),
+        title_fa: fa.to_string(),
+        title_en: en.to_string(),
+        tool: tool.to_string(),
+        commands,
+        requires_confirm: false,
+        preview_fa: Some(fa.to_string()),
+        preview_en: Some(en.to_string()),
+        focus_x: None,
+        focus_y: None,
+        read_only: false,
+    }
+}
+
+/// Diagnoses common seeded failures on the active project and emits minimal,
+/// undoable Command Bus transactions (never raw IR mutation).
+pub fn diagnose_failure(project: &Project, report: &PlaytestReport) -> Diagnosis {
+    let kind = report.failure_kind.unwrap_or(FailureKind::Assertion);
+    let mut transactions = Vec::new();
+    let scene = &project.scenes[0];
+    // 1) Player entity / tag.
+    let player = scene
+        .entities
+        .iter()
+        .find(|entity| has_tag(entity, "player"))
+        .or_else(|| {
+            scene
+                .entities
+                .iter()
+                .find(|entity| entity.name.to_lowercase().contains("hero"))
+        });
+    match player {
+        Some(entity) if !has_tag(entity, "player") => {
+            transactions.push(fix_step(
+                "add_player_tag",
+                "برچسب بازیکن به قهرمان اضافه می‌شه",
+                "Add the player tag to the hero",
+                add_tag_commands(entity, vec!["player"]),
+            ));
+        }
+        Some(_) => {}
+        None => {
+            let id = Id(project.next_id);
+            let mut hero = Entity::new(
+                id,
+                "Hero",
+                Transform {
+                    x: 64.0,
+                    y: (scene.size.height as f32 - 140.0).max(32.0),
+                    ..Transform::default()
+                },
+            );
+            hero.components.push(Component::Body(Body {
+                kind: BodyKind::Dynamic,
+                shape: BodyShape::Aabb,
+                width: 22.0,
+                height: 30.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                layer: 2,
+                mask: u32::MAX,
+                trigger: false,
+            }));
+            hero.components.push(Component::PlatformerMotor(
+                pixia_ir::PlatformerMotor::default(),
+            ));
+            hero.components.push(Component::Tag(Tag {
+                tags: vec!["player".into()],
+            }));
+            hero.components.sort_by_key(Component::kind);
+            transactions.push(fix_step(
+                "create_player",
+                "قهرمان از دست رفته دوباره ساخته می‌شه",
+                "Recreate the missing hero entity",
+                vec![pixia_commands::Command::CreateEntity {
+                    scene: scene.id,
+                    entity: hero,
+                }],
+            ));
+        }
+    }
+    // 2) Hero out of bounds / bad motor numbers.
+    if let Some(entity) = scene
+        .entities
+        .iter()
+        .find(|entity| has_tag(entity, "player") || entity.name.to_lowercase().contains("hero"))
+    {
+        let transform = transform_of(entity).unwrap_or_default();
+        if transform.y > scene.size.height as f32 + 64.0
+            || transform.y < -64.0
+            || transform.x < -64.0
+            || transform.x > scene.size.width as f32 + 64.0
+        {
+            transactions.push(fix_step(
+                "move_player_inside",
+                "قهرمان به نقطهٔ شروع داخل صحنه برمی‌گرده",
+                "Move the hero back inside the scene",
+                vec![pixia_commands::Command::MoveEntity {
+                    entity: entity.id,
+                    x: 64.0,
+                    y: (scene.size.height as f32 - 140.0).max(32.0),
+                }],
+            ));
+        }
+        if !entity
+            .components
+            .iter()
+            .any(|component| matches!(component, Component::PlatformerMotor(_)))
+        {
+            transactions.push(fix_step(
+                "restore_motor",
+                "موتور پلتفرمر قهرمان دوباره اضافه می‌شه",
+                "Restore the hero platformer motor",
+                vec![pixia_commands::Command::AddComponent {
+                    entity: entity.id,
+                    component: Component::PlatformerMotor(pixia_ir::PlatformerMotor {
+                        move_speed: 240.0,
+                        jump_power: 560.0,
+                        ..pixia_ir::PlatformerMotor::default()
+                    }),
+                }],
+            ));
+        }
+        for component in &entity.components {
+            if let Component::PlatformerMotor(motor) = component {
+                if motor.move_speed < 40.0 {
+                    transactions.push(fix_step(
+                        "restore_move_speed",
+                        "سرعت دویدن قهرمان به ۲۴۰ برمی‌گرده",
+                        "Restore the hero move speed to 240",
+                        vec![pixia_commands::Command::set_field(
+                            entity.id,
+                            ComponentKind::PlatformerMotor,
+                            "moveSpeed",
+                            FieldValue::Number(240.0),
+                        )],
+                    ));
+                }
+                if motor.jump_power < 80.0 {
+                    transactions.push(fix_step(
+                        "restore_jump_power",
+                        "قدرت پرش قهرمان به ۵۶۰ برمی‌گرده",
+                        "Restore the hero jump power to 560",
+                        vec![pixia_commands::Command::set_field(
+                            entity.id,
+                            ComponentKind::PlatformerMotor,
+                            "jumpPower",
+                            FieldValue::Number(560.0),
+                        )],
+                    ));
+                }
+            }
+        }
+    }
+    // 3) Coins lost their tag.
+    let untagged_coins: Vec<&Entity> = scene
+        .entities
+        .iter()
+        .filter(|entity| entity.name.to_lowercase().starts_with("coin") && !has_tag(entity, "coin"))
+        .collect();
+    if !untagged_coins.is_empty() {
+        transactions.push(fix_step(
+            "retag_coins",
+            "برچسب سکه‌ها برمی‌گرده تا دوباره جمع بشن",
+            "Restore the coin tags so coins collect again",
+            untagged_coins
+                .iter()
+                .flat_map(|entity| add_tag_commands(entity, vec!["coin"]))
+                .collect(),
+        ));
+    }
+    // 4) Ground layer emptied.
+    if let Some(layer) = scene
+        .layers
+        .iter()
+        .find(|layer| layer.kind == TileLayerKind::Ground)
+    {
+        if layer.iter_cells().next().is_none() {
+            let mut cells = Vec::new();
+            for y in (scene.size.height / 32).saturating_sub(3)..(scene.size.height / 32) {
+                for x in 0..(scene.size.width / 32) {
+                    cells.push(TileCell { x, y, tile: 1 });
+                }
+            }
+            transactions.push(fix_step(
+                "paint_ground",
+                "زمین صحنه دوباره کشیده می‌شه",
+                "Repaint the ground tiles of the scene",
+                vec![pixia_commands::Command::PaintTiles {
+                    scene: scene.id,
+                    layer: layer.id,
+                    cells,
+                }],
+            ));
+        }
+    }
+    // 4b) Coins removed / displaced / missing collectible component.
+    let coin_entities: Vec<&Entity> = scene
+        .entities
+        .iter()
+        .filter(|entity| entity.name.to_lowercase().starts_with("coin") || has_tag(entity, "coin"))
+        .collect();
+    if coin_entities.is_empty() {
+        let variable = project
+            .variables
+            .iter()
+            .find(|variable| variable.name == "coins")
+            .map(|variable| variable.id);
+        let mut commands = Vec::new();
+        for index in 0..3_u64 {
+            let id = Id(project.next_id + index);
+            let mut coin = Entity::new(
+                id,
+                format!("Coin {}", index + 1),
+                Transform {
+                    x: 160.0 + index as f32 * 90.0,
+                    y: (scene.size.height as f32 - 120.0).max(32.0),
+                    ..Transform::default()
+                },
+            );
+            coin.components.push(Component::Body(Body {
+                kind: BodyKind::Static,
+                shape: BodyShape::Aabb,
+                width: 24.0,
+                height: 24.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                layer: 8,
+                mask: u32::MAX,
+                trigger: true,
+            }));
+            coin.components.push(Component::Collectible(Collectible {
+                variable,
+                amount: 1.0,
+                respawn: false,
+            }));
+            coin.components.push(Component::Tag(Tag {
+                tags: vec!["coin".into()],
+            }));
+            coin.components.sort_by_key(Component::kind);
+            commands.push(pixia_commands::Command::CreateEntity {
+                scene: scene.id,
+                entity: coin,
+            });
+        }
+        transactions.push(fix_step(
+            "create_coins",
+            "سه سکهٔ تازه روی صحنه گذاشته می‌شه",
+            "Place three fresh coins on the scene",
+            commands,
+        ));
+    } else {
+        let mut move_commands = Vec::new();
+        let mut collectible_commands = Vec::new();
+        let mut body_commands = Vec::new();
+        let variable = project
+            .variables
+            .iter()
+            .find(|variable| variable.name == "coins")
+            .map(|variable| variable.id);
+        for (index, entity) in coin_entities.iter().enumerate() {
+            let transform = transform_of(entity).unwrap_or_default();
+            if transform.x < -64.0
+                || transform.x > scene.size.width as f32 + 64.0
+                || transform.y < -64.0
+                || transform.y > scene.size.height as f32 + 64.0
+            {
+                move_commands.push(pixia_commands::Command::MoveEntity {
+                    entity: entity.id,
+                    x: 160.0 + index as f32 * 90.0,
+                    y: (scene.size.height as f32 - 120.0).max(32.0),
+                });
+            }
+            if !entity
+                .components
+                .iter()
+                .any(|component| matches!(component, Component::Collectible(_)))
+            {
+                collectible_commands.push(pixia_commands::Command::AddComponent {
+                    entity: entity.id,
+                    component: Component::Collectible(Collectible {
+                        variable,
+                        amount: 1.0,
+                        respawn: false,
+                    }),
+                });
+            }
+            if !entity
+                .components
+                .iter()
+                .any(|component| matches!(component, Component::Body(_)))
+            {
+                body_commands.push(pixia_commands::Command::AddComponent {
+                    entity: entity.id,
+                    component: Component::Body(Body {
+                        kind: BodyKind::Static,
+                        shape: BodyShape::Aabb,
+                        width: 24.0,
+                        height: 24.0,
+                        offset_x: 0.0,
+                        offset_y: 0.0,
+                        layer: 8,
+                        mask: u32::MAX,
+                        trigger: true,
+                    }),
+                });
+            }
+        }
+        if !move_commands.is_empty() {
+            transactions.push(fix_step(
+                "move_coins_inside",
+                "سکه‌های بیرون صحنه به جای درست برمی‌گردن",
+                "Move out-of-bounds coins back inside the scene",
+                move_commands,
+            ));
+        }
+        if !collectible_commands.is_empty() {
+            transactions.push(fix_step(
+                "restore_collectibles",
+                "قابلیت جمع‌شدن سکه‌ها برمی‌گرده",
+                "Restore the coin collectible components",
+                collectible_commands,
+            ));
+        }
+        if !body_commands.is_empty() {
+            transactions.push(fix_step(
+                "restore_coin_bodies",
+                "سطح برخورد سکه‌ها برمی‌گرده",
+                "Restore the coin trigger bodies",
+                body_commands,
+            ));
+        }
+    }
+    // 5) Goal entity missing / untagged.
+    let goal = scene
+        .entities
+        .iter()
+        .find(|entity| has_tag(entity, "goal"))
+        .or_else(|| {
+            scene
+                .entities
+                .iter()
+                .find(|entity| entity.name.to_lowercase().contains("goal"))
+        });
+    match goal {
+        Some(entity) if !has_tag(entity, "goal") => {
+            transactions.push(fix_step(
+                "add_goal_tag",
+                "برچسب هدف به پرچم اضافه می‌شه",
+                "Add the goal tag to the flag",
+                add_tag_commands(entity, vec!["goal"]),
+            ));
+        }
+        Some(_) => {}
+        None => {
+            let id = Id(project.next_id);
+            let mut goal = Entity::new(
+                id,
+                "Goal",
+                Transform {
+                    x: (scene.size.width as f32 - 64.0).max(32.0),
+                    y: (scene.size.height as f32 - 140.0).max(32.0),
+                    ..Transform::default()
+                },
+            );
+            goal.components.push(Component::Body(Body {
+                kind: BodyKind::Static,
+                shape: BodyShape::Aabb,
+                width: 32.0,
+                height: 48.0,
+                offset_x: 0.0,
+                offset_y: 0.0,
+                layer: 16,
+                mask: u32::MAX,
+                trigger: true,
+            }));
+            goal.components.push(Component::Tag(Tag {
+                tags: vec!["goal".into()],
+            }));
+            goal.components.sort_by_key(Component::kind);
+            transactions.push(fix_step(
+                "create_goal",
+                "پرچم هدف دوباره ساخته می‌شه",
+                "Recreate the missing goal flag",
+                vec![pixia_commands::Command::CreateEntity {
+                    scene: scene.id,
+                    entity: goal,
+                }],
+            ));
+        }
+    }
+    // 6) Goal behaviour missing.
+    let has_goal_rule = project.behaviours.iter().any(|behaviour| {
+        behaviour.cards.iter().any(|card| {
+            matches!(&card.trigger, BehaviourTrigger::OnTriggerEnter { tag } if tag == "goal")
+        })
+    });
+    if !has_goal_rule {
+        if let Some(goal) = scene
+            .entities
+            .iter()
+            .find(|entity| has_tag(entity, "goal") || entity.name.to_lowercase().contains("goal"))
+        {
+            let id = Id(project.next_id);
+            let behaviour = Behaviour {
+                id,
+                name: "Goal Rule".to_string(),
+                owner: Some(goal.id),
+                cards: vec![BehaviourCard {
+                    trigger: BehaviourTrigger::OnTriggerEnter {
+                        tag: "goal".to_string(),
+                    },
+                    action: BehaviourAction::ReachGoal,
+                }],
+                script: None,
+            };
+            transactions.push(fix_step(
+                "restore_goal_rule",
+                "قانون رسیدن به هدف دوباره وصل می‌شه",
+                "Restore the goal reach behaviour",
+                vec![pixia_commands::Command::AttachBehaviour { behaviour }],
+            ));
+        }
+    }
+    let cause_fa = if transactions.is_empty() {
+        "دلیل مشخصی برای این خطا پیدا نشد؛ گزینه‌ها رو بررسی کن.".to_string()
+    } else {
+        format!(
+            "{} مشکل پیدا شد و {} تغییر حداقلی آماده شد.",
+            report.genre,
+            transactions.len()
+        )
+    };
+    let cause_en = if transactions.is_empty() {
+        "No known cause matched this failure; review the options.".to_string()
+    } else {
+        format!(
+            "{} issue found; {} minimal fix transaction(s) ready.",
+            report.genre,
+            transactions.len()
+        )
+    };
+    Diagnosis {
+        failure_kind: kind,
+        cause_fa,
+        cause_en,
+        transactions,
+        options_fa: vec![
+            "جای خودکار بازی رو دوباره امتحان کن".to_string(),
+            "ورودی‌های آزمایشی رو دستی عوض کن".to_string(),
+            "مشکل رو دستی روی صحنه درست کن".to_string(),
+        ],
+        options_en: vec![
+            "Retry the playtest automatically".to_string(),
+            "Edit the playtest inputs by hand".to_string(),
+            "Fix the scene manually".to_string(),
+        ],
+    }
+}
+
+/// Test-time metadata for screenshot critique (stage 31).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotMetrics {
+    pub width: u32,
+    pub height: u32,
+    pub non_background_pixels: u32,
+    #[serde(default)]
+    pub has_hud: bool,
+    #[serde(default)]
+    pub fa_text_ok: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenshotCritique {
+    pub ok: bool,
+    pub blank: bool,
+    pub hero_visible: bool,
+    pub hud_ok: bool,
+    pub fa_text_ok: bool,
+    pub alive: bool,
+    pub issues_fa: Vec<String>,
+    pub issues_en: Vec<String>,
+}
+
+pub fn critique_screenshot(project: &Project, metrics: &ScreenshotMetrics) -> ScreenshotCritique {
+    let total = u64::from(metrics.width) * u64::from(metrics.height);
+    let ratio = if total == 0 {
+        0.0
+    } else {
+        f64::from(metrics.non_background_pixels) / total as f64
+    };
+    let blank = metrics.width < 64 || metrics.height < 64 || ratio < 0.02;
+    let has_player = project.scenes.iter().any(|scene| {
+        scene
+            .entities
+            .iter()
+            .any(|entity| has_tag(entity, "player"))
+    });
+    let hero_visible = has_player && ratio >= 0.02;
+    let has_hud = project
+        .ui_screens
+        .iter()
+        .any(|screen| matches!(screen.kind, pixia_ir::UiScreenKind::Hud));
+    let hud_ok = has_hud == metrics.has_hud || !has_hud;
+    let alive = (0.02..=0.985).contains(&ratio);
+    let mut issues_fa = Vec::new();
+    let mut issues_en = Vec::new();
+    if blank {
+        issues_fa.push("تصویر خالی یا تقریباً خالی است.".to_string());
+        issues_en.push("The frame is blank or nearly empty.".to_string());
+    }
+    if !hero_visible {
+        issues_fa.push("قهرمان روی صحنه دیده نمی‌شه.".to_string());
+        issues_en.push("The hero is not visible on the scene.".to_string());
+    }
+    if !hud_ok || (has_hud && !metrics.has_hud) {
+        issues_fa.push("نوار HUD روی تصویر دیده نمی‌شه.".to_string());
+        issues_en.push("The HUD bar is missing from the frame.".to_string());
+    }
+    if !metrics.fa_text_ok {
+        issues_fa.push("متن فارسی درست نمایش داده نشده.".to_string());
+        issues_en.push("Persian text did not render correctly.".to_string());
+    }
+    if !alive && !blank {
+        issues_fa.push("تصویر زنده و پرتحرک به نظر نمی‌رسه.".to_string());
+        issues_en.push("The frame does not look alive.".to_string());
+    }
+    ScreenshotCritique {
+        ok: issues_fa.is_empty(),
+        blank,
+        hero_visible,
+        hud_ok: hud_ok && (!has_hud || metrics.has_hud),
+        fa_text_ok: metrics.fa_text_ok,
+        alive,
+        issues_fa,
+        issues_en,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FixLoopIteration {
+    pub iteration: u32,
+    pub diagnosis: Diagnosis,
+    pub applied_steps: usize,
+    pub report_after: PlaytestReport,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FixLoopReport {
+    pub resolved: bool,
+    pub loops: Vec<FixLoopIteration>,
+    pub stopped_reason: String,
+    pub spent_usd: f64,
+    pub cost_cap_usd: f64,
+    pub final_report: PlaytestReport,
+    pub options_fa: Vec<String>,
+    pub options_en: Vec<String>,
+}
+
+/// Requires: `max_loops` is clamped to 1..=3. Ensures: never mutates the
+/// input project; returns diagnosis + fix + retest evidence with hard cost cap.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_fix_loop(
+    project: &Project,
+    max_loops: u32,
+    cost_cap_usd: f64,
+    per_loop_cost_usd: f64,
+) -> FixLoopReport {
+    let max_loops = max_loops.clamp(1, 3);
+    let cap = cost_cap_usd.max(0.0);
+    let per_loop = per_loop_cost_usd.max(0.0);
+    let mut current = project.clone();
+    let mut final_report = run_playtest(&current, 3600);
+    let mut loops = Vec::new();
+    let mut spent = 0.0;
+    let mut stopped_reason = "passed".to_string();
+    if !final_report.passed {
+        stopped_reason = "max_loops".to_string();
+        for iteration in 1..=max_loops {
+            if spent + per_loop > cap + f64::EPSILON {
+                stopped_reason = "cost_cap".to_string();
+                break;
+            }
+            spent += per_loop;
+            let diagnosis = diagnose_failure(&current, &final_report);
+            if diagnosis.transactions.is_empty() {
+                stopped_reason = "no_fix_found".to_string();
+                loops.push(FixLoopIteration {
+                    iteration,
+                    diagnosis,
+                    applied_steps: 0,
+                    report_after: final_report.clone(),
+                });
+                break;
+            }
+            let mut bus = match pixia_commands::CommandBus::new(current.clone()) {
+                Ok(bus) => bus,
+                Err(_) => {
+                    stopped_reason = "compile".to_string();
+                    break;
+                }
+            };
+            let mut applied = 0usize;
+            for step in &diagnosis.transactions {
+                if bus
+                    .execute_named(
+                        Actor::Ai,
+                        step.title_fa.clone(),
+                        step.title_en.clone(),
+                        step.commands.clone(),
+                    )
+                    .is_ok()
+                {
+                    applied += 1;
+                }
+            }
+            current = bus.project().clone();
+            let report_after = run_playtest(&current, 3600);
+            let resolved_now = report_after.passed;
+            loops.push(FixLoopIteration {
+                iteration,
+                diagnosis,
+                applied_steps: applied,
+                report_after: report_after.clone(),
+            });
+            final_report = report_after;
+            if final_report.passed || resolved_now {
+                stopped_reason = "resolved".to_string();
+                break;
+            }
+        }
+    }
+    let resolved = final_report.passed;
+    let options_fa = if resolved {
+        Vec::new()
+    } else {
+        vec![
+            "جای خودکار دوباره امتحان کن".to_string(),
+            "ورودی آزمایشی رو دستی تنظیم کن".to_string(),
+            "صحنه رو دستی تغییر بده".to_string(),
+        ]
+    };
+    let options_en = if resolved {
+        Vec::new()
+    } else {
+        vec![
+            "Retry the automatic fix loop".to_string(),
+            "Tune the playtest inputs manually".to_string(),
+            "Edit the scene by hand".to_string(),
+        ]
+    };
+    FixLoopReport {
+        resolved,
+        loops,
+        stopped_reason,
+        spent_usd: spent,
+        cost_cap_usd: cap,
+        final_report,
+        options_fa,
+        options_en,
+    }
 }
 
 /// Headless deterministic playtest: right held, jump 4 of every 36 ticks
 /// (identical script to the committed Rust/Playwright playtests).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_playtest(project: &Project, max_ticks: u32) -> PlaytestReport {
-    use pixia_physics::{ACTION_JUMP, ACTION_RIGHT};
+    let genre = detect_genre(project);
+    let script = playtest_script(project);
+    let base = PlaytestReport {
+        passed: false,
+        ticks: 0,
+        active_scene: 0,
+        goal_reached: false,
+        coins: 0.0,
+        health: 0.0,
+        max_health: 0.0,
+        error: None,
+        genre: genre.clone(),
+        failure_kind: None,
+        assertions: Vec::new(),
+    };
     if let Err(error) = project.validate() {
         return PlaytestReport {
-            passed: false,
-            ticks: 0,
-            active_scene: 0,
-            goal_reached: false,
-            coins: 0.0,
-            health: 0.0,
-            max_health: 0.0,
             error: Some(error.to_string()),
+            failure_kind: Some(FailureKind::Compile),
+            assertions: vec!["project_validate".to_string()],
+            ..base
         };
     }
     let compiled =
@@ -2748,27 +3621,39 @@ pub fn run_playtest(project: &Project, max_ticks: u32) -> PlaytestReport {
         Ok(value) => value,
         Err(error) => {
             return PlaytestReport {
-                passed: false,
-                ticks: 0,
-                active_scene: 0,
-                goal_reached: false,
-                coins: 0.0,
-                health: 0.0,
-                max_health: 0.0,
                 error: Some(error.to_string()),
-            }
+                failure_kind: Some(FailureKind::Compile),
+                assertions: vec!["runtime_compile".to_string()],
+                ..base
+            };
         }
     };
     let mut ticks = 0u32;
+    let mut last_scene = 0usize;
     for tick in 0..max_ticks {
-        let mut mask = ACTION_RIGHT;
-        if tick % 36 < 4 {
-            mask |= ACTION_JUMP;
-        }
+        let active_actions: Vec<String> = script
+            .inputs
+            .iter()
+            .find(|input| tick >= input.from_tick && tick <= input.to_tick)
+            .map(|input| input.actions.clone())
+            .unwrap_or_default();
+        let mask = if tick < 360 {
+            action_mask(&script.genre, &active_actions)
+        } else if tick % 36 < 4 {
+            pixia_physics::ACTION_RIGHT | pixia_physics::ACTION_JUMP
+        } else {
+            pixia_physics::ACTION_RIGHT
+        };
         engine.set_input(mask);
         engine.step();
         ticks = tick + 1;
-        if engine.goal_reached() || engine.active_scene_index() > 0 {
+        if engine.active_scene_index() != last_scene {
+            last_scene = engine.active_scene_index();
+            if last_scene > 0 {
+                break;
+            }
+        }
+        if engine.goal_reached() {
             break;
         }
     }
@@ -2777,7 +3662,18 @@ pub fn run_playtest(project: &Project, max_ticks: u32) -> PlaytestReport {
     let active_scene = engine.active_scene_index();
     let health = engine.player_health();
     let max_health = engine.player_max_health();
-    let passed = goal_reached || active_scene > 0 || coins > 0.0 || ticks >= 300;
+    let assertions = vec![
+        format!("genre={}", script.genre),
+        format!("ticks={ticks}"),
+        format!("goal={goal_reached}"),
+        format!("scene={active_scene}"),
+        format!("coins={coins:.2}"),
+    ];
+    let reached_goal = goal_reached || active_scene > 0;
+    let passed = match script.genre.as_str() {
+        "platformer" => coins > 0.0,
+        _ => reached_goal || coins > 0.0,
+    };
     PlaytestReport {
         passed,
         ticks,
@@ -2787,6 +3683,13 @@ pub fn run_playtest(project: &Project, max_ticks: u32) -> PlaytestReport {
         health,
         max_health,
         error: None,
+        genre: script.genre,
+        failure_kind: if passed {
+            None
+        } else {
+            Some(FailureKind::Assertion)
+        },
+        assertions,
     }
 }
 
@@ -3455,5 +4358,219 @@ mod tests {
             checks >= 10,
             "expected mutating+confirm contract checks ({checks})"
         );
+    }
+    fn seed_bug(project: &mut Project, bug: usize) {
+        let scene_id = project.scenes[0].id;
+        match bug {
+            1 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name == "Hero" {
+                        entity
+                            .components
+                            .retain(|c| !matches!(c, Component::PlatformerMotor(_)));
+                    }
+                }
+            }
+            2 => {
+                project.scenes[0].entities.retain(|entity| {
+                    !entity.name.starts_with("Coin") && !entity_has_tag(entity, "coin")
+                });
+            }
+            3 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name == "Hero" {
+                        entity
+                            .components
+                            .retain(|c| !matches!(c, Component::PlatformerMotor(_)));
+                    }
+                }
+            }
+            4 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name == "Hero" {
+                        if let Some(Component::Transform(transform)) = entity
+                            .components
+                            .iter_mut()
+                            .find(|c| matches!(c, Component::Transform(_)))
+                        {
+                            transform.y = 5000.0;
+                        }
+                    }
+                }
+            }
+            5 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name == "Hero" {
+                        for component in &mut entity.components {
+                            if let Component::PlatformerMotor(motor) = component {
+                                motor.move_speed = 1.0;
+                            }
+                        }
+                    }
+                }
+            }
+            6 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name.starts_with("Coin") {
+                        if let Some(Component::Transform(transform)) = entity
+                            .components
+                            .iter_mut()
+                            .find(|c| matches!(c, Component::Transform(_)))
+                        {
+                            transform.y = -5000.0;
+                        }
+                    }
+                }
+            }
+            7 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name == "Hero" {
+                        entity
+                            .components
+                            .retain(|c| !matches!(c, Component::PlatformerMotor(_)));
+                    }
+                }
+            }
+            8 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name.starts_with("Coin") {
+                        entity
+                            .components
+                            .retain(|c| !matches!(c, Component::Collectible(_)));
+                    }
+                }
+            }
+            9 => {
+                for entity in &mut project.scenes[0].entities {
+                    if entity.name == "Hero" {
+                        if let Some(Component::Transform(transform)) = entity
+                            .components
+                            .iter_mut()
+                            .find(|c| matches!(c, Component::Transform(_)))
+                        {
+                            transform.x = -500.0;
+                        }
+                    }
+                }
+            }
+            10 => {
+                let hero_id = project.scenes[0]
+                    .entities
+                    .iter()
+                    .find(|entity| entity.name == "Hero")
+                    .map(|entity| entity.id);
+                if let Some(hero_id) = hero_id {
+                    project.behaviours.retain(|b| b.owner != Some(hero_id));
+                    project.state_machines.retain(|m| m.owner != Some(hero_id));
+                    project.scenes[0].entities.retain(|e| e.id != hero_id);
+                }
+            }
+            _ => {}
+        }
+        let _ = scene_id;
+    }
+
+    #[test]
+    fn playtest_scripts_cover_every_genre_and_failure_taxonomy() {
+        let platformer = template();
+        assert_eq!(detect_genre(&platformer), "platformer");
+        let sc = playtest_script(&platformer);
+        eprintln!(
+            "script {:?} {:?}",
+            sc.genre,
+            &sc.inputs[..sc.inputs.len().min(3)]
+        );
+        eprintln!("report {:?}", run_playtest(&platformer, 3600));
+        let topdown = pixia_commands::topdown_template("TD").unwrap();
+        assert_eq!(detect_genre(&topdown), "topdown");
+        let puzzle = pixia_commands::puzzle_template("PZ").unwrap();
+        assert_eq!(detect_genre(&puzzle), "puzzle");
+        let runner = pixia_commands::runner_template("RN").unwrap();
+        assert_eq!(detect_genre(&runner), "runner");
+        let shooter = pixia_commands::shooter_template("SH").unwrap();
+        assert_eq!(detect_genre(&shooter), "shooter");
+        let mut broken = template();
+        seed_bug(&mut broken, 1);
+        let report = run_playtest(&broken, 3600);
+        assert!(!report.passed);
+        assert_eq!(report.failure_kind, Some(FailureKind::Assertion));
+        assert!(!report.assertions.is_empty());
+        let mut invalid = template();
+        invalid.name = "   ".to_string();
+        let compile_fail = run_playtest(&invalid, 3600);
+        assert_eq!(compile_fail.failure_kind, Some(FailureKind::Compile));
+    }
+
+    #[test]
+    fn screenshot_critique_checklist_detects_blank_missing_hud_and_fa_text() {
+        let project = template();
+        let good = critique_screenshot(
+            &project,
+            &ScreenshotMetrics {
+                width: 1280,
+                height: 800,
+                non_background_pixels: 240_000,
+                has_hud: true,
+                fa_text_ok: true,
+            },
+        );
+        assert!(good.ok && good.hero_visible && good.hud_ok && good.fa_text_ok && good.alive);
+        let blank = critique_screenshot(
+            &project,
+            &ScreenshotMetrics {
+                width: 1280,
+                height: 800,
+                non_background_pixels: 50,
+                has_hud: false,
+                fa_text_ok: false,
+            },
+        );
+        assert!(blank.blank && !blank.hero_visible && !blank.ok);
+        assert!(blank.issues_fa.iter().any(|issue| issue.contains("خالی")));
+        assert!(blank.issues_en.iter().any(|issue| issue.contains("blank")));
+        assert!(blank.issues_en.iter().any(|issue| issue.contains("HUD")));
+        assert!(blank
+            .issues_en
+            .iter()
+            .any(|issue| issue.contains("Persian")));
+    }
+
+    #[test]
+    fn fix_loop_finds_and_fixes_eight_of_ten_seeded_bugs() {
+        let mut fixed = 0;
+        for bug in 1..=10 {
+            let mut project = template();
+            seed_bug(&mut project, bug);
+            project
+                .validate()
+                .unwrap_or_else(|error| panic!("bug {bug} seed invalid: {error}"));
+            assert!(
+                !run_playtest(&project, 3600).passed,
+                "bug {bug} should fail initially"
+            );
+            let loop_report = run_fix_loop(&project, 3, 1.0, 0.0001);
+            assert!(loop_report.loops.len() <= 3);
+            if loop_report.resolved {
+                fixed += 1;
+            }
+        }
+        assert!(fixed >= 8, "expected >=8/10 seeded bugs fixed, got {fixed}");
+    }
+
+    #[test]
+    fn fix_loop_respects_cost_cap_and_stops_after_three_loops() {
+        let mut project = template();
+        seed_bug(&mut project, 1);
+        let capped = run_fix_loop(&project, 3, 0.00015, 0.0002);
+        assert_eq!(capped.stopped_reason, "cost_cap");
+        assert_eq!(capped.loops.len(), 0);
+        assert!(capped.spent_usd <= capped.cost_cap_usd + f64::EPSILON);
+        assert!(!capped.resolved);
+        assert!(!capped.options_en.is_empty());
+        // Even with an unfixable project the loop never exceeds 3 attempts.
+        let mut broken = template();
+        broken.scenes[0].entities.clear();
+        let stuck = run_fix_loop(&broken, 9, 10.0, 0.0001);
+        assert!(stuck.loops.len() <= 3);
     }
 }

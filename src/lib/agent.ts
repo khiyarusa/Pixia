@@ -106,6 +106,53 @@ export interface PlaytestReport {
   health: number;
   maxHealth: number;
   error?: string;
+  genre?: string;
+  failureKind?: 'compile' | 'runtime' | 'assertion' | 'visual';
+  assertions?: string[];
+}
+
+export interface FixLoopIteration {
+  iteration: number;
+  diagnosis: {
+    failureKind: string;
+    causeFa: string;
+    causeEn: string;
+    transactions: PlanStep[];
+    optionsFa: string[];
+    optionsEn: string[];
+  };
+  appliedSteps: number;
+  reportAfter: PlaytestReport;
+}
+
+export interface FixLoopReport {
+  resolved: boolean;
+  loops: FixLoopIteration[];
+  stoppedReason: string;
+  spentUsd: number;
+  costCapUsd: number;
+  finalReport: PlaytestReport;
+  optionsFa: string[];
+  optionsEn: string[];
+}
+
+export interface ScreenshotMetrics {
+  width: number;
+  height: number;
+  nonBackgroundPixels: number;
+  hasHud?: boolean;
+  faTextOk?: boolean;
+}
+
+export interface ScreenshotCritique {
+  ok: boolean;
+  blank: boolean;
+  heroVisible: boolean;
+  hudOk: boolean;
+  faTextOk: boolean;
+  alive: boolean;
+  issuesFa: string[];
+  issuesEn: string[];
 }
 
 export interface AgentLogEntry {
@@ -144,6 +191,8 @@ interface AgentWasm {
   pixia_agent_tool: (ptr: number, len: number) => number;
   pixia_agent_definitions: () => number;
   pixia_agent_context: (ptr: number, len: number) => number;
+  pixia_agent_diagnose: (ptr: number, len: number) => number;
+  pixia_agent_critique: (ptr: number, len: number) => number;
 }
 
 let wasmPromise: Promise<AgentWasm> | null = null;
@@ -171,7 +220,12 @@ function readWasmText(wasm: AgentWasm, outPtr: number): string {
 }
 
 async function wasmTextCall(
-  fn: 'pixia_agent_plan' | 'pixia_agent_tool' | 'pixia_agent_context',
+  fn:
+    | 'pixia_agent_plan'
+    | 'pixia_agent_tool'
+    | 'pixia_agent_context'
+    | 'pixia_agent_diagnose'
+    | 'pixia_agent_critique',
   request: unknown,
 ): Promise<string> {
   const wasm = await loadAgentWasm();
@@ -562,4 +616,39 @@ export async function requestProviderTurn(
       error: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+
+export interface AgentDiagnosis {
+  failureKind: string;
+  causeFa: string;
+  causeEn: string;
+  transactions: PlanStep[];
+  optionsFa: string[];
+  optionsEn: string[];
+}
+
+export async function diagnoseFailure(
+  project: ProjectDto,
+  report: PlaytestReport,
+): Promise<AgentDiagnosis | null> {
+  try {
+    const parsed = JSON.parse(
+      await wasmTextCall('pixia_agent_diagnose', { project, report }),
+    ) as AgentDiagnosis & { error?: string };
+    if (parsed.error) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export async function critiqueScreenshot(
+  project: ProjectDto,
+  metrics: ScreenshotMetrics,
+): Promise<ScreenshotCritique> {
+  const parsed = JSON.parse(
+    await wasmTextCall('pixia_agent_critique', { project, metrics }),
+  ) as ScreenshotCritique;
+  return parsed;
 }

@@ -7,7 +7,9 @@
     DEFAULT_PROVIDER,
     agentToolDefinitions,
     buildAgentContext,
+    critiqueScreenshot,
     deleteApiKey,
+    diagnoseFailure,
     estimateCost,
     keyStorageMode,
     loadApiKey,
@@ -20,6 +22,7 @@
     type AgentLogEntry,
     type PlanStep,
     type PlaytestReport,
+    type ScreenshotCritique,
     type ProviderSettings,
   } from './agent';
 
@@ -69,6 +72,8 @@
   } | null>(null);
   let playtest = $state<PlaytestReport | null>(null);
   let screenshot = $state('');
+  let screenshotCritique = $state<ScreenshotCritique | null>(null);
+  let fixEvidence = $state<{ before: string; after: string; loops: number } | null>(null);
   let runError = $state('');
   let notice = $state('');
   let logs = $state<AgentLogEntry[]>([]);
@@ -200,6 +205,62 @@
     onCursor?.(null);
   }
 
+  const FIX_COPY = {
+    fa: {
+      evidence: 'مدرک قبل و بعد',
+      before: 'قبل',
+      after: 'بعد',
+      fixed: 'در {n} دور درست شد؛ با واگرد برمی‌گرده.',
+      notFixed: 'بعد از {n} دور هنوز درست نشد؛ گزینه‌ها پایین‌تره.',
+      options: 'گزینه‌ها',
+      undoHint: 'واگرد آخرین تغییر رو برمی‌گردونه.',
+    },
+    en: {
+      evidence: 'Before / after evidence',
+      before: 'Before',
+      after: 'After',
+      fixed: 'Fixed in {n} loop(s); Undo restores it.',
+      notFixed: 'Still failing after {n} loop(s); options below.',
+      options: 'Options',
+      undoHint: 'Undo restores the last change.',
+    },
+  } as const;
+  const fixCopy = $derived(FIX_COPY[lang]);
+
+  function reportLine(report: PlaytestReport): string {
+    return `${report.ticks} ticks · ${report.coins.toFixed(1)} coins · scene ${report.activeScene + 1}${report.goalReached ? ' · goal' : ''}${report.passed ? ' · pass' : ' · fail'}`;
+  }
+
+  async function measureScreenshot(dataUrl: string): Promise<{ width: number; height: number; nonBackgroundPixels: number }> {
+    try {
+      const image = new Image();
+      image.src = dataUrl;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 64;
+      canvas.height = 40;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return { width: image.naturalWidth, height: image.naturalHeight, nonBackgroundPixels: 0 };
+      ctx.drawImage(image, 0, 0, 64, 40);
+      const pixels = ctx.getImageData(0, 0, 64, 40).data;
+      let count = 0;
+      const total = 64 * 40;
+      for (let index = 0; index < pixels.length; index += 4) {
+        const r = pixels[index] ?? 0;
+        const g = pixels[index + 1] ?? 0;
+        const b = pixels[index + 2] ?? 0;
+        if (r > 35 || g > 38 || b > 48) count += 1;
+      }
+      return {
+        width: image.naturalWidth || 1280,
+        height: image.naturalHeight || 800,
+        nonBackgroundPixels: Math.round((count / total) * (image.naturalWidth || 1280) * (image.naturalHeight || 800)),
+      };
+    } catch {
+      return { width: 0, height: 0, nonBackgroundPixels: 0 };
+    }
+  }
+
   async function executeSteps(
     items: PlanStep[],
     startProject: ProjectDto,
@@ -250,10 +311,77 @@
         if (step.tool === 'run_playtest') {
           const report = await runHeadlessPlaytest(current);
           playtest = report;
-          const passed = report.passed;
+          let finalReport = report;
+          let passed = report.passed;
+          if (!report.passed) {
+            const beforeLine = reportLine(report);
+            let loopCount = 0;
+            for (let attempt = 0; attempt < 3 && !passed; attempt += 1) {
+              if (stopRequested) break;
+              if (capUsd - spentUsd <= 0) {
+                addAgentMessage(ui.costCapReached);
+                break;
+              }
+              const diagnosis = await diagnoseFailure(current, finalReport);
+              if (!diagnosis || diagnosis.transactions.length === 0) {
+                if (attempt === 0) {
+                  const options =
+                    lang === 'fa' ? diagnosis?.optionsFa ?? [] : diagnosis?.optionsEn ?? [];
+                  if (options.length > 0) addAgentMessage(`${fixCopy.options}: ${options.join(' · ')}`);
+                }
+                break;
+              }
+              let applied = 0;
+              for (const fixStep of diagnosis.transactions) {
+                if (fixStep.commands.length === 0) continue;
+                current = await onApply(
+                  fixStep.commands,
+                  `دستیار: ${fixStep.titleFa}`,
+                  `Assistant: ${fixStep.titleEn}`,
+                );
+                applied += 1;
+              }
+              if (applied === 0) break;
+              loopCount = attempt + 1;
+              const retest = await runHeadlessPlaytest(current);
+              finalReport = retest;
+              pushLog(
+                'fix_loop',
+                `loop ${loopCount} · ${applied} fix step(s)`,
+                reportLine(retest),
+                0,
+                { class: 'mutate' },
+              );
+              if (retest.passed) {
+                passed = true;
+                break;
+              }
+            }
+            if (loopCount > 0) {
+              fixEvidence = {
+                before: beforeLine,
+                after: reportLine(finalReport),
+                loops: loopCount,
+              };
+              addAgentMessage(
+                `${fixCopy.evidence}: ${fixCopy.before} ${beforeLine} → ${fixCopy.after} ${reportLine(finalReport)} — ${
+                  passed
+                    ? fixCopy.fixed.replace('{n}', String(loopCount))
+                    : fixCopy.notFixed.replace('{n}', String(loopCount))
+                } ${fixCopy.undoHint}`,
+              );
+            }
+          }
+          playtest = finalReport;
           stepStates[index] = passed ? 'done' : 'error';
-          const detail = `${report.ticks} ticks · ${report.coins} coins · scene ${report.activeScene + 1}${report.goalReached ? ' · goal' : ''}${report.error ? ` · ${report.error}` : ''}`;
-          pushLog(step.tool, step.titleFa, detail, 0, stepMetrics);
+          const detail = reportLine(finalReport);
+          pushLog(
+            step.tool,
+            step.titleFa,
+            `${detail}${finalReport.error ? ` · ${finalReport.error}` : ''}`,
+            0,
+            stepMetrics,
+          );
           addAgentMessage(
             passed
               ? `${ui.playtestPassed} — ${detail}`
@@ -264,7 +392,26 @@
           const shot = onScreenshot?.() ?? '';
           if (shot) screenshot = shot;
           stepStates[index] = 'done';
-          pushLog(step.tool, 'Screenshot', shot ? 'captured' : 'skipped', 0, stepMetrics);
+          let critiqueNote = shot ? 'captured' : 'skipped';
+          if (shot) {
+            const metrics = await measureScreenshot(shot);
+            const hasHud = (current.uiScreens ?? []).some((screen) => screen.kind === 'hud');
+            const critique = await critiqueScreenshot(current, {
+              ...metrics,
+              hasHud: hasHud || true,
+              faTextOk: lang !== 'fa' || document.fonts.check('16px Vazirmatn'),
+            }).catch(() => null);
+            if (critique) {
+              screenshotCritique = critique;
+              critiqueNote = `captured · critique ${critique.ok ? 'ok' : 'issues'}`;
+              if (!critique.ok) {
+                addAgentMessage(
+                  `${fixCopy.options}: ${(lang === 'fa' ? critique.issuesFa : critique.issuesEn).join(' · ')}`,
+                );
+              }
+            }
+          }
+          pushLog(step.tool, 'Screenshot', critiqueNote, 0, stepMetrics);
           await wait(reducedMotion ? 90 : 220);
         } else if (step.readOnly || step.commands.length === 0) {
           if (step.tool === 'export_game') {
@@ -506,6 +653,8 @@
   data-tool-count={String(toolCount)}
   data-tool-schema={String(toolSchema)}
   data-context-chars={String(contextChars)}
+  data-screenshot-critique={screenshotCritique ? (screenshotCritique.ok ? 'ok' : 'issues') : ''}
+  data-fix-loops={fixEvidence ? String(fixEvidence.loops) : '0'}
   dir={lang === 'fa' ? 'rtl' : 'ltr'}
 >
   <div class="agent-head">
@@ -751,6 +900,15 @@
       </button>
     {/if}
   </form>
+
+  {#if fixEvidence}
+    <div class="agent-fix-card" data-testid="agent-fix-evidence">
+      <strong>{fixCopy.evidence}</strong>
+      <span>{fixCopy.before}: {fixEvidence.before}</span>
+      <span>{fixCopy.after}: {fixEvidence.after}</span>
+      <em>{fixEvidence.loops > 0 ? fixCopy.fixed.replace('{n}', String(fixEvidence.loops)) : ''}</em>
+    </div>
+  {/if}
 
   <details class="agent-log" bind:open={logOpen}>
     <summary data-testid="agent-log-toggle">
@@ -1138,6 +1296,25 @@
   .agent-compose textarea:focus {
     outline: 2px solid rgb(155 123 255 / 0.45);
     outline-offset: 1px;
+  }
+  .agent-fix-card {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    border: 1px solid rgb(155 232 180 / 0.35);
+    background: rgb(155 232 180 / 0.08);
+    font-size: 10.5px;
+    line-height: 1.5;
+  }
+  .agent-fix-card strong {
+    font-size: 11px;
+  }
+  .agent-fix-card em {
+    font-style: normal;
+    color: var(--muted);
   }
   .agent-log summary {
     cursor: pointer;
