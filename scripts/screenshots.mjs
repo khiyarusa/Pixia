@@ -1986,6 +1986,10 @@ try {
     }));
     check(/\+1|1/.test(recoveryInfo.diff), `recovery prompt shows diff summary (${recoveryInfo.diff})`);
     check(recoveryInfo.cards === 1 && recoveryInfo.hasThumb, 'home recent card shows real thumbnail');
+    await page.waitForFunction(() => {
+      const img = document.querySelector('.recent-thumb img');
+      return Boolean(img && img.complete && img.naturalWidth > 0);
+    });
     await page.locator('[data-testid="recent-section"]').scrollIntoViewIfNeeded();
     await waitForPaint(page);
     captureAndCompare('home-recent-fa-1280x800.png', await page.screenshot());

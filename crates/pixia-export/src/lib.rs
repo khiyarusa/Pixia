@@ -950,12 +950,10 @@ pub fn render_icon_png(icon: &str, size: u32) -> Result<Vec<u8>, ExportError> {
                 for x in 0..size {
                     let nx = x as f32 / f;
                     let ny = y as f32 / f;
-                    let stem = nx > 0.33 && nx < 0.43 && ny > 0.25 && ny < 0.75;
-                    let bowl = nx >= 0.33
-                        && nx < 0.68
-                        && ny > 0.25
-                        && ny < 0.51
-                        && !(nx > 0.43 && nx < 0.56 && ny > 0.33 && ny < 0.43);
+                    let stem = (0.33..0.43).contains(&nx) && (0.25..0.75).contains(&ny);
+                    let bowl = (0.33..0.68).contains(&nx)
+                        && (0.25..0.51).contains(&ny)
+                        && !((0.43..0.56).contains(&nx) && (0.33..0.43).contains(&ny));
                     if stem || bowl {
                         set(
                             x as i32,
