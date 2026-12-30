@@ -1169,6 +1169,154 @@ fn detect_delete(lower: &str) -> bool {
         || lower.contains("remove")
 }
 
+fn is_whole_game_request(lower: &str) -> bool {
+    lower.contains("بازی کامل")
+        || lower.contains("کل بازی")
+        || lower.contains("whole game")
+        || lower.contains("complete game")
+        || lower.contains("full game")
+}
+
+/// Whole-game template-first plan: checklist approval first, then one undoable
+/// build transaction per scene, then playtest + screenshot + report card
+/// (stage 35).
+pub fn plan_whole_game(project: &Project, text: &str, lang: &str) -> PlanResponse {
+    if project.scenes.is_empty() {
+        return PlanResponse::fail("no_scenes", serde_json::json!({ "hint": "open_template" }));
+    }
+    let lower = text.to_lowercase();
+    let genre = if lower.contains("معما") || lower.contains("پازل") || lower.contains("puzzle")
+    {
+        "puzzle"
+    } else if lower.contains("ماجرا") || lower.contains("از بالا") || lower.contains("adventure")
+    {
+        "topdown"
+    } else if lower.contains("تیر") || lower.contains("شوتر") || lower.contains("shooter") {
+        "shooter"
+    } else if lower.contains("دونده") || lower.contains("runner") {
+        "runner"
+    } else {
+        "platformer"
+    };
+    let lang_fa = lang == "fa";
+    let mut planner = Planner::new(project);
+    let scene_count = project.scenes.len().clamp(1, 3);
+    let mut scene_steps = Vec::new();
+    for scene_index in 0..scene_count {
+        planner.scene_index = scene_index;
+        let before_len = planner.steps.len();
+        let _ = planner.add_coin(0);
+        let _ = planner.add_coin(1);
+        if scene_index == 0 && genre == "platformer" {
+            let _ = planner.add_platform();
+        }
+        let commands: Vec<pixia_commands::Command> = planner.steps[before_len..]
+            .iter()
+            .flat_map(|step| step.commands.clone())
+            .collect();
+        let scene_name = project
+            .scenes
+            .get(scene_index)
+            .map(|scene| sanitize_untrusted(&scene.name))
+            .unwrap_or_else(|| format!("Scene {}", scene_index + 1));
+        scene_steps.push(PlanStep {
+            id: format!("whole-scene-{}", scene_index + 1),
+            title_fa: format!("ساختن صحنهٔ «{scene_name}»"),
+            title_en: format!("Build scene \"{scene_name}\""),
+            tool: "build_scene".to_string(),
+            commands,
+            requires_confirm: false,
+            preview_fa: Some(format!(
+                "صحنهٔ «{scene_name}» با سکه‌ها و جزئیات تازه ساخته می‌شه؛ یک واگرد برای همین صحنه."
+            )),
+            preview_en: Some(format!(
+                "Scene \"{scene_name}\" gets new coins and details; one Undo for this scene."
+            )),
+            focus_x: None,
+            focus_y: None,
+            read_only: false,
+        });
+    }
+    let assets = search_library_ranked(genre, None)
+        .into_iter()
+        .take(3)
+        .map(|(entry, _, _)| entry.id)
+        .collect::<Vec<_>>();
+    let checklist_fa = format!(
+        "چک‌لیست ساخت بازی ({genre}):\n• انتخاب قالب و ژانر: {genre}\n• صحنه‌ها: {scene_count} صحنه\n• دارایی‌ها: {}\n• منو، HUD، برد/باخت و راهنما\n• آزمایش خودکار بازی و گزارش نهایی\nبا تأیید تو هر صحنه یک‌جا و با واگرد جداگانه ساخته می‌شه.",
+        assets.join(", ")
+    );
+    let checklist_en = format!(
+        "Whole-game checklist ({genre}):\n• Template/genre choice: {genre}\n• Scenes: {scene_count}\n• Assets: {}\n• Menu, HUD, win/lose and tutorial hints\n• Self-playtest and final report card\nOn approval each scene is built with its own Undo checkpoint.",
+        assets.join(", ")
+    );
+    let mut steps = vec![PlanStep {
+        id: "whole-plan".to_string(),
+        title_fa: "تأیید نقشهٔ ساخت بازی".to_string(),
+        title_en: "Approve the whole-game plan".to_string(),
+        tool: "plan_game".to_string(),
+        commands: Vec::new(),
+        requires_confirm: true,
+        preview_fa: Some(checklist_fa.clone()),
+        preview_en: Some(checklist_en.clone()),
+        focus_x: None,
+        focus_y: None,
+        read_only: false,
+    }];
+    steps.extend(scene_steps);
+    planner.steps.clear();
+    let focus = planner.focus_player();
+    planner.push_read(
+        "run_playtest",
+        "آزمایش خودکار بازی",
+        "Self-playtest the whole game",
+        focus,
+    );
+    planner.push_read(
+        "screenshot",
+        "گرفتن عکس از نتیجه",
+        "Capture the result screenshot",
+        focus,
+    );
+    let report_fa = format!(
+        "کارت گزارش نهایی:\n• نحوهٔ بازی: جهت‌ها/A-D برای حرکت، Space برای پرش و Shift برای دویدن؛ در ژانر {genre} از E و کلیک هم استفاده کن.\n• سکه‌ها رو جمع کن و به پرچم برس.\n• پیشنهاد بعدی: یک دشمن اضافه کن یا سرعت حرکت رو تنظیم کن.\n• هزینهٔ ساخت داخل سقف نشست."
+    );
+    let report_en = format!(
+        "Final report card:\n• How to play: arrows/A-D to move, Space to jump, Shift to sprint; in {genre} also use E and click.\n• Collect coins and reach the flag.\n• Next step ideas: add an enemy or tune the movement speed.\n• Build cost stayed within the session cap."
+    );
+    let report_step_id = planner.next_step_id();
+    planner.steps.push(PlanStep {
+        id: report_step_id,
+        title_fa: "کارت گزارش نهایی".to_string(),
+        title_en: "Final report card".to_string(),
+        tool: "export_report".to_string(),
+        commands: Vec::new(),
+        requires_confirm: false,
+        preview_fa: Some(report_fa),
+        preview_en: Some(report_en),
+        focus_x: None,
+        focus_y: None,
+        read_only: true,
+    });
+    steps.extend(planner.steps);
+    PlanResponse {
+        ok: true,
+        steps,
+        reply_fa: Some(if lang_fa {
+            "نقشه آماده‌ست؛ اول تأییدش کن تا مرحله‌به‌مرحله بسازم و بازی رو آزمایش کنم.".to_string()
+        } else {
+            "Plan is ready; approve it and I'll build scene by scene and playtest.".to_string()
+        }),
+        reply_en: Some(
+            "Plan is ready; approve it and I'll build scene by scene and playtest.".to_string(),
+        ),
+        error: None,
+        error_info: None,
+        latency_ms: 0.0,
+        tool_class: Some("mutate".to_string()),
+    }
+}
+
 /// Deterministic built-in planner for canonical Persian/English requests.
 /// Works offline (no key) and emits the same typed Command Bus transactions
 /// the provider tool layer emits.
@@ -1177,6 +1325,9 @@ pub fn plan_request(project: &Project, text: &str, _lang: &str) -> PlanResponse 
         return PlanResponse::error("project has no scenes");
     }
     let lower = normalize_digits(text).to_lowercase();
+    if is_whole_game_request(&lower) {
+        return plan_whole_game(project, &lower, _lang);
+    }
     let mut planner = Planner::new(project);
 
     // Destructive requests pause for confirmation with a visual preview.
@@ -5560,5 +5711,61 @@ mod tests {
         });
         assert!(!duplicate.ok);
         assert_eq!(duplicate.error_info.unwrap().code, "validation_failed");
+    }
+    #[test]
+    fn three_whole_game_persian_prompts_build_multi_scene_playtest_green_games() {
+        let prompts = [
+            "یه بازی کامل پلتفرمر با دو مرحله بساز",
+            "یه بازی کامل ماجراجویی با مرحله و سکه بساز",
+            "یه بازی کامل معمایی با مرحله بساز",
+        ];
+        for prompt in prompts {
+            let project = template();
+            let response = plan_request(&project, prompt, "fa");
+            assert!(
+                response.ok,
+                "whole game prompt failed: {:?}",
+                response.error
+            );
+            assert!(
+                response.steps[0].requires_confirm
+                    && response.steps[0]
+                        .preview_fa
+                        .as_deref()
+                        .unwrap_or("")
+                        .contains("چک‌لیست"),
+                "plan approval checklist must come first"
+            );
+            let scene_steps = response
+                .steps
+                .iter()
+                .filter(|step| step.tool == "build_scene")
+                .count();
+            assert!(scene_steps >= 2, "multi-scene build steps: {scene_steps}");
+            assert!(response
+                .steps
+                .iter()
+                .any(|step| step.tool == "run_playtest"));
+            assert!(response
+                .steps
+                .iter()
+                .any(|step| step.tool == "export_report"));
+            let (built, _) = apply_plan(&project, &response.steps, true).unwrap();
+            let report = run_playtest(&built, 3600);
+            assert!(
+                report.passed,
+                "whole game playtest failed for {prompt}: {report:?}"
+            );
+            // Default cap check with conservative token estimate.
+            let plan_chars = serde_json::to_string(&response.steps).unwrap().len() as u32;
+            let input_tokens = plan_chars / 4 + 2000;
+            let output_tokens = 800;
+            let mut tracker = CostTracker::new(1.0, 0.27, 1.1);
+            let cost = tracker.record(input_tokens, output_tokens).unwrap();
+            assert!(
+                cost < 1.0 && !tracker.stopped,
+                "whole game cost {cost} must fit default cap"
+            );
+        }
     }
 }

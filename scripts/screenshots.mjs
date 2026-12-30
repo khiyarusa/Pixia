@@ -6633,6 +6633,57 @@ game.on('start', (ctx: EventCtx): void => {
     await context.close();
   }
 
+  // ---- Stage 35: whole game from one Persian sentence (plan-first) ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`agent35: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`agent35: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/?template=platformer', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="ai"]').click();
+    await page.waitForSelector('[data-testid="agent-panel"]');
+    await page.locator('[data-testid="agent-input"]').fill('یه بازی کامل پلتفرم با دو مرحله بساز');
+    await page.locator('[data-testid="agent-send"]').click();
+    await page.waitForSelector('[data-testid="agent-confirm"]', { timeout: 8000 });
+    const checklist = await page.locator('[data-testid="agent-confirm-preview"]').textContent();
+    await page.locator('[data-testid="agent-confirm-yes"]').click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector('[data-testid="agent-panel"]')?.getAttribute('data-agent-busy') === 'false' &&
+        document.querySelector('[data-testid="agent-playtest"]')?.getAttribute('data-passed') === 'true',
+      undefined,
+      { timeout: 25000 },
+    );
+    const wholeInfo = await page.evaluate(() => {
+      const steps = [...document.querySelectorAll('[data-testid^="agent-step-"]')];
+      return {
+        plan: steps.find((row) => row.getAttribute('data-tool') === 'plan_game') !== undefined,
+        scenes: steps.filter((row) => row.getAttribute('data-tool') === 'build_scene').length,
+        playtest: document.querySelector('[data-testid="agent-playtest"]')?.getAttribute('data-passed'),
+        screenshot: Boolean(document.querySelector('[data-testid="agent-screenshot"] img')),
+        chat: document.querySelector('[data-testid="agent-chat"]')?.textContent ?? '',
+      };
+    });
+    check(
+      (checklist ?? '').includes('چک‌لیست') &&
+        wholeInfo.plan &&
+        wholeInfo.scenes >= 2 &&
+        wholeInfo.playtest === 'true' &&
+        wholeInfo.screenshot &&
+        wholeInfo.chat.includes('کارت گزارش نهایی'),
+      `one Persian sentence builds a multi-scene playtested game with checklist, report card and screenshot (${wholeInfo.scenes} scenes)`,
+    );
+    await context.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },
