@@ -6,7 +6,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 export const BRIDGE_SCHEMA_VERSION = 1;
-export const IR_SCHEMA_VERSION = 17;
+export const IR_SCHEMA_VERSION = 18;
 
 export type IdDto = number;
 export type ActorDto = 'user' | 'ai' | 'system';
@@ -222,6 +222,28 @@ export interface LevelMapDto {
   titleFa: string;
   titleEn: string;
   nodes: LevelMapNodeDto[];
+}
+
+export type MobileOrientationDto = 'auto' | 'landscape' | 'portrait';
+export type TouchControlKindDto = 'joystick' | 'button';
+export type TouchActionDto = 'move' | 'jump' | 'dash' | 'fire' | 'pause' | 'interact';
+
+export interface MobileSettingsDto {
+  orientation: MobileOrientationDto;
+  safeAreaInset: number;
+  defaultLowTier: boolean;
+}
+
+export interface TouchControlDto {
+  key: string;
+  kind: TouchControlKindDto;
+  action: TouchActionDto;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  labelFa: string;
+  labelEn: string;
 }
 
 export interface NpcDto {
@@ -768,6 +790,8 @@ export interface ProjectDto {
   items?: ItemDefDto[];
   persistence?: PersistenceSettingsDto;
   levelMap?: LevelMapDto | null;
+  mobile?: MobileSettingsDto;
+  touchControls?: TouchControlDto[];
   agentMemory?: string[];
   difficulty?: number;
 }
@@ -828,6 +852,8 @@ export type CommandDto =
   | { type: 'setPersistence'; settings: PersistenceSettingsDto }
   | { type: 'setLevelMap'; levelMap: LevelMapDto | null }
   | { type: 'setAgentMemory'; notes: string[] }
+  | { type: 'setMobileSettings'; settings: MobileSettingsDto }
+  | { type: 'setTouchControls'; controls: TouchControlDto[] }
   | { type: 'addDialogue'; dialogue: DialogueDto }
   | { type: 'removeDialogue'; dialogue: DialogueDto; restoreNextId?: number }
   | { type: 'setDialogue'; dialogue: DialogueDto }
@@ -1720,6 +1746,30 @@ export function isPersistenceSettingsDto(value: unknown): value is PersistenceSe
   );
 }
 
+export function isMobileSettingsDto(value: unknown): value is MobileSettingsDto {
+  return (
+    isRecord(value) &&
+    ['auto', 'landscape', 'portrait'].includes(String(value.orientation)) &&
+    isFiniteNumber(value.safeAreaInset) &&
+    isBool(value.defaultLowTier)
+  );
+}
+
+export function isTouchControlDto(value: unknown): value is TouchControlDto {
+  return (
+    isRecord(value) &&
+    isString(value.key) &&
+    ['joystick', 'button'].includes(String(value.kind)) &&
+    ['move', 'jump', 'dash', 'fire', 'pause', 'interact'].includes(String(value.action)) &&
+    isFiniteNumber(value.x) &&
+    isFiniteNumber(value.y) &&
+    isFiniteNumber(value.width) &&
+    isFiniteNumber(value.height) &&
+    isString(value.labelFa) &&
+    isString(value.labelEn)
+  );
+}
+
 export function isLevelMapDto(value: unknown): value is LevelMapDto {
   if (
     !isRecord(value) ||
@@ -1906,6 +1956,9 @@ export function isProjectDto(value: unknown): value is ProjectDto {
       (Array.isArray(value.items) && value.items.every(isItemDefDto))) &&
     (value.persistence === undefined || isPersistenceSettingsDto(value.persistence)) &&
     (value.levelMap === undefined || value.levelMap === null || isLevelMapDto(value.levelMap)) &&
+    (value.mobile === undefined || isMobileSettingsDto(value.mobile)) &&
+    (value.touchControls === undefined ||
+      (Array.isArray(value.touchControls) && value.touchControls.every(isTouchControlDto))) &&
     (value.agentMemory === undefined ||
       (Array.isArray(value.agentMemory) && value.agentMemory.every(isString))) &&
     (value.runnerChunks === undefined ||
@@ -2128,6 +2181,10 @@ export function isCommandDto(value: unknown): value is CommandDto {
       return value.levelMap === null || isLevelMapDto(value.levelMap);
     case 'setAgentMemory':
       return Array.isArray(value.notes) && value.notes.every(isString);
+    case 'setMobileSettings':
+      return isMobileSettingsDto(value.settings);
+    case 'setTouchControls':
+      return Array.isArray(value.controls) && value.controls.every(isTouchControlDto);
     case 'addDialogue':
       return isDialogueDto(value.dialogue);
     case 'removeDialogue':

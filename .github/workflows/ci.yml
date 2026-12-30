@@ -125,3 +125,26 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         name: Headless desktop core smoke boot
         run: node scripts/desktop_smoke.mjs "${{ runner.temp }}/pixia-desktop-sample"
+
+  android-matrix:
+    name: Android bundle (unsigned)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build sample Android wrapper bundle (unsigned, no APK)
+        run: cargo run -p pixia-export --example android_sample -- "${{ runner.temp }}/pixia-android-sample"
+      - name: Byte-identity vs HTML5 core + mobile/touch wrapper validation
+        run: node scripts/android_matrix.mjs "${{ runner.temp }}/pixia-android-sample"
+      - name: Install pinned dev tools for mobile touch smoke
+        run: cd tools/devtools && npm ci
+      - name: Install Playwright Chromium headless shell
+        run: cd tools/devtools && npx playwright install --with-deps chromium-headless-shell
+      - name: Headless mobile touch smoke (multi-touch move+jump, low tier)
+        run: node scripts/android_smoke.mjs "${{ runner.temp }}/pixia-android-sample"

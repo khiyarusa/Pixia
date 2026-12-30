@@ -5,6 +5,7 @@
   import type { ProjectDto } from './bridge';
   import {
     downloadExportZip,
+    exportAndroid,
     exportDesktop,
     exportFileName,
     exportHtml5,
@@ -27,6 +28,31 @@
   let { lang, project, onClose, onImportProject }: Props = $props();
   const copy = $derived(COPY[lang].editor);
   const ui = $derived(copy.exportUi);
+  const ANDROID_COPY = {
+    fa: {
+      startAndroid: 'خروجی اندروید بگیر',
+      downloadAndroid: 'دانلود بستهٔ اندروید',
+      mobileSettingsTitle: 'تنظیمات موبایل',
+      orientationLabel: 'جهت صفحه',
+      safeAreaLabel: 'حاشیهٔ امن',
+      lowTierLabel: 'کیفیت کم روی گوشی ضعیف',
+      touchControlsLabel: 'دکمه‌های لمسی',
+      androidNote: 'بستهٔ اندروید شامل همون هستهٔ بازی و پوستهٔ Tauri 2 است. APK از پیش ساخته نمی‌شود؛ با Android SDK خودت بساز و امضا کن.',
+      unsignedAndroidBody: 'بستهٔ اندروید امضا نشده و کلید امضا داخلش نیست. فقط از خروجی خودت استفاده کن و APK را خودت امضا کن.',
+    },
+    en: {
+      startAndroid: 'Export Android bundle',
+      downloadAndroid: 'Download Android bundle',
+      mobileSettingsTitle: 'Mobile settings',
+      orientationLabel: 'Orientation',
+      safeAreaLabel: 'Safe-area inset',
+      lowTierLabel: 'Low tier on weak phones',
+      touchControlsLabel: 'Touch controls',
+      androidNote: 'The Android bundle carries the same game core plus a Tauri 2 mobile wrapper. No APK is prebuilt; build and sign it with your own Android SDK key.',
+      unsignedAndroidBody: 'The Android bundle is unsigned and contains no signing key. Use only your own export and sign the APK yourself.',
+    },
+  } as const;
+  const acopy = $derived(ANDROID_COPY[lang]);
 
   const ICONS = [
     { id: 'logo', labelFa: 'پیکسیا', labelEn: 'Pixia' },
@@ -37,7 +63,7 @@
 
   let outputName = $state(untrack(() => project.name));
   let icon = $state<(typeof ICONS)[number]['id']>('logo');
-  let target = $state<'web' | 'desktop'>('web');
+  let target = $state<'web' | 'desktop' | 'android'>('web');
   let desktopWidth = $state(960);
   let desktopHeight = $state(540);
   let desktopFullscreen = $state(false);
@@ -85,7 +111,7 @@
     }
   }
 
-  const CATEGORY_ORDER = ['shell', 'wasm', 'atlas', 'audio', 'data', 'fonts', 'desktop', 'docs'];
+  const CATEGORY_ORDER = ['shell', 'wasm', 'atlas', 'audio', 'data', 'fonts', 'desktop', 'android', 'docs'];
   const report = $derived(result?.report ?? null);
 
   function formatBytes(bytes: number | undefined): string {
@@ -119,7 +145,9 @@
               outputName,
               icon,
             )
-          : await exportHtml5(project, progress, outputName, icon);
+          : target === 'android'
+            ? await exportAndroid(project, progress, outputName, icon)
+            : await exportHtml5(project, progress, outputName, icon);
       result = built;
       step = 3;
     } catch (err) {
@@ -213,10 +241,22 @@
         <Icon name="scene" size={17} />
         <span>{ui.targetDesktop}</span>
       </button>
-      <button type="button" class="target" role="tab" aria-selected="false" disabled>
-        <Icon name="play" size={17} />
+      <button
+        type="button"
+        class="target {target === 'android' ? 'active' : ''}"
+        role="tab"
+        aria-selected={target === 'android'}
+        data-testid="export-target-android"
+        disabled={busy}
+        onclick={() => {
+          target = 'android';
+          result = null;
+          step = -1;
+          error = '';
+        }}
+      >
+        <Icon name="mobile" size={17} />
         <span>{ui.targetAndroid}</span>
-        <em>{ui.soon}</em>
       </button>
     </div>
 
@@ -255,6 +295,22 @@
       </div>
     </div>
 
+    {#if target === 'android'}
+      <div class="desktop-settings" data-testid="export-android-settings">
+        <span class="report-label">{acopy.mobileSettingsTitle}</span>
+        <div class="android-summary">
+          <span class="pill">{acopy.orientationLabel}: {project.mobile?.orientation ?? 'landscape'}</span>
+          <span class="pill">{acopy.safeAreaLabel}: {project.mobile?.safeAreaInset ?? 16}</span>
+          <span class="pill">{acopy.lowTierLabel}: {(project.mobile?.defaultLowTier ?? true) ? '✓' : '—'}</span>
+          <span class="pill">{acopy.touchControlsLabel}: {(project.touchControls ?? []).length || 4}</span>
+        </div>
+        <p class="save-note" data-testid="export-android-note">{acopy.androidNote}</p>
+        <div class="unsigned-warning" data-testid="export-android-warning" role="note">
+          <strong>{ui.unsignedTitle}</strong>
+          <p>{acopy.unsignedAndroidBody}</p>
+        </div>
+      </div>
+    {/if}
     {#if target === 'desktop'}
       <div class="desktop-settings" data-testid="export-desktop-settings">
         <span class="report-label">{ui.desktopSettingsTitle}</span>
@@ -380,8 +436,11 @@
             </ul>
           </details>
         {/if}
-        {#if result.desktopInfo?.coreFilesMatch}
-          <p class="core-match" data-testid="export-core-match">{ui.coreMatch} · {result.desktopInfo.coreHash}</p>
+        {#if result.desktopInfo?.coreFilesMatch || result.androidInfo?.coreFilesMatch}
+          <p class="core-match" data-testid="export-core-match">{ui.coreMatch} · {result.desktopInfo?.coreHash ?? result.androidInfo?.coreHash}</p>
+        {/if}
+        {#if result.androidInfo}
+          <p class="core-match" data-testid="export-android-info">{acopy.touchControlsLabel}: {result.androidInfo.touchControls} · {acopy.orientationLabel}: {result.androidInfo.orientation} · {acopy.safeAreaLabel}: {result.androidInfo.safeAreaInset}</p>
         {/if}
         <p class="done-line" data-testid="export-done">{ui.done}</p>
         {#if runBlocked}
@@ -442,7 +501,7 @@
         </button>
         <button type="button" class="btn-secondary" data-testid="export-download" onclick={() => result && downloadExportZip(result)}>
           <Icon name="export" size={16} />
-          <span>{result.target === 'desktop' ? ui.downloadDesktop : ui.downloadZip}</span>
+          <span>{result.target === 'desktop' ? ui.downloadDesktop : result.target === 'android' ? acopy.downloadAndroid : ui.downloadZip}</span>
         </button>
         <button type="button" class="btn-ghost" data-testid="export-close-done" onclick={close}>
           {ui.close}
@@ -456,7 +515,7 @@
           disabled={busy || !outputName.trim()}
         >
           <Icon name="export" size={16} />
-          <span>{busy ? ui.exporting : target === 'desktop' ? ui.startDesktop : ui.start}</span>
+          <span>{busy ? ui.exporting : target === 'desktop' ? ui.startDesktop : target === 'android' ? acopy.startAndroid : ui.start}</span>
         </button>
         <button type="button" class="btn-ghost" onclick={close} disabled={busy}>
           {ui.close}
@@ -565,12 +624,17 @@
     opacity: 0.62;
     cursor: default;
   }
-  .target em {
-    font-style: normal;
-    font-size: 10px;
-    padding: 2px 6px;
+  .android-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .android-summary .pill {
+    padding: 3px 8px;
     border-radius: 999px;
-    background: rgb(255 255 255 / 0.08);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--muted);
   }
   .options-row {
     display: grid;

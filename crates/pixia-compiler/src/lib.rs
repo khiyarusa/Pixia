@@ -226,6 +226,10 @@ pub struct BakedData {
     pub persistence: pixia_ir::PersistenceSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_map: Option<pixia_ir::LevelMap>,
+    #[serde(default = "pixia_ir::MobileSettings::default")]
+    pub mobile: pixia_ir::MobileSettings,
+    #[serde(default = "pixia_ir::default_touch_controls")]
+    pub touch_controls: Vec<pixia_ir::TouchControl>,
 }
 
 fn default_difficulty() -> f32 {
@@ -526,6 +530,8 @@ fn bake_data(
         quests: sorted_by_id(&project.quests),
         items: sorted_by_id(&project.items),
         persistence: project.persistence.clone(),
+        mobile: project.mobile.clone(),
+        touch_controls: project.touch_controls.clone(),
         level_map: project.level_map.clone(),
     }
 }

@@ -1112,6 +1112,7 @@
 
   function tr() { return T[lang]; }
   function applyLangDom() {
+    touchRelabel();
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'fa' ? 'rtl' : 'ltr';
     langBtn.textContent = tr().lang;
@@ -1735,8 +1736,13 @@
       } catch (e) { lastBest = 0; }
     }
     if (wasm.pixia_runtime_set_quality) {
-      var qLow = new URLSearchParams(window.location.search).get('quality') === 'low';
+      var qParam = new URLSearchParams(window.location.search).get('quality');
+      var mobileCfg = data.mobile || {};
+      var coarse = forceTouch || (typeof window !== 'undefined' && ('ontouchstart' in window || (navigator.maxTouchPoints || 0) > 0));
+      var weak = coarse || ((navigator.hardwareConcurrency || 8) <= 4);
+      var qLow = qParam === 'low' || (qParam !== 'high' && mobileCfg.defaultLowTier !== false && weak);
       wasm.pixia_runtime_set_quality(qLow ? 1 : 0);
+      root.setAttribute('data-quality', qLow ? 'low' : 'high');
     }
     statePtr = wasm.pixia_runtime_state_ptr();
     stateLen = wasm.pixia_runtime_state_len();
@@ -2153,6 +2159,161 @@
     lastSceneMusicClip = null;
     updateAudioDebug();
   }
+  var touchState = { root: null, controls: [], pointers: {}, actions: {}, moveX: 0, moveY: 0, nodes: {}, lastLang: '' };
+  var forceTouch = (function () {
+    try {
+      var q = new URLSearchParams(window.location.search).get('touch');
+      return q === '1' || !!window.__PIXIA_ANDROID__;
+    } catch (e) { return false; }
+  })();
+  function touchText(control) {
+    return lang === 'fa' ? (control.labelFa || '') : (control.labelEn || control.labelFa || '');
+  }
+  function touchLayout() {
+    if (!touchState || !touchState.root) return;
+    var width = Math.max(1, root.clientWidth || window.innerWidth);
+    var height = Math.max(1, root.clientHeight || window.innerHeight);
+    var scale = Math.min(width / 960, height / 540);
+    var fw = 960 * scale, fh = 540 * scale;
+    var offX = (width - fw) / 2, offY = (height - fh) / 2;
+    var cfg = data.mobile || {};
+    var inset = Math.max(0, Math.min(64, Number(cfg.safeAreaInset) || 0));
+    for (var i = 0; i < touchState.controls.length; i += 1) {
+      var c = touchState.controls[i];
+      var node = touchState.nodes[c.key];
+      if (!node) continue;
+      var x = Math.max(inset, Math.min(960 - inset - c.width, c.x));
+      var y = Math.max(inset, Math.min(540 - inset - c.height, c.y));
+      node.style.left = (offX + x * scale) + 'px';
+      node.style.top = (offY + y * scale) + 'px';
+      node.style.width = (c.width * scale) + 'px';
+      node.style.height = (c.height * scale) + 'px';
+      node.style.fontSize = Math.max(9, 15 * scale) + 'px';
+    }
+  }
+  function touchRecomputeActions() {
+    var prev = touchState.actions;
+    var next = {};
+    for (var pid in touchState.pointers) {
+      if (!Object.prototype.hasOwnProperty.call(touchState.pointers, pid)) continue;
+      var item = touchState.pointers[pid];
+      if (item && item.action && item.action !== 'move') next[item.action] = true;
+    }
+    touchState.actions = next;
+    if (JSON.stringify(prev) !== JSON.stringify(next)) {
+      touchState.root && touchState.root.setAttribute('data-touch-active', Object.keys(next).join(','));
+      syncShooterFire && syncShooterFire();
+    }
+  }
+  function touchSetVisible(visible) {
+    if (!touchState || !touchState.root) return;
+    touchState.root.classList.toggle('touch-hidden', !visible);
+    root.setAttribute('data-touch-visible', visible ? 'true' : 'false');
+  }
+  function initTouchControls() {
+    var controls = Array.isArray(data.touchControls) ? data.touchControls : [];
+    var cfg = data.mobile || {};
+    var touchCapable = forceTouch || ('ontouchstart' in window) || ((navigator.maxTouchPoints || 0) > 0);
+    root.setAttribute('data-touch-enabled', touchCapable ? 'true' : 'false');
+    root.setAttribute('data-orientation', cfg.orientation || 'landscape');
+    root.setAttribute('data-safe-area', String(cfg.safeAreaInset == null ? 16 : cfg.safeAreaInset));
+    if (!touchCapable || controls.length === 0) return;
+    var overlay = el('div', { class: 'touch-overlay touch-hidden', 'data-testid': 'touch-controls', 'aria-label': lang === 'fa' ? 'دکمه‌های لمسی' : 'Touch controls' });
+    overlay.style.setProperty('--safe-area', String(cfg.safeAreaInset == null ? 16 : cfg.safeAreaInset) + 'px');
+    touchState.root = overlay;
+    touchState.controls = controls.slice().sort(function (a, b) { return String(a.key).localeCompare(String(b.key)); });
+    function updateJoystick(c, node, knob, ev) {
+      var rect = node.getBoundingClientRect();
+      var cx = rect.left + rect.width / 2;
+      var cy = rect.top + rect.height / 2;
+      var r = Math.max(8, rect.width / 2);
+      var dx = (ev.clientX - cx) / r;
+      var dy = (ev.clientY - cy) / r;
+      var len = Math.hypot(dx, dy);
+      if (len > 1) { dx /= len; dy /= len; }
+      knob.style.transform = 'translate(' + (dx * r * 0.55).toFixed(1) + 'px,' + (dy * r * 0.55).toFixed(1) + 'px)';
+      touchState.moveX = dx;
+      touchState.moveY = dy;
+      root.setAttribute('data-touch-move', dx.toFixed(2) + ',' + dy.toFixed(2));
+    }
+    function resetJoystick(node, knob) {
+      touchState.moveX = 0; touchState.moveY = 0;
+      knob.style.transform = 'translate(0px,0px)';
+      node.classList.remove('active');
+      root.setAttribute('data-touch-move', '0.00,0.00');
+    }
+    for (var i = 0; i < touchState.controls.length; i += 1) {
+      (function (c) {
+        var isStick = c.kind === 'joystick';
+        var node = el('div', {
+          class: 'touch-control ' + (isStick ? 'touch-joystick' : 'touch-button') + (c.action === 'jump' ? ' primary' : ''),
+          'data-key': c.key,
+          'data-kind': c.kind,
+          'data-action': c.action,
+          'data-testid': 'touch-' + c.key,
+          role: isStick ? 'slider' : 'button',
+          'aria-label': touchText(c),
+          dir: lang === 'fa' ? 'rtl' : 'ltr'
+        });
+        var label = el('span', { class: 'touch-label' }, touchText(c));
+        if (isStick) node.appendChild(el('span', { class: 'touch-stick-ring' }));
+        else node.appendChild(label);
+        var knob = isStick ? el('span', { class: 'touch-stick-knob' }) : null;
+        if (knob) node.appendChild(knob);
+        node.addEventListener('pointerdown', function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (state !== 'play') return;
+          try { node.setPointerCapture(ev.pointerId); } catch (e) {}
+          touchState.pointers[ev.pointerId] = { key: c.key, action: c.action };
+          node.classList.add('active');
+          if (isStick) updateJoystick(c, node, knob, ev);
+          else {
+            if (!touchState.actions[c.action]) root.setAttribute('data-touch-active', c.action);
+            if (c.action === 'pause' && wasm && wasm.pixia_runtime_toggle_pause) { wasm.pixia_runtime_toggle_pause(); uiSync(); }
+            if (c.action === 'interact') {
+              if (storyState.dialogue) { if (!(storyState.dialogue.choices || []).length) storyAdvance(); else storyInteract(); }
+              else storyInteract();
+            }
+          }
+          touchRecomputeActions();
+        });
+        node.addEventListener('pointermove', function (ev) {
+          if (touchState.pointers[ev.pointerId] && touchState.pointers[ev.pointerId].key === c.key && isStick) {
+            ev.preventDefault();
+            updateJoystick(c, node, knob, ev);
+          }
+        });
+        function end(ev) {
+          if (!touchState.pointers[ev.pointerId]) return;
+          delete touchState.pointers[ev.pointerId];
+          node.classList.remove('active');
+          if (isStick) resetJoystick(node, knob);
+          touchRecomputeActions();
+        }
+        node.addEventListener('pointerup', end);
+        node.addEventListener('pointercancel', end);
+        node.addEventListener('lostpointercapture', end);
+        touchState.nodes[c.key] = node;
+        overlay.appendChild(node);
+      })(touchState.controls[i]);
+    }
+    root.appendChild(overlay);
+    touchLayout();
+    root.setAttribute('data-touch-controls', String(touchState.controls.length));
+  }
+  function touchRelabel() {
+    if (!touchState || !touchState.root) return;
+    for (var i = 0; i < touchState.controls.length; i += 1) {
+      var c = touchState.controls[i];
+      var node = touchState.nodes[c.key];
+      if (!node) continue;
+      node.setAttribute('aria-label', touchText(c));
+      var label = node.querySelector('.touch-label');
+      if (label) label.textContent = touchText(c);
+      node.dir = lang === 'fa' ? 'rtl' : 'ltr';
+    }
+  }
   function inputMask() {
     var mask = 0;
     if (keys.ArrowLeft || keys.KeyA) mask |= 1;
@@ -2162,6 +2323,12 @@
     if (keys.Space || keys.KeyZ || keys.ArrowUp || keys.KeyW) mask |= 16;
     if (keys.ShiftLeft || keys.ShiftRight) mask |= 32;
     if (keys.KeyX || keys.KeyC) mask |= 64;
+    if (touchState.moveX < -0.3) mask |= 1;
+    if (touchState.moveX > 0.3) mask |= 2;
+    if (touchState.moveY < -0.3) mask |= 4;
+    if (touchState.moveY > 0.3) mask |= 8;
+    if (touchState.actions.jump) mask |= 16;
+    if (touchState.actions.dash) mask |= 64;
     return mask;
   }
   var GAME_CODES = { ArrowLeft: 1, ArrowRight: 1, ArrowUp: 1, ArrowDown: 1, KeyA: 1, KeyD: 1, KeyW: 1, KeyS: 1, KeyZ: 1, Space: 1, ShiftLeft: 1, ShiftRight: 1, KeyX: 1, KeyC: 1 };
@@ -2221,7 +2388,7 @@
   window.addEventListener('blur', function () { keys = {}; pointerDown = false; keyFire = false; padFire = false; syncShooterFire(); });
   var pointerDown = false, keyFire = false, padFire = false;
   function syncShooterFire() {
-    if (wasm && wasm.pixia_runtime_set_fire) wasm.pixia_runtime_set_fire(pointerDown || keyFire || padFire ? 1 : 0);
+    if (wasm && wasm.pixia_runtime_set_fire) wasm.pixia_runtime_set_fire(pointerDown || keyFire || padFire || !!touchState.actions.fire ? 1 : 0);
   }
   function shooterPointerAim(e) {
     if (!wasm || !renderer || !wasm.pixia_runtime_aim_at) return;
@@ -2279,6 +2446,7 @@
   window.addEventListener('resize', function () {
     if (renderer) syncSize();
     uiLayout();
+    touchLayout();
   });
   function syncSize() {
     var w = window.innerWidth, h = window.innerHeight;
@@ -2737,6 +2905,7 @@
       prev.set(current);
     } catch (e) {}
     state = 'start';
+    touchSetVisible(false);
     root.setAttribute('data-started', 'false');
     root.setAttribute('data-goal', 'false');
     resetAudioPlayback();
@@ -2790,6 +2959,7 @@
     storySignature = '';
     refreshStory();
     audioUnlock();
+    touchSetVisible(true);
     var active = wasm && wasm.pixia_runtime_active_scene ? wasm.pixia_runtime_active_scene() : 0;
     if (renderer.sceneIndex !== active) renderer.setScene(active);
     readState();
@@ -2821,11 +2991,13 @@
     storySignature = '';
     refreshStory();
     uiSync();
+    touchSetVisible(true);
     startLoop();
     refreshStory();
   }
   function finishWin() {
     state = 'win';
+    touchSetVisible(false);
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     audioStopMusic(0.35);
     uiSync();
@@ -2962,6 +3134,7 @@
       uiResetKey();
       uiSync();
       uiLayout();
+      initTouchControls();
       updateStats();
     } catch (err) {
       var loadingEl = document.getElementById('loading-screen');

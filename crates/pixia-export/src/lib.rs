@@ -160,6 +160,24 @@ pub struct DesktopInfo {
     pub icon: String,
 }
 
+/// Honest Android wrapper summary (stage 41): unsigned, no APK signed, core proof.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AndroidInfo {
+    pub unsigned: bool,
+    pub apk_built: bool,
+    pub core_files_match: bool,
+    pub core_hash: String,
+    pub orientation: String,
+    pub safe_area_inset: u32,
+    pub default_low_tier: bool,
+    pub touch_controls: usize,
+    pub wrapper_files: usize,
+    pub icon: String,
+    pub signing_note_fa: String,
+    pub signing_note_en: String,
+}
+
 fn default_icon() -> String {
     "logo".to_string()
 }
@@ -219,6 +237,8 @@ pub struct ExportResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub desktop_info: Option<DesktopInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub android_info: Option<AndroidInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<ExportErrorInfo>,
 }
 
@@ -230,6 +250,7 @@ impl ExportResponse {
             run_html: None,
             report: None,
             desktop_info: None,
+            android_info: None,
             error: Some(ExportErrorInfo {
                 code: code.to_string(),
                 message: message.into(),
@@ -508,7 +529,7 @@ fn index_html() -> String {
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>Pixia Game</title>
 <link rel="stylesheet" href="./game.css" />
 </head>
@@ -993,6 +1014,12 @@ pub struct DesktopBuild {
     pub info: DesktopInfo,
 }
 
+/// Android wrapper build result (stage 41).
+pub struct AndroidBuild {
+    pub bundle: BuiltBundle,
+    pub info: AndroidInfo,
+}
+
 fn slug_identifier(name: &str) -> String {
     let mut out = String::new();
     for ch in name.chars() {
@@ -1362,14 +1389,369 @@ pub fn build_desktop_bundle(
     })
 }
 
+fn android_wrapper_files(
+    project: &Project,
+    icon: &str,
+    core_manifest: &[ExportedFileInfo],
+    core_bytes: usize,
+) -> Result<Vec<(String, Vec<u8>)>, ExportError> {
+    let slug = slug_identifier(&project.name);
+    let icon32 = render_icon_png(icon, 32)?;
+    let icon128 = render_icon_png(icon, 128)?;
+    let icon256 = render_icon_png(icon, 256)?;
+    let mobile = &project.mobile;
+    let orientation = mobile.orientation.as_str();
+    let android_orientation = match mobile.orientation {
+        pixia_ir::MobileOrientation::Landscape => "landscape",
+        pixia_ir::MobileOrientation::Portrait => "portrait",
+        pixia_ir::MobileOrientation::Auto => "unspecified",
+    };
+    let safe = mobile.safe_area_inset.min(64);
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+
+    let conf = serde_json::json!({
+        "$schema": "https://schema.tauri.app/config/2",
+        "productName": project.name,
+        "version": "0.1.0",
+        "identifier": format!("com.pixia.game.{slug}"),
+        "build": { "frontendDist": "../../game" },
+        "app": {
+            "windows": [{
+                "label": "main",
+                "title": project.name,
+                "width": 960,
+                "height": 540,
+                "resizable": true
+            }],
+            "security": { "csp": null }
+        },
+        "bundle": {
+            "active": true,
+            "targets": "all",
+            "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.png"],
+            "android": { "minSdkVersion": 24, "versionCode": 1 }
+        }
+    });
+    files.push((
+        "android/src-tauri/tauri.conf.json".into(),
+        serde_json::to_vec_pretty(&conf)
+            .map_err(|error| ExportError::Serialize(error.to_string()))?,
+    ));
+    let cargo_toml = format!(
+        "[package]\nname = \"pixia-game-{slug}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nname = \"pixia_game_lib\"\ncrate-type = [\"staticlib\", \"cdylib\", \"rlib\"]\n\n[[bin]]\nname = \"pixia-game\"\npath = \"src/main.rs\"\n\n[build-dependencies]\ntauri-build = {{ version = \"2\" }}\n\n[dependencies]\ntauri = {{ version = \"2\", features = [] }}\nserde = {{ version = \"1\", features = [\"derive\"] }}\nserde_json = \"1\"\n\n[profile.release]\nopt-level = \"z\"\nlto = true\ncodegen-units = 1\nstrip = true\n"
+    );
+    files.push((
+        "android/src-tauri/Cargo.toml".into(),
+        cargo_toml.into_bytes(),
+    ));
+    files.push((
+        "android/src-tauri/build.rs".into(),
+        b"fn main() { tauri_build::build() }\n".to_vec(),
+    ));
+    files.push((
+        "android/src-tauri/src/main.rs".into(),
+        b"#![cfg_attr(not(debug_assertions), windows_subsystem = \"windows\")]\nfn main() { pixia_game_lib::run() }\n".to_vec(),
+    ));
+    let lib_rs = r#"//! Pixia Android wrapper (stage 41, unsigned) — same HTML5 core bundle.
+use std::path::{Path, PathBuf};
+use tauri::Manager;
+
+fn clean_key(part: &str) -> Result<String, String> {
+    let trimmed = part.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 96
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains("..")
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+    {
+        return Err("save key must be 1-96 letters, digits, '-', '_' or '.'".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+fn saves_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| error.to_string())?
+        .join("saves");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    Ok(dir)
+}
+
+fn save_write_in(dir: &Path, key: &str, content: &str) -> Result<(), String> {
+    let key = clean_key(key)?;
+    std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+    let path = dir.join(format!("{key}.json"));
+    let tmp = dir.join(format!("{key}.json.tmp"));
+    std::fs::write(&tmp, content).map_err(|error| error.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|error| error.to_string())
+}
+
+fn save_read_in(dir: &Path, key: &str) -> Result<Option<String>, String> {
+    match std::fs::read_to_string(dir.join(format!("{}.json", clean_key(key)?))) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+fn game_save_write(app: tauri::AppHandle, key: String, content: String) -> Result<(), String> {
+    save_write_in(&saves_dir(&app)?, &key, &content)
+}
+
+#[tauri::command]
+fn game_save_read(app: tauri::AppHandle, key: String) -> Result<Option<String>, String> {
+    save_read_in(&saves_dir(&app)?, &key)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![game_save_write, game_save_read])
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.eval("window.__PIXIA_ANDROID__ = true;");
+            }
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Pixia mobile game");
+}
+"#;
+    files.push((
+        "android/src-tauri/src/lib.rs".into(),
+        lib_rs.as_bytes().to_vec(),
+    ));
+    let manifest = format!(
+        r#"<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application android:label="{title}" android:usesCleartextTraffic="false">
+    <activity
+      android:name=".MainActivity"
+      android:exported="true"
+      android:screenOrientation="{orientation}"
+      android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+    </activity>
+  </application>
+</manifest>
+"#,
+        title = html_escape(&project.name),
+        orientation = android_orientation
+    );
+    files.push((
+        "android/src-tauri/gen/android/app/src/main/AndroidManifest.xml".into(),
+        manifest.into_bytes(),
+    ));
+    let checks = serde_json::json!({
+        "orientation": orientation,
+        "androidScreenOrientation": android_orientation,
+        "safeAreaInset": safe,
+        "defaultLowTier": mobile.default_low_tier,
+        "touchControls": project.touch_controls.len(),
+    });
+    files.push((
+        "android/MOBILE-CHECK.json".into(),
+        serde_json::to_vec_pretty(&checks)
+            .map_err(|error| ExportError::Serialize(error.to_string()))?,
+    ));
+    files.push(("android/src-tauri/icons/32x32.png".into(), icon32));
+    files.push(("android/src-tauri/icons/128x128.png".into(), icon128));
+    files.push(("android/src-tauri/icons/icon.png".into(), icon256));
+
+    let report = serde_json::json!({
+        "unsigned": true,
+        "apkBuilt": false,
+        "signingNoteFa": "این بسته امضا نشده و APK در این مرحله ساخته نشده؛ با Android SDK روی سیستم خودت بساز و کلید امضا را جای امن نگه دار.",
+        "signingNoteEn": "This package is unsigned and no APK was built here; build it with the Android SDK on your machine and keep signing keys safe.",
+        "orientation": orientation,
+        "safeAreaInset": safe,
+        "defaultLowTier": mobile.default_low_tier,
+        "touchControls": project.touch_controls.len(),
+        "icon": icon,
+        "coreFiles": core_manifest,
+        "coreBytes": core_bytes,
+        "install": ["README-fa.txt", "README-en.txt"],
+    });
+    files.push((
+        "android/ANDROID-REPORT.json".into(),
+        serde_json::to_vec_pretty(&report)
+            .map_err(|error| ExportError::Serialize(error.to_string()))?,
+    ));
+    let size_kb = core_bytes / 1024;
+    let readme_fa = format!(
+        "{} — بستهٔ اندروید پیکسیا (بدون امضا)\n\
+=========================================\n\n\
+این بسته شامل هستهٔ وب بازی (پوشهٔ game) و پوستهٔ Tauri 2 برای اندروید است.\n\
+APK یا AAB از پیش ساخته نشده؛ چون امضای اندروید و Android SDK باید روی سیستم خودت باشد.\n\n\
+نصب و اجرا:\n\
+1. Android Studio و Android SDK (API 34) را نصب کن.\n\
+2. داخل پوشهٔ android: npx @tauri-apps/cli@2 android init (اگر لازم بود)\n\
+3. سپس: npx @tauri-apps/cli@2 android build\n\
+4. خروجی APK/AAB را با کلید خودت امضا کن؛ هیچ کلیدی در این بسته نیست.\n\n\
+کنترل لمسی: جوی‌استیک حرکت و دکمه‌های پرش/جهش/شلیک از تنظیمات بازی می‌آید؛ چند لمس هم‌زمان پشتیبانی می‌شود.\n\
+جهت صفحه: {} | حاشیهٔ امن (notch): {} | کیفیت پیش‌فرض روی گوشی ضعیف: {}\n\
+گزارش اندازه: هستهٔ بازی {} کیلوبایت + پوستهٔ اندروید.\n\
+ذخیره‌ها در پوشهٔ app-data خود برنامه ذخیره می‌شوند.\n\n\
+ساختهٔ امین — Pixia\n",
+        project.name,
+        orientation,
+        safe,
+        if mobile.default_low_tier {
+            "کم (Low)"
+        } else {
+            "خودکار"
+        },
+        size_kb
+    );
+    files.push(("android/README-fa.txt".into(), readme_fa.into_bytes()));
+    let readme_en = format!(
+        "{} — Pixia Android package (UNSIGNED)\n\
+=========================================\n\n\
+This bundle contains the HTML5 game core (game/) and a Tauri 2 mobile wrapper.\n\
+No APK/AAB is prebuilt: Android signing and the Android SDK must stay on your machine.\n\n\
+Install and run:\n\
+1. Install Android Studio and Android SDK (API 34).\n\
+2. In android/: npx @tauri-apps/cli@2 android init (if needed)\n\
+3. Then: npx @tauri-apps/cli@2 android build\n\
+4. Sign the APK/AAB with your own key; no key is stored in this bundle.\n\n\
+Touch controls: move stick + jump/dash/fire buttons come from the game settings; multi-touch works.\n\
+Orientation: {} | Safe-area notch inset: {} | Default Low tier on weak phones: {}\n\
+Size report: game core {} KB + Android wrapper.\n\
+Saves live in the app's own app-data folder.\n\n\
+Created with Pixia.\n",
+        project.name,
+        orientation,
+        safe,
+        mobile.default_low_tier,
+        size_kb
+    );
+    files.push(("android/README-en.txt".into(), readme_en.into_bytes()));
+    Ok(files)
+}
+
+/// Builds the Android wrapper bundle (stage 41) from the same HTML5 core files.
+///
+/// Requires: valid project + assets. Ensures: `game/` byte-identical to the
+/// HTML5 export, touch layout/orientation/safe-area/low-tier in data.json,
+/// Tauri mobile wrapper + honest unsigned/signing guidance in report/README.
+pub fn build_android_bundle(request: &ExportRequest) -> Result<AndroidBuild, ExportError> {
+    let base = build_html5_bundle(request)?;
+    let before = core_hash(&base.files);
+    let core_bytes: usize = base.files.iter().map(|(_, bytes)| bytes.len()).sum();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for (path, bytes) in &base.files {
+        files.push((format!("game/{path}"), bytes.clone()));
+    }
+    let wrapper = android_wrapper_files(
+        &request.project,
+        &request.icon,
+        &base.report.files,
+        core_bytes,
+    )?;
+    let wrapper_count = wrapper.len();
+    files.extend(wrapper);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let core_again: Vec<(String, Vec<u8>)> = files
+        .iter()
+        .filter_map(|(path, bytes)| {
+            path.strip_prefix("game/")
+                .map(|rest| (rest.to_string(), bytes.clone()))
+        })
+        .collect();
+    let after = core_hash(&core_again);
+    let core_files_match = before == after && core_again.len() == base.files.len();
+    if !core_files_match {
+        return Err(ExportError::Input(
+            "android core files drifted from HTML5 export".into(),
+        ));
+    }
+    let zip = write_zip(&files)?;
+    let mut categories = base.report.categories.clone();
+    let wrapper_bytes: usize = files
+        .iter()
+        .filter(|(path, _)| path.starts_with("android/"))
+        .map(|(_, bytes)| bytes.len())
+        .sum();
+    categories.insert("android".to_string(), wrapper_bytes);
+    let total_bytes: usize = files.iter().map(|(_, bytes)| bytes.len()).sum();
+    let file_infos: Vec<ExportedFileInfo> = files
+        .iter()
+        .map(|(path, bytes)| ExportedFileInfo {
+            path: path.clone(),
+            size: bytes.len(),
+            hash: fnv_hex(bytes),
+        })
+        .collect();
+    let mut warnings = base.report.warnings.clone();
+    warnings.insert(
+        0,
+        "Unsigned Android bundle — no APK is prebuilt; build/sign with your Android SDK key. بستهٔ بدون امضا".to_string(),
+    );
+    let report = ExportReport {
+        title: base.report.title,
+        engine: base.report.engine,
+        schema_version: base.report.schema_version,
+        scene_count: base.report.scene_count,
+        files: file_infos,
+        total_bytes,
+        zip_bytes: zip.len(),
+        zip_hash: fnv_hex(&zip),
+        categories,
+        stripped: base.report.stripped,
+        warnings,
+    };
+    let mobile = &request.project.mobile;
+    let info = AndroidInfo {
+        unsigned: true,
+        apk_built: false,
+        core_files_match,
+        core_hash: after,
+        orientation: mobile.orientation.as_str().to_string(),
+        safe_area_inset: mobile.safe_area_inset.min(64),
+        default_low_tier: mobile.default_low_tier,
+        touch_controls: request.project.touch_controls.len(),
+        wrapper_files: wrapper_count,
+        icon: request.icon.clone(),
+        signing_note_fa: "این بسته امضا نشده و APK از پیش ساخته نشده؛ با Android SDK خودت بساز و امضا کن.".to_string(),
+        signing_note_en: "This bundle is unsigned and no APK is prebuilt; build and sign it with your own Android SDK key.".to_string(),
+    };
+    Ok(AndroidBuild {
+        bundle: BuiltBundle {
+            files,
+            zip,
+            run_html: base.run_html,
+            report,
+        },
+        info,
+    })
+}
+
 /// JSON request used by the WASM bridge / Tauri command.
 pub fn handle_export_request(request: &ExportRequest) -> ExportResponse {
     let target = request.target.trim().to_ascii_lowercase();
     if target == "android" {
-        return ExportResponse::error(
-            "unsupported",
-            "Android export is handled by the mobile stage 41 pipeline",
-        );
+        return match build_android_bundle(request) {
+            Ok(built) => ExportResponse {
+                ok: true,
+                zip_base64: Some(encode_b64(&built.bundle.zip)),
+                run_html: Some(built.bundle.run_html),
+                report: Some(built.bundle.report),
+                desktop_info: None,
+                android_info: Some(built.info),
+                error: None,
+            },
+            Err(error) => export_error_response(error),
+        };
     }
     if target == "desktop" {
         let settings = request.desktop.clone().unwrap_or_default();
@@ -1380,6 +1762,7 @@ pub fn handle_export_request(request: &ExportRequest) -> ExportResponse {
                 run_html: Some(built.bundle.run_html),
                 report: Some(built.bundle.report),
                 desktop_info: Some(built.info),
+                android_info: None,
                 error: None,
             },
             Err(error) => export_error_response(error),
@@ -1392,6 +1775,7 @@ pub fn handle_export_request(request: &ExportRequest) -> ExportResponse {
             run_html: Some(built.run_html),
             report: Some(built.report),
             desktop_info: None,
+            android_info: None,
             error: None,
         },
         Err(error) => export_error_response(error),
@@ -1623,7 +2007,83 @@ mod tests {
         let mut android = template_request();
         android.target = "android".into();
         let resp = handle_export_request(&android);
-        assert!(!resp.ok);
-        assert_eq!(resp.error.unwrap().code, "unsupported");
+        assert!(resp.ok);
+        let info = resp.android_info.expect("android info");
+        assert!(info.unsigned && !info.apk_built && info.core_files_match);
+        assert_eq!(info.orientation, "landscape");
+        assert_eq!(info.safe_area_inset, 16);
+        assert!(info.default_low_tier);
+        assert_eq!(info.touch_controls, 4);
+    }
+
+    #[test]
+    fn android_bundle_keeps_core_byte_identical_and_has_touch_mobile_settings() {
+        let mut request = template_request();
+        request.target = "android".into();
+        request.project.mobile.orientation = pixia_ir::MobileOrientation::Portrait;
+        request.project.mobile.safe_area_inset = 24;
+        request.project.touch_controls[0].x = 48.0;
+        let built = build_android_bundle(&request).unwrap();
+        assert!(built.info.core_files_match);
+        assert!(built.info.unsigned && !built.info.apk_built);
+        assert_eq!(built.info.orientation, "portrait");
+        assert_eq!(built.info.safe_area_inset, 24);
+        for needed in [
+            "game/index.html",
+            "game/game.js",
+            "game/data.json",
+            "android/src-tauri/tauri.conf.json",
+            "android/src-tauri/Cargo.toml",
+            "android/src-tauri/src/lib.rs",
+            "android/src-tauri/gen/android/app/src/main/AndroidManifest.xml",
+            "android/ANDROID-REPORT.json",
+            "android/MOBILE-CHECK.json",
+            "android/README-fa.txt",
+            "android/README-en.txt",
+            "android/src-tauri/icons/icon.png",
+        ] {
+            assert!(
+                built.bundle.files.iter().any(|(path, _)| path == needed),
+                "missing {needed}"
+            );
+        }
+        let read = |name: &str| -> String {
+            let (_, bytes) = built
+                .bundle
+                .files
+                .iter()
+                .find(|(path, _)| path == name)
+                .unwrap_or_else(|| panic!("missing {name}"));
+            String::from_utf8(bytes.clone()).unwrap()
+        };
+        let manifest = read("android/src-tauri/gen/android/app/src/main/AndroidManifest.xml");
+        assert!(manifest.contains(r#"android:screenOrientation="portrait""#));
+        let report = read("android/ANDROID-REPORT.json");
+        assert!(report.contains("\"unsigned\": true"));
+        assert!(report.contains("\"apkBuilt\": false"));
+        assert!(report.contains("\"safeAreaInset\": 24"));
+        assert!(report.contains("Android SDK"));
+        let data = read("game/data.json");
+        let parsed: serde_json::Value = serde_json::from_str(&data).unwrap();
+        assert_eq!(parsed["mobile"]["orientation"], "portrait");
+        assert_eq!(parsed["mobile"]["safeAreaInset"], 24);
+        assert_eq!(parsed["mobile"]["defaultLowTier"], true);
+        assert_eq!(parsed["touchControls"].as_array().unwrap().len(), 4);
+        assert_eq!(parsed["touchControls"][0]["x"], 48.0);
+        let readme_fa = read("android/README-fa.txt");
+        assert!(readme_fa.contains("بدون امضا") && readme_fa.contains("Android SDK"));
+        let readme_en = read("android/README-en.txt");
+        assert!(readme_en.contains("UNSIGNED") && readme_en.contains("Android SDK"));
+        // Core files must match the plain HTML5 bundle byte-for-byte.
+        let html = build_html5_bundle(&request).unwrap();
+        for (path, bytes) in &html.files {
+            let (_, android_bytes) = built
+                .bundle
+                .files
+                .iter()
+                .find(|(p, _)| p == &format!("game/{path}"))
+                .unwrap_or_else(|| panic!("android core missing {path}"));
+            assert_eq!(bytes, android_bytes, "core mismatch for {path}");
+        }
     }
 }

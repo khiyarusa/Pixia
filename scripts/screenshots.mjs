@@ -1403,7 +1403,7 @@ try {
       dir: document.querySelector('[data-testid="export-dialog"]')?.getAttribute('dir'),
     }));
     check(dialogFa.title === 'خروجی HTML5', 'export dialog fa title');
-    check(dialogFa.targets === 3 && dialogFa.disabledTargets === 1, 'export dialog offers web + desktop now, android labelled soon');
+    check(dialogFa.targets === 3 && dialogFa.disabledTargets === 0, 'export dialog offers web, desktop and android targets');
     check(dialogFa.steps === 3, 'export dialog shows 3 progress steps');
     check(dialogFa.icons === 4, 'export dialog offers 4 real game icons');
     check(dialogFa.dir === 'rtl', 'export dialog mirrors RTL in fa');
@@ -1940,7 +1940,7 @@ try {
         recentCount: recent.length,
         id: recent[0]?.id,
         hasThumbnail: (recent[0]?.thumbnail ?? '').startsWith('data:image/png;base64,'),
-        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 17'),
+        filePretty: typeof saved.file === 'string' && saved.file.includes('"schemaVersion": 18'),
       };
     });
     check(stored.recentCount === 1, 'explicit save adds one recent project');
@@ -6710,6 +6710,125 @@ game.on('start', (ctx: EventCtx): void => {
         wholeInfo.chat.includes('کارت گزارش نهایی'),
       `one Persian sentence builds a multi-scene playtested game with checklist, report card and screenshot (${wholeInfo.scenes} scenes)`,
     );
+    await context.close();
+  }
+
+
+  // ---- Stage 41: Android export + touch control layout editor ----
+  {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: 'reduce',
+      deviceScaleFactor: 1,
+    });
+    const page = await context.newPage();
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`mobile41: ${msg.text()}`);
+    });
+    page.on('pageerror', (err) => errors.push(`mobile41: ${err.message}`));
+    await page.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(page);
+    await openEditorFromHome(page, 'template', 12);
+    await page.locator('[data-section="mobile"]').click();
+    await page.waitForSelector('[data-testid="mobile-panel"]');
+    await waitForPaint(page);
+    const mobileFa = await page.evaluate(() => {
+      const root = document.querySelector('.editor-root');
+      const canvas = document.querySelector('.canvas-shell')?.getBoundingClientRect();
+      return {
+        controls: document.querySelectorAll('[data-testid^="mobile-control-"]').length,
+        orientation: [...document.querySelectorAll('[data-testid^="mobile-orientation-"]')].find((b) => b.getAttribute('aria-pressed') === 'true')?.getAttribute('data-testid'),
+        lowTier: document.querySelector('[data-testid="mobile-low-tier"]')?.checked,
+        safe: document.querySelector('[data-testid="mobile-safe-value"]')?.textContent,
+        canvasShare: canvas ? (canvas.width * canvas.height) / (window.innerWidth * window.innerHeight) : 0,
+        dir: document.querySelector('[data-testid="mobile-panel"]')?.closest('.inspector')?.getAttribute('dir') ?? document.documentElement.dir,
+      };
+    });
+    check(mobileFa.controls === 4, 'mobile panel shows default 4 touch controls');
+    check(mobileFa.orientation === 'mobile-orientation-landscape', 'mobile panel defaults to landscape orientation');
+    check(mobileFa.lowTier === true, 'mobile panel defaults weak phones to low tier');
+    check(mobileFa.canvasShare >= 0.9, `mobile panel keeps canvas >=90% (${mobileFa.canvasShare.toFixed(2)})`);
+    captureAndCompare('mobile-fa-1280x800.png', await page.screenshot());
+
+    // Orientation change goes through one Command Bus transaction with Undo.
+    const undoBefore = await page.evaluate(() =>
+      Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth') ?? 0),
+    );
+    await page.locator('[data-testid="mobile-orientation-portrait"]').click();
+    await page.waitForFunction(() =>
+      document.querySelector('[data-testid="mobile-orientation-portrait"]')?.getAttribute('aria-pressed') === 'true',
+    );
+    // Add a touch button, then undo it back to 4.
+    await page.locator('[data-testid="mobile-add-dash"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid^="mobile-control-"]').length === 5);
+    const undoAfterAdd = await page.evaluate(() =>
+      Number(document.querySelector('.editor-root')?.getAttribute('data-undo-depth') ?? 0),
+    );
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForFunction(() => document.querySelectorAll('[data-testid^="mobile-control-"]').length === 4);
+    check(undoAfterAdd > undoBefore, 'mobile control add is one undoable Command Bus transaction');
+    // Drag the move joystick and verify its X/Y inputs update.
+    const moveChip = page.locator('[data-testid="mobile-control-move"]');
+    const box = await moveChip.boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2 - 20, { steps: 4 });
+      await page.mouse.up();
+    }
+    await page.waitForTimeout(150);
+    const movedX = Number(await page.locator('[data-testid="mobile-x"]').inputValue());
+    check(movedX > 32, `dragging joystick moves layout through Command Bus (x=${movedX})`);
+    await page.locator('[data-testid="undo-btn"]').click();
+    await page.waitForTimeout(120);
+
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await waitForPaint(page);
+    captureAndCompare('mobile-en-1280x800.png', await page.screenshot());
+
+    // Android export target: settings summary, honest unsigned warning, real export.
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-target-android"]').click();
+    await waitForPaint(page);
+    const androidEn = await page.evaluate(() => ({
+      settings: !!document.querySelector('[data-testid="export-android-settings"]'),
+      warning: document.querySelector('[data-testid="export-android-warning"]')?.textContent ?? '',
+      note: document.querySelector('[data-testid="export-android-note"]')?.textContent ?? '',
+      start: document.querySelector('[data-testid="export-start"]')?.textContent?.trim(),
+    }));
+    check(androidEn.settings, 'android export target shows mobile settings summary');
+    check(/Unsigned/i.test(androidEn.warning) && /Android SDK/i.test(androidEn.note), 'android export has honest unsigned + SDK guidance');
+    check(/Android bundle/i.test(androidEn.start ?? ''), 'android export button label in en');
+    captureAndCompare('export-android-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="export-start"]').click();
+    await page.waitForSelector('[data-testid="export-done"]', { timeout: 30000 });
+    await waitForPaint(page);
+    const androidDone = await page.evaluate(() => ({
+      core: document.querySelector('[data-testid="export-core-match"]')?.textContent ?? '',
+      info: document.querySelector('[data-testid="export-android-info"]')?.textContent ?? '',
+      report: document.querySelector('[data-testid="export-size-report"]')?.textContent ?? '',
+    }));
+    check(/byte-identical/.test(androidDone.core), 'android export proves byte-identical core vs HTML5');
+    check(/Touch controls: 4/.test(androidDone.info) && /portrait/i.test(androidDone.info), 'android export reports touch controls + changed orientation');
+    check(/Android wrapper/.test(androidDone.report), 'android size report lists wrapper category');
+    captureAndCompare('export-android-done-en-1280x800.png', await page.screenshot());
+    await page.locator('[data-testid="export-close-done"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor({ state: 'detached' });
+    await page.locator('[data-testid="editor-lang-btn"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === 'fa');
+    await page.locator('[data-testid="export-btn"]').click();
+    await page.locator('[data-testid="export-dialog"]').waitFor();
+    await page.locator('[data-testid="export-target-android"]').click();
+    await waitForPaint(page);
+    const androidFa = await page.evaluate(() => ({
+      warning: document.querySelector('[data-testid="export-android-warning"]')?.textContent ?? '',
+      start: document.querySelector('[data-testid="export-start"]')?.textContent?.trim(),
+    }));
+    check(/امضا نشده/.test(androidFa.warning), 'android fa unsigned warning');
+    check(/خروجی اندروید/.test(androidFa.start ?? ''), 'android fa export button label');
+    captureAndCompare('export-android-fa-1280x800.png', await page.screenshot());
     await context.close();
   }
 

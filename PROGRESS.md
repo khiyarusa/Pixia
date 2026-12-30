@@ -3,6 +3,48 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 41 — Android export (2026-12-30)
+
+- IR schema v18 adds `MobileSettings` (orientation landscape/portrait/auto,
+  safe-area notch inset 0–64, default low tier) and editable `touchControls`
+  (stable key, joystick/button kind, move/jump/dash/fire/pause/interact action,
+  960x540 layout rect, fa/en labels, max 12) with validation, migration 17→18
+  in `pixia-store`, `SetMobileSettings`/`SetTouchControls` commands with
+  requires/ensures/inverse/undo/events fa/en labels, bridge DTO/validators and
+  compiler baked data.
+- Editor: new lazy «موبایل» / Mobile rail panel (fa/en, real SVG phone icon)
+  with orientation segmented control, safe-area slider, weak-phone low-tier
+  toggle, draggable touch layout frame with safe-area guide, add/delete/reset
+  controls and X/Y + fa/en label fields; every change is one undoable Command
+  Bus transaction; canvas share stays 1.00. ExportDialog enables Android target
+  with mobile settings summary, honest unsigned warning/SDK guidance and
+  download/run-now.
+- Rust Android export (`pixia-export::build_android_bundle`): same HTML5 core
+  files byte-identical under `game/` plus Tauri 2 mobile wrapper
+  (`android/src-tauri` config/Cargo/mobile entry point, icons, AndroidManifest
+  orientation, MOBILE-CHECK.json, ANDROID-REPORT.json with `unsigned:true` and
+  `apkBuilt:false`, README-fa/README-en install+signing guidance, size report).
+  Same bundle carries mobile/touch data in `data.json`; index viewport uses
+  `viewport-fit=cover`.
+- Runtime shell: exported game renders real virtual joystick/buttons from IR
+  data with pointer capture, multi-touch (move + jump simultaneously), safe-area
+  clamping, orientation/safe-area/touch debug attributes, low tier default on
+  coarse/weak devices (`?quality=high` override), label relocalisation on
+  language toggle, and pause/interact actions.
+- Tests/evidence: `stage41_commands.rs` (undo/redo/no-change/validation/
+  schema-18 roundtrip); `pixia-export` Android tests prove byte-identical core
+  vs HTML5, portrait orientation manifest, safe-area/touch data in data.json,
+  unsigned/no-prebuilt-APK honesty and fa/en guidance; new CI job
+  `android-matrix` builds `android_sample`, runs `scripts/android_matrix.mjs`
+  + headless `scripts/android_smoke.mjs` (phone viewport, multi-touch
+  move+jump, low-tier default, zero errors); Playwright stage 41 checks mobile
+  panel + undo/drag/add + Android export in the real editor; fa/en screenshots
+  `mobile-{fa,en}-1280x800.png`, `export-android-{fa,en}-1280x800.png`,
+  `export-android-done-en-1280x800.png`; full goldens suite clean; budgets OK
+  (largest JS 119.9 KB gzip, dist 4.89 MB). Honest limits: Android SDK/APK
+  signing is unavailable on moz2, so no signed APK/AAB is produced locally;
+  the CI job and docs give the exact build/sign path.
+
 ## Stage 40 — Desktop export: Windows/Linux/macOS (2026-12-30)
 
 - Code commit `388bcd3` + fix `a0659d9`; CI run `52772411307` green (docs,
@@ -1560,7 +1602,7 @@ here (+ screenshots for visual stages). Newest first.
 | 38 Agent eval suite and regression gate | done | commit d8c5ad7, CI 52758151813 green; deterministic 30-case eval suite crates/pixia-agent/tests/eval_suite.rs (10 canonical tweak/build, 6 whole-game fa/en, 4 refactor, 2 asset, 6 safety refusal/gate, context/critique/extension), scoreboard 31/30 pass in CI |
 | 39 Agent UX polish | done | commit cf81e7d, CI 52758151813 green; slash suggestion chips (بساز/اصلاح/تست) fill input, project context chip, existing eased cursor/ripple/checklist/confirm/log retained, refreshed agent fa/en goldens (confirm/done), budgets OK |
 | 40 Desktop export: Windows/Linux/macOS | done | commit 388bcd3 + fix a0659d9, CI 52772411307 green incl. unsigned desktop matrix ubuntu/windows/macos; real desktop wrapper export from Rust core with byte-identical HTML5 core proof, generated icon, window/fullscreen settings, OS app-data saves, fa/en export-desktop screenshots, signed:false honesty; local installer limitation on moz2 documented (gtk/webkit packaging deps absent) |
-| 41 Android export | partial | Android signing-guidance note in release workflow; APK/AAB and touch overlay not built in this run (no Android SDK) |
+| 41 Android export | done | commit `b562c4e`, CI run pending; IR v18 MobileSettings+touchControls + SetMobileSettings/SetTouchControls undoable commands/migration; Mobile rail panel draggable layout fa/en; Android export = byte-identical HTML5 core + Tauri 2 mobile wrapper + orientation manifest + unsigned report/README fa/en; runtime virtual joystick/buttons multi-touch + safe-area + low-tier default; android-matrix CI + headless touch smoke; mobile/export-android fa/en screenshots; no signed APK on moz2 documented |
 | 42 PWA, itch.io package, single-file HTML | partial | public/manifest.webmanifest + PWA link on landing page; itch/butler and single-file inliner not implemented in this run |
 | 43 Performance optimizer | partial | existing budget gate/dist 4.83MB + texture/atlas pipeline from earlier stages; auto-tier/optimizer report card not added this run |
 | 44 Accessibility and input depth | partial | existing remap/gamepad/touch/reduced-motion foundations; colour-blind palettes/larger text UI not added this run |

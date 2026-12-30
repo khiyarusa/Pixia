@@ -1,9 +1,9 @@
 use pixia_ir::{
     AiWaypoint, Animation, AudioSettings, AutotileMode, Behaviour, BehaviourCard, BehaviourScript,
     BossPhase, CameraSettings, Component, ComponentKind, Dialogue, EnemyAi, Entity, FieldError,
-    FieldValue, Id, ItemDef, LevelMap, Npc, ParticleEmitter, PersistenceSettings, Project, Quest,
-    Scene, StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry, Transform,
-    UiScreen, ValidationError, Variable, WeatherSettings,
+    FieldValue, Id, ItemDef, LevelMap, MobileSettings, Npc, ParticleEmitter, PersistenceSettings,
+    Project, Quest, Scene, StateMachine, TileCell, TileLayer, TileProperties, TilePropertiesEntry,
+    TouchControl, Transform, UiScreen, ValidationError, Variable, WeatherSettings,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -501,6 +501,14 @@ pub enum Command {
     /// Replaces or wipes project-local assistant memory notes (stage 33).
     SetAgentMemory {
         notes: Vec<String>,
+    },
+    /// Replaces phone/tablet orientation, safe area and low-tier defaults (stage 41).
+    SetMobileSettings {
+        settings: MobileSettings,
+    },
+    /// Replaces the editable on-screen touch control layout (stage 41).
+    SetTouchControls {
+        controls: Vec<TouchControl>,
     },
     AddDialogue {
         dialogue: Dialogue,
@@ -1320,6 +1328,18 @@ impl Command {
                 }
                 project.agent_memory = notes.clone();
             }
+            Self::SetMobileSettings { settings } => {
+                if project.mobile == *settings {
+                    return Err(CommandError::NoChange);
+                }
+                project.mobile = settings.clone();
+            }
+            Self::SetTouchControls { controls } => {
+                if project.touch_controls == *controls {
+                    return Err(CommandError::NoChange);
+                }
+                project.touch_controls = controls.clone();
+            }
             Self::AddDialogue { dialogue } => {
                 if dialogue.id.is_zero() {
                     return Err(CommandError::Validation(ValidationError::InvalidId(
@@ -1632,6 +1652,8 @@ impl IrCommand for Command {
             Self::SetPersistence { .. } => "تنظیم ذخیرهٔ بازی".to_string(),
             Self::SetLevelMap { .. } => "تنظیم نقشهٔ مراحل".to_string(),
             Self::SetAgentMemory { .. } => "تنظیم حافظهٔ دستیار".to_string(),
+            Self::SetMobileSettings { .. } => "تنظیم نمایش موبایل".to_string(),
+            Self::SetTouchControls { .. } => "تنظیم دکمه‌های لمسی".to_string(),
             Self::AddDialogue { dialogue } => format!("ساختن گفت‌وگو «{}»", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("برداشتن گفت‌وگوی «{}»", dialogue.name)
@@ -1720,6 +1742,8 @@ impl IrCommand for Command {
             Self::SetPersistence { .. } => "Tune game save options".to_string(),
             Self::SetLevelMap { .. } => "Tune level map".to_string(),
             Self::SetAgentMemory { .. } => "Tune assistant memory".to_string(),
+            Self::SetMobileSettings { .. } => "Tune phone display".to_string(),
+            Self::SetTouchControls { .. } => "Tune touch controls".to_string(),
             Self::AddDialogue { dialogue } => format!("Create dialogue \"{}\"", dialogue.name),
             Self::RemoveDialogue { dialogue, .. } => {
                 format!("Remove dialogue \"{}\"", dialogue.name)
@@ -2141,6 +2165,12 @@ impl IrCommand for Command {
             Self::SetAgentMemory { .. } => Ok(Self::SetAgentMemory {
                 notes: before.agent_memory.clone(),
             }),
+            Self::SetMobileSettings { .. } => Ok(Self::SetMobileSettings {
+                settings: before.mobile.clone(),
+            }),
+            Self::SetTouchControls { .. } => Ok(Self::SetTouchControls {
+                controls: before.touch_controls.clone(),
+            }),
             Self::AddDialogue { dialogue } => Ok(Self::RemoveDialogue {
                 dialogue: dialogue.clone(),
                 restore_next_id: Some(before.next_id),
@@ -2463,6 +2493,12 @@ impl IrCommand for Command {
             }
             Self::SetAgentMemory { .. } => {
                 vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("agentMemory")]
+            }
+            Self::SetMobileSettings { .. } => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("mobile")]
+            }
+            Self::SetTouchControls { .. } => {
+                vec![ChangeEvent::new(ChangeKind::FieldSet).at_field("touchControls")]
             }
             Self::AddDialogue { dialogue } => {
                 vec![ChangeEvent::new(ChangeKind::DialogueAdded).on_dialogue(dialogue.id)]

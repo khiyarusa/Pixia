@@ -998,3 +998,76 @@ html[dir='rtl'] .bar span { animation-direction: alternate-reverse; }
 .export-level-stars { display: flex; gap: 3px; }
 .export-level-star { color: rgb(255 255 255 / 0.2); display: inline-flex; }
 .export-level-star.on { color: #ffd24a; }
+
+/* Stage 41: mobile touch controls overlay (same runtime on phones/Android) */
+.touch-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  direction: ltr;
+}
+.touch-overlay.touch-hidden { display: none; }
+.touch-control {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  border-radius: 50%;
+  color: #f4f8ff;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.55);
+  transition: transform 90ms ease-out, background 90ms ease-out, border-color 90ms ease-out;
+}
+.touch-joystick {
+  border: 2px solid rgb(255 255 255 / 0.36);
+  background: rgb(14 18 28 / 0.34);
+  box-shadow: inset 0 0 22px rgb(0 0 0 / 0.28);
+}
+.touch-stick-ring {
+  position: absolute;
+  inset: 18%;
+  border-radius: 50%;
+  border: 1px dashed rgb(255 255 255 / 0.22);
+}
+.touch-stick-knob {
+  position: relative;
+  display: block;
+  width: 40%;
+  height: 40%;
+  border-radius: 50%;
+  background: rgb(143 227 255 / 0.72);
+  border: 2px solid rgb(255 255 255 / 0.62);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.32);
+  transition: transform 60ms linear;
+}
+.touch-button {
+  border: 2px solid rgb(255 255 255 / 0.34);
+  background: rgb(20 26 40 / 0.46);
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.3);
+}
+.touch-button.primary {
+  border-color: rgb(143 227 255 / 0.7);
+  background: rgb(36 78 118 / 0.55);
+}
+.touch-control.active {
+  transform: scale(0.94);
+  border-color: rgb(143 227 255 / 0.95);
+  background: rgb(46 96 142 / 0.62);
+}
+.touch-label {
+  position: relative;
+  padding: 0 6px;
+  line-height: 1.1;
+  text-align: center;
+  white-space: nowrap;
+}
+@media (prefers-reduced-motion: reduce) {
+  .touch-control,
+  .touch-stick-knob { transition: none; }
+}

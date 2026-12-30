@@ -14,7 +14,7 @@ mod types;
 pub use types::*;
 
 /// Version of the serialized project schema. Bump with every schema change.
-pub const SCHEMA_VERSION: u32 = 17;
+pub const SCHEMA_VERSION: u32 = 18;
 
 /// Version of the typed scripting game API baked into projects (stage 19).
 pub const GAME_API_VERSION: u32 = 1;
@@ -157,6 +157,15 @@ pub struct Project {
     pub persistence: PersistenceSettings,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub level_map: Option<LevelMap>,
+    /// Phone export settings (stage 41).
+    #[serde(default, skip_serializing_if = "MobileSettings::is_default")]
+    pub mobile: MobileSettings,
+    /// Editable on-screen touch controls (stage 41).
+    #[serde(
+        default = "default_touch_controls",
+        skip_serializing_if = "touch_controls_are_default"
+    )]
+    pub touch_controls: Vec<TouchControl>,
     /// User-editable local agent memory notes (stage 33).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agent_memory: Vec<String>,
@@ -199,6 +208,8 @@ impl Project {
             items: Vec::new(),
             persistence: PersistenceSettings::default(),
             level_map: None,
+            mobile: MobileSettings::default(),
+            touch_controls: default_touch_controls(),
             agent_memory: Vec::new(),
         }
     }
@@ -827,6 +838,60 @@ impl Project {
                         )));
                     }
                 }
+            }
+        }
+        if self.mobile.safe_area_inset > 64 {
+            return Err(ValidationError::InvalidPersistence {
+                reason: "mobile safeAreaInset must be between 0 and 64".to_string(),
+            });
+        }
+        if self.touch_controls.len() > MAX_TOUCH_CONTROLS {
+            return Err(ValidationError::InvalidPersistence {
+                reason: format!("at most {MAX_TOUCH_CONTROLS} touch controls are allowed"),
+            });
+        }
+        let mut touch_keys = BTreeSet::new();
+        for control in &self.touch_controls {
+            let key = control.key.trim();
+            if key.is_empty()
+                || key.len() > 24
+                || !key
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+            {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: "touch control key must be 1-24 letters, digits, '-' or '_'"
+                        .to_string(),
+                });
+            }
+            if !touch_keys.insert(key.to_string()) {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: format!("duplicate touch control key '{key}'"),
+                });
+            }
+            if !control.x.is_finite()
+                || !control.y.is_finite()
+                || !control.width.is_finite()
+                || !control.height.is_finite()
+                || !(0.0..=960.0).contains(&control.x)
+                || !(0.0..=540.0).contains(&control.y)
+                || !(28.0..=260.0).contains(&control.width)
+                || !(28.0..=260.0).contains(&control.height)
+            {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: "touch control position/size is out of the 960x540 frame bounds"
+                        .to_string(),
+                });
+            }
+            if control.label_fa.chars().count() > 40 || control.label_en.chars().count() > 40 {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: "touch control labels must be at most 40 chars".to_string(),
+                });
+            }
+            if control.kind == TouchControlKind::Joystick && control.action != TouchAction::Move {
+                return Err(ValidationError::InvalidPersistence {
+                    reason: "a joystick must feed the Move action".to_string(),
+                });
             }
         }
         if self.items.len() > 128 {

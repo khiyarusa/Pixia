@@ -54,6 +54,21 @@ export interface DesktopSettings {
   fullscreen: boolean;
 }
 
+export interface AndroidInfo {
+  unsigned: boolean;
+  apkBuilt: boolean;
+  coreFilesMatch: boolean;
+  coreHash: string;
+  orientation: string;
+  safeAreaInset: number;
+  defaultLowTier: boolean;
+  touchControls: number;
+  wrapperFiles: number;
+  icon: string;
+  signingNoteFa: string;
+  signingNoteEn: string;
+}
+
 export interface DesktopInfo {
   unsigned: boolean;
   coreFilesMatch: boolean;
@@ -70,8 +85,9 @@ export interface ExportResult {
   runHtml: string;
   report: ExportReport;
   fileName: string;
-  target: 'web' | 'desktop';
+  target: 'web' | 'desktop' | 'android';
   desktopInfo?: DesktopInfo;
+  androidInfo?: AndroidInfo;
 }
 
 interface ExportResponseDto {
@@ -80,6 +96,7 @@ interface ExportResponseDto {
   runHtml?: string;
   report?: ExportReport;
   desktopInfo?: DesktopInfo;
+  androidInfo?: AndroidInfo;
   error?: { code: string; message: string };
 }
 
@@ -136,13 +153,17 @@ async function fetchBase64(url: string): Promise<string> {
   return bytesToBase64(new Uint8Array(await response.arrayBuffer()));
 }
 
-export function exportFileName(projectName: string, target: 'web' | 'desktop' = 'web'): string {
+export function exportFileName(
+  projectName: string,
+  target: 'web' | 'desktop' | 'android' = 'web',
+): string {
   const slug = projectName
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9\u0600-\u06FF]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `${slug || 'pixia-game'}-${target === 'desktop' ? 'desktop' : 'html5'}.zip`;
+  const suffix = target === 'desktop' ? 'desktop' : target === 'android' ? 'android' : 'html5';
+  return `${slug || 'pixia-game'}-${suffix}.zip`;
 }
 
 /**
@@ -169,9 +190,19 @@ export async function exportDesktop(
   return runExport(project, 'desktop', desktop, onProgress, outputName, icon);
 }
 
+/** Same HTML5 core + Tauri mobile wrapper with touch/mobile settings (stage 41). */
+export async function exportAndroid(
+  project: ProjectDto,
+  onProgress?: (step: number) => void,
+  outputName?: string,
+  icon?: string,
+): Promise<ExportResult> {
+  return runExport(project, 'android', undefined, onProgress, outputName, icon);
+}
+
 async function runExport(
   project: ProjectDto,
-  target: 'web' | 'desktop',
+  target: 'web' | 'desktop' | 'android',
   desktop: DesktopSettings | undefined,
   onProgress?: (step: number) => void,
   outputName?: string,
@@ -209,7 +240,7 @@ async function runExport(
     fonts,
     gameCss: gameCssSource,
     icon: icon ?? 'logo',
-    target: target === 'desktop' ? 'desktop' : 'html5',
+    target: target === 'desktop' ? 'desktop' : target === 'android' ? 'android' : 'html5',
     desktop: target === 'desktop' ? desktop : undefined,
   };
   const encoded = new TextEncoder().encode(JSON.stringify(request));
@@ -237,6 +268,7 @@ async function runExport(
     fileName: exportFileName(title, target),
     target,
     desktopInfo: response.desktopInfo,
+    androidInfo: response.androidInfo,
   };
 }
 

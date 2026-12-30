@@ -101,7 +101,7 @@ fn persistence_and_level_map_commands_undo_and_validate() {
     bus.redo().unwrap();
     let text = serialize_project(bus.project()).unwrap();
     let parsed = deserialize_project(&text).unwrap();
-    assert_eq!(parsed.schema_version, 17);
+    assert_eq!(parsed.schema_version, 18);
     assert_eq!(parsed, *bus.project());
     assert_eq!(parsed.level_map, Some(map.clone()));
 

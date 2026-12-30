@@ -91,10 +91,11 @@
     { id: 'effects', icon: 'effects' },
     { id: 'enemies', icon: 'enemies' },
     { id: 'story', icon: 'story' },
+    { id: 'mobile', icon: 'mobile' },
     { id: 'ai', icon: 'ai' },
   ] as const satisfies ReadonlyArray<{
     id: RailSection;
-    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'ai';
+    icon: 'scene' | 'assets' | 'animation' | 'ui' | 'behaviour' | 'sound' | 'effects' | 'enemies' | 'story' | 'mobile' | 'ai';
   }>;
 
   type ToolIcon = 'cursor' | 'brush' | 'bucket' | 'rect' | 'eraser' | 'eyedropper';
@@ -187,6 +188,7 @@
   let UiPanelComp = $state<LazyComp | null>(null);
   let StoryPanelComp = $state<LazyComp | null>(null);
   let EffectsPanelComp = $state<LazyComp | null>(null);
+  let MobilePanelComp = $state<LazyComp | null>(null);
   let PixelEditorComp = $state<LazyComp | null>(null);
   let RuntimePreviewComp = $state<LazyComp | null>(null);
   let importSeedFiles = $state<File[]>([]);
@@ -696,6 +698,11 @@
     if (lastPanel === 'effects' && !EffectsPanelComp) {
       void import('./EffectsPanel.svelte').then((module) => {
         EffectsPanelComp = module.default as unknown as LazyComp;
+      });
+    }
+    if (lastPanel === 'mobile' && !MobilePanelComp) {
+      void import('./MobilePanel.svelte').then((module) => {
+        MobilePanelComp = module.default as unknown as LazyComp;
       });
     }
   });
@@ -2740,6 +2747,14 @@
             selectedEntityId={selectedEntity?.id ?? null}
             onApply={applyCommands}
           ></StoryPanelComp>
+        {/if}
+      {:else if lastPanel === 'mobile'}
+        {#if project && MobilePanelComp}
+          <MobilePanelComp
+            {lang}
+            {project}
+            onApply={applyCommands}
+          ></MobilePanelComp>
         {/if}
       {:else if lastPanel === 'enemies'}
         {#if project}

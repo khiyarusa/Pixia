@@ -1306,6 +1306,160 @@ pub struct LevelMap {
     pub nodes: Vec<LevelMapNode>,
 }
 
+/// Mobile orientation preference for Android/phone exports (stage 41).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MobileOrientation {
+    Auto,
+    #[default]
+    Landscape,
+    Portrait,
+}
+
+impl MobileOrientation {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Landscape => "landscape",
+            Self::Portrait => "portrait",
+        }
+    }
+}
+
+/// Phone/tablet export settings (stage 41): orientation, notch safe area and
+/// low-tier default on weak devices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MobileSettings {
+    #[serde(default)]
+    pub orientation: MobileOrientation,
+    /// Logical safe-area padding (960x540 frame units) for notches/rounded corners.
+    #[serde(default = "default_safe_area_inset")]
+    pub safe_area_inset: u32,
+    /// Default rendering/particle tier to Low on phones and weak devices.
+    #[serde(default = "default_true")]
+    pub default_low_tier: bool,
+}
+
+fn default_safe_area_inset() -> u32 {
+    16
+}
+
+impl Default for MobileSettings {
+    fn default() -> Self {
+        Self {
+            orientation: MobileOrientation::Landscape,
+            safe_area_inset: 16,
+            default_low_tier: true,
+        }
+    }
+}
+
+impl MobileSettings {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Touch control kind (stage 41): analog virtual stick or press button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TouchControlKind {
+    #[default]
+    Joystick,
+    Button,
+}
+
+/// Action a touch control feeds into the shared input mask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TouchAction {
+    #[default]
+    Move,
+    Jump,
+    Dash,
+    Fire,
+    Pause,
+    Interact,
+}
+
+/// One editable touch control placed in the 960x540 logical UI frame
+/// (stage 41). Key is stable across reorders and saved projects.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TouchControl {
+    pub key: String,
+    #[serde(default)]
+    pub kind: TouchControlKind,
+    #[serde(default)]
+    pub action: TouchAction,
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+    #[serde(default)]
+    pub label_fa: String,
+    #[serde(default)]
+    pub label_en: String,
+}
+
+pub const MAX_TOUCH_CONTROLS: usize = 12;
+
+/// Default on-screen controls: left stick, jump/dash/fire buttons, readable
+/// with both thumbs and kept clear of the middle play field.
+pub fn default_touch_controls() -> Vec<TouchControl> {
+    vec![
+        TouchControl {
+            key: "move".to_string(),
+            kind: TouchControlKind::Joystick,
+            action: TouchAction::Move,
+            x: 32.0,
+            y: 360.0,
+            width: 132.0,
+            height: 132.0,
+            label_fa: "حرکت".to_string(),
+            label_en: "Move".to_string(),
+        },
+        TouchControl {
+            key: "jump".to_string(),
+            kind: TouchControlKind::Button,
+            action: TouchAction::Jump,
+            x: 760.0,
+            y: 356.0,
+            width: 112.0,
+            height: 112.0,
+            label_fa: "پرش".to_string(),
+            label_en: "Jump".to_string(),
+        },
+        TouchControl {
+            key: "dash".to_string(),
+            kind: TouchControlKind::Button,
+            action: TouchAction::Dash,
+            x: 850.0,
+            y: 236.0,
+            width: 88.0,
+            height: 88.0,
+            label_fa: "جهش".to_string(),
+            label_en: "Dash".to_string(),
+        },
+        TouchControl {
+            key: "fire".to_string(),
+            kind: TouchControlKind::Button,
+            action: TouchAction::Fire,
+            x: 648.0,
+            y: 404.0,
+            width: 84.0,
+            height: 84.0,
+            label_fa: "شلیک".to_string(),
+            label_en: "Fire".to_string(),
+        },
+    ]
+}
+
+pub fn touch_controls_are_default(controls: &[TouchControl]) -> bool {
+    *controls == default_touch_controls()
+}
+
 /// Project-local agent memory notes (stage 33). Stored in the project, never
 /// in the cloud; bounded and sanitized so imported projects cannot poison it.
 pub const MAX_AGENT_MEMORY_NOTES: usize = 20;

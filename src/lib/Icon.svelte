@@ -45,7 +45,8 @@
       | 'key'
       | 'settings'
       | 'lock'
-      | 'star';
+      | 'star'
+      | 'mobile';
     size?: number;
   }
 
@@ -64,7 +65,11 @@
   stroke-linejoin="round"
   aria-hidden="true"
 >
-  {#if name === 'play'}
+  {#if name === 'mobile'}
+    <rect x="7" y="2.8" width="10" height="18.4" rx="2.4" />
+    <path d="M10.5 5.8h3" />
+    <circle cx="12" cy="18" r="0.9" fill="currentColor" stroke="none" />
+  {:else if name === 'play'}
     <path d="M8 5.5v13l10-6.5-10-6.5Z" fill="currentColor" stroke="none" />
   {:else if name === 'lock'}
     <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
