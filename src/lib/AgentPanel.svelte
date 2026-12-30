@@ -260,6 +260,21 @@
     },
   } as const;
   const safetyCopy = $derived(SAFETY_COPY[lang]);
+  const SLASH_COPY = {
+    fa: {
+      build: 'بساز: یه سکو بساز',
+      fix: 'اصلاح: قهرمان رو سریع کن',
+      test: 'تست: سه تا سکه بذار',
+      context: 'زمینه',
+    },
+    en: {
+      build: 'Build: add a platform',
+      fix: 'Fix: make the hero faster',
+      test: 'Test: add three coins',
+      context: 'Context',
+    },
+  } as const;
+  const slashCopy = $derived(SLASH_COPY[lang]);
 
   function exportAuditLog(): void {
     const payload = JSON.stringify({ schemaVersion: 1, exportedAt: Date.now(), entries: logs }, null, 2);
@@ -971,6 +986,12 @@
       send();
     }}
   >
+    <div class="agent-slash-row" dir={lang === 'fa' ? 'rtl' : 'ltr'}>
+      <button type="button" class="agent-slash" data-testid="agent-slash-build" onclick={() => { input = slashCopy.build.split(': ')[1] ?? slashCopy.build; }}>{slashCopy.build}</button>
+      <button type="button" class="agent-slash" data-testid="agent-slash-fix" onclick={() => { input = slashCopy.fix.split(': ')[1] ?? slashCopy.fix; }}>{slashCopy.fix}</button>
+      <button type="button" class="agent-slash" data-testid="agent-slash-test" onclick={() => { input = slashCopy.test.split(': ')[1] ?? slashCopy.test; }}>{slashCopy.test}</button>
+      <span class="agent-context-chip" data-testid="agent-context-chip">{slashCopy.context}: {project.name}</span>
+    </div>
     <textarea
       rows="2"
       data-testid="agent-input"
@@ -1444,6 +1465,33 @@
   .agent-fix-card em {
     font-style: normal;
     color: var(--muted);
+  }
+  .agent-slash-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-bottom: 5px;
+  }
+  .agent-slash {
+    padding: 3px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-size: 9.5px;
+    cursor: pointer;
+  }
+  .agent-slash:hover {
+    border-color: var(--accent);
+  }
+  .agent-context-chip {
+    padding: 3px 7px;
+    border-radius: 999px;
+    background: rgb(183 140 255 / 0.12);
+    border: 1px solid rgb(183 140 255 / 0.3);
+    color: var(--muted);
+    font-size: 9.5px;
   }
   .agent-log summary {
     cursor: pointer;
