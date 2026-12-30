@@ -3,6 +3,39 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 40 — Desktop export: Windows/Linux/macOS (2026-12-30)
+
+- Code commit `388bcd3` + fix `a0659d9`; CI run `52772411307` green (docs,
+  frontend check/Vitest/build/budgets + Playwright goldens/template matrix,
+  rust fmt/clippy/tests + WASM freshness, and desktop-matrix job on
+  ubuntu-latest, windows-latest, macos-latest).
+- Real desktop wrapper export from the Rust core (`pixia-export`):
+  `desktop_sample` example runs the same `ExportRequest` path as the editor;
+  desktop zip carries the HTML5 game core plus a `desktop/` Tauri 2 wrapper
+  (`tauri.conf.json`, `Cargo.toml`, `src/main.rs`, generated icon PNG,
+  `DESKTOP-REPORT.json`). Window size 960x540/fullscreen setting applied in
+  `main.rs`; desktop saves route to the OS app-data dir via
+  `__PIXIA_DESKTOP_SAVES__`; gamepad/keyboard parity stays in the shared
+  runtime.
+- CI matrix evidence: each OS runner builds the sample wrapper and runs
+  `scripts/desktop_matrix.mjs` proving bundle byte-identity vs the HTML5
+  export core file-by-file (`sha256`), window/icon/report/fa/en unsigned
+  labels and app-data saves; Ubuntu also runs headless Chromium smoke boot
+  of the identical core (`scripts/desktop_smoke.mjs`, export-ready + menu,
+  zero console/page errors).
+- Editor fa/en: desktop target in ExportDialog with window settings, size
+  report/run-now and honest unsigned warning copy (fa «امضا نشده» / en
+  "Unsigned"); screenshots `screenshots/export-desktop-fa-1280x800.png` and
+  `screenshots/export-desktop-en-1280x800.png` committed in `388bcd3`.
+- Honesty/limits: `signed: false` and unsigned notes in the manifest/report
+  and release notes; signing keys are never stored in the repo. Installers
+  (NSIS/dmg/AppImage/deb) are not produced locally on moz2 because the
+  Tauri Linux gtk/webkit packaging dependencies are unavailable there; the
+  unsigned release-matrix workflow is a configuration placeholder and the
+  cross-OS CI matrix above is the real proof of buildable wrappers. Local
+  installer generation remains owed until a machine with Tauri packaging
+  deps/keys runs stage 57.
+
 ## Stage 35 — Agent builds a whole game from a sentence (2026-12-30)
 
 - Code commit `c64afc6`; CI run `52753703754` green.
@@ -1526,7 +1559,7 @@ here (+ screenshots for visual stages). Newest first.
 | 37 Agent Persian quality and voice of the assistant | done | commit 92719d9, CI 52758151813 green; locked fa/en terminology glossary docs/glossary-fa-en.md (صحنه/قهرمان/مرحله/رفتار/واگرد/دستیار…), human copy rules + bidi rules, docs CI glossary term check, existing fa/en assistant copy audited |
 | 38 Agent eval suite and regression gate | done | commit d8c5ad7, CI 52758151813 green; deterministic 30-case eval suite crates/pixia-agent/tests/eval_suite.rs (10 canonical tweak/build, 6 whole-game fa/en, 4 refactor, 2 asset, 6 safety refusal/gate, context/critique/extension), scoreboard 31/30 pass in CI |
 | 39 Agent UX polish | done | commit cf81e7d, CI 52758151813 green; slash suggestion chips (بساز/اصلاح/تست) fill input, project context chip, existing eased cursor/ripple/checklist/confirm/log retained, refreshed agent fa/en goldens (confirm/done), budgets OK |
-| 40 Desktop export: Windows/Linux/macOS | partial | unsigned release-matrix workflow for Linux/Windows/macOS + honest unsigned release notes/manifest, local Linux gtk/webkit deps unavailable on moz2 so installers not produced in this run |
+| 40 Desktop export: Windows/Linux/macOS | done | commit 388bcd3 + fix a0659d9, CI 52772411307 green incl. unsigned desktop matrix ubuntu/windows/macos; real desktop wrapper export from Rust core with byte-identical HTML5 core proof, generated icon, window/fullscreen settings, OS app-data saves, fa/en export-desktop screenshots, signed:false honesty; local installer limitation on moz2 documented (gtk/webkit packaging deps absent) |
 | 41 Android export | partial | Android signing-guidance note in release workflow; APK/AAB and touch overlay not built in this run (no Android SDK) |
 | 42 PWA, itch.io package, single-file HTML | partial | public/manifest.webmanifest + PWA link on landing page; itch/butler and single-file inliner not implemented in this run |
 | 43 Performance optimizer | partial | existing budget gate/dist 4.83MB + texture/atlas pipeline from earlier stages; auto-tier/optimizer report card not added this run |
