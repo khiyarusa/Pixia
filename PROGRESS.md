@@ -3,6 +3,57 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 28 — Save system, checkpoints, level map (2026-12-30)
+
+- Code commit `419dc35`; CI run `52699018326` green (docs, Rust
+  fmt/clippy/tests + WASM freshness, frontend check/Vitest/build/budgets,
+  full Playwright goldens/smoke suite).
+- IR schema v16: `PersistenceSettings` (scene-state, quests/inventory,
+  autosave checkpoints, 1–5 save slots), persistent `Variable.persistent`
+  flags, `LevelMap`/`LevelMapNode` scene cards with unlock/stars variable
+  bindings; validation (referential integrity, numeric bindings, duplicate
+  scenes) + migration 15→16 in `pixia-store`; typed commands
+  `SetPersistence`/`SetLevelMap` with requires/ensures, inverse, undo/redo,
+  change events and fa/en labels; bridge DTO/validators + BakedData carry the
+  new fields.
+- Runtime ABI 17: versioned `GameSaveFile` v2 (metadata slot/time/scene/
+  thumbnail/checkpoint, variables, story quests/inventory/equipment, full
+  deterministic simulation state incl. RNG, AI patrol state and checkpoint
+  serial); legacy stage-27 v1 save migration; corrupt/future saves rejected
+  without mutation; persistent-variable profile JSON; scene switch by id;
+  checkpoint touch serial drives shell autosave. Rust playtests prove
+  save→reload identical tick hash and story/scene state, legacy migration,
+  corrupt rejection, persistence option toggles and checkpoint serial.
+- Shell: `saveStore.ts` transport abstraction (Tauri desktop file saves under
+  app config via `game_save_read/write/remove` commands, IndexedDB, then
+  localStorage fallback; desktop paths sandboxed and atomic); slot backup
+  copy on overwrite; corrupt-slot recovery falls back to backup → autosave →
+  another healthy slot with a plain fa/en message; slot metadata reader,
+  persistent profile storage; Vitest covers backup/recovery order, legacy
+  metadata and rejection.
+- Editor: Save & Map tab inside Story panel (persistence toggles, slot count,
+  map title/nodes/editor with scene/variable pickers + lock/star preview card
+  grid) driving typed commands with Undo/Redo and canvas >= 90%.
+- Runtime shell + exported HTML5: save/load overlay (slot cards with
+  time/scene/thumbnail, save/load/export JSON/import JSON, autosave checkpoint
+  card, plain recovery/error messages), level map overlay with lock/stars
+  driven by persistent variables and scene switching, runtime-tools buttons
+  and shortcuts, persistent profile sync; exported shell maps/saves via
+  localStorage with identical recovery. Save design choice documented:
+  loading restores the snapshot's quest/inventory variables (classic
+  save-scum is allowed in single-player; no anti-cheat), while older copies
+  remain in the backup slot.
+- Templates regenerated through the Command Bus: Crate Puzzle gains the
+  10-level map and persistent star variables; platformer/runner/topdown/
+  shooter carry schema v16 defaults. Evidence: 2 command tests + 5 save
+  playtests + 4 Vitest cases; Playwright stage 28 covers editor undo, real
+  checkpoint autosave in IndexedDB, backup recovery message, JSON export +
+  legacy v1 import, map lock/star persistent profile, scene switch, and
+  exported file:// save/load/corrupt recovery/map; goldens
+  `save-map-fa/en`, `level-map-fa/en`, `saves-fa/en` 1280x800 (stable 0px
+  diff re-run); bundle budget OK (largest JS 119.7 KB gzip, CSS 25.5 KB,
+  dist 3.79 MB); zero console errors.
+
 ## Stage 27 — Dialogue, quests, inventory (2026-12-29)
 
 - Code commit `ddbf749`; CI run `52512637245` green (docs, Rust
@@ -1241,7 +1292,7 @@ here (+ screenshots for visual stages). Newest first.
 | 11 Asset import and spritesheet slicing | done | commit ef05c65, CI 51936181748 green; Rust import pipeline grid/auto/JSON slicing, trim, dedupe, resize offer, licence records, batch 200 one undo, search/chips tray, import goldens |
 | 12 Pixel-art editor inside Pixia | done | commit 3d63011, CI 51937907888 green; Canvas2D pixel editor tools/mirror/fill/line/rect/eyedropper, frames/onion/palettes/3200% zoom, PNG round-trip via one transaction, pixel-editor fa/en goldens |
 | 13 Animation timeline and state machines | done | commit ed49d28, CI 51961380809 green; IR v2 animations/state machines, Rust condition catalogue, compiler bake, runtime ABI 6 deterministic animation state + frame events, AnimationPanel with onion preview, animation fa/en goldens |
-| 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v3 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens |
+| 14 Tilemap depth: autotile, parallax, layers | done | commit edc8e82, CI 51982035907 green; IR v3 autotile/slopes/tile props/layer opacity/lock/parallax, blob47 table+256 mode, slope/ice/conveyor/ladder physics, chunk culling+minimap, blob rule editor, tilemap fa/en goldens (goldens refreshed and re-verified 2026-12-30) |
 | 15 Camera system | done | commit 31c53bc, CI 52071008768 green; deterministic camera follow/lookahead/deadzone/bounds/shake/zoom zones, CameraTarget component, camera behaviour cards + inspector, preview frame overlay, interpolated camera runtime+export, 4 Rust camera playtests + camera proptests, Playwright bounds/zoom/shake + exported camera, camera fa/en goldens |
 | 16 Audio engine, SFX synth, music | done | commit 35c0ac5, CI 52084528859 green; WebAudio buses/limiter/32-voice pool/crossfade/loops/blur-mute, spatial SoundEmitter + PlayMusic/StopSound cards, Rust pixia-audio synth WASM + hash goldens, SoundPanel CC0 library/waveforms/synth, level2 music crossfade, autoplay hint, sound fa/en goldens, dist 5.65 MB |
 | 17 HUD and UI builder for games | done | commit 14615e1, CI 52095810787 green; IR v5 UiScreen/widgets/anchors/bindings/actions + commands, deterministic Rust bindings + UI actions, IR-rendered menus/HUD/pause/win/settings with RTL mirror + keyboard/gamepad focus, UiPanel frame presets/palette/drag/properties, gzip-shipped WASM (dist 2.55 MB), ui fa/en goldens |
@@ -1255,7 +1306,7 @@ here (+ screenshots for visual stages). Newest first.
 | 25 Enemy AI behaviours | done | commit 9e0ddd9, CI 52454418275 green; IR v13 EnemyAi presets/waypoints/BossPattern/global difficulty + SetEnemyAi/SetAiWaypoints/SetBossPattern/SetDifficulty, migration 12→13, staggered spatial-hash perception + LOS + deterministic boss phases + difficulty scaling, ABI 14 preview+export stats, Top-Down Adventure & Tiny Platformer upgraded, Enemies panel with canvas waypoint editor and boss card stacks fa/en, 7 AI playtests + command/IR tests + Playwright/export file:// checks, enemies/boss-phases fa/en goldens |
 | 26 Particles and juice | done | commit 5a7b0a7, CI 52479364594 green; IR v14 ParticleEmitter/WeatherSettings/juice actions + SetParticleEmitter/SetSceneWeather with undo, pooled capped deterministic visual-only particles + Low tier halving + ABI 15 preview/export FX, hit-stop/shake/flash/squash/tweens, Effects panel live preview/2000-particle stress + fa/en copy, Top-Down Adventure & Tiny Platformer upgraded, 2 command + 5 effects playtests + Playwright/export file:// checks, effects/effects-weather/effects-ingame fa/en goldens |
 | 27 Dialogue, quests, inventory | done | commit ddbf749, CI 52512637245 green; IR v15 Dialogue/Quest/ItemDef/Npc + SetNpc/Add/Set/Remove story commands + warnings, ABI 16 deterministic story state (facing prompt, conditional choices, typewriter payload, quest tracker+variable rewards, inventory stacks use/equip, save contract export/import), Top-Down Adventure upgraded with Elder dialogue/quest/items, Story panel fa/en with live preview + grid, 2 command + 3 story playtests + Playwright/export file:// checks, story dialogue/inventory + in-game dialogue/inventory fa/en goldens |
-| 28 Save system, checkpoints, level map | not started | — |
+| 28 Save system, checkpoints, level map | done | commit 419dc35, CI 52699018326 green; IR v16 PersistenceSettings + persistent Variable flags + LevelMap/Node + SetPersistence/SetLevelMap with undo/validation, migration 15→16, ABI 17 versioned save v2 (metadata, story+sim state, RNG/AI state, legacy v1 migration, corrupt rejection), persistent variable profile, checkpoint serial autosave, saveStore IndexedDB/localStorage/Tauri desktop file transport with sandboxed atomic writes, backup+autosave+healthy-slot corrupt recovery with plain fa/en message, Save & Map editor tab, runtime save/map overlays with thumbnails/export/import, exported file:// saves+map, Crate Puzzle 10-level map + persistent stars, 2 command + 5 save playtests + 4 Vitest + Playwright/export checks, save-map/level-map/saves fa/en goldens |
 | 29 Template gallery polish + sample games pack | not started | — |
 | 30 Agent tools: full catalogue | not started | — |
 | 31 Agent playtest-fix loop depth | not started | — |
