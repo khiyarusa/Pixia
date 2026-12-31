@@ -2416,7 +2416,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "pixia"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "keyring",
  "pixia-commands",
@@ -2428,7 +2428,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-agent"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "pixia-commands",
  "pixia-ir",
@@ -2441,7 +2441,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-assets"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "png",
@@ -2452,11 +2452,11 @@ dependencies = [
 
 [[package]]
 name = "pixia-audio"
-version = "0.1.0"
+version = "1.0.0"
 
 [[package]]
 name = "pixia-commands"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "pixia-ir",
  "pixia-physics",
@@ -2468,7 +2468,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-compiler"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "pixia-ir",
  "pixia-physics",
@@ -2480,7 +2480,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-export"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "crc32fast",
@@ -2497,7 +2497,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-ir"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2506,7 +2506,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-physics"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "criterion",
  "pixia-ir",
@@ -2516,7 +2516,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-runtime-wasm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "pixia-commands",
  "pixia-compiler",
@@ -2528,7 +2528,7 @@ dependencies = [
 
 [[package]]
 name = "pixia-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.23.1",
  "crc32fast",

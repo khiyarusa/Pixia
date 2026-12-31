@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "checkedDate": "2026-12-31",
+  "packs": [
+    {
+      "id": "pixia-original",
+      "nameFa": "بستهٔ اصلی پیکسیا",
+      "nameEn": "Pixia original pack",
+      "styleFamily": "pixel",
+      "licence": "CC0-1.0",
+      "source": "Generated in-repo by scripts/generate_sample_assets.mjs",
+      "folder": "assets-cc0/pixia-original",
+      "tagsFa": ["پلتفرمر", "قهرمان", "سکه", "دشمن", "صدا"],
+      "tagsEn": ["platformer", "hero", "coin", "enemy", "audio"],
+      "sizeBudgetKb": 450
+    },
+    {
+      "id": "kenney-match3",
+      "nameFa": "کیت شروع کنی (مچ ۳)",
+      "nameEn": "Kenney Starter Kit Match-3",
+      "styleFamily": "pixel",
+      "licence": "CC0-1.0",
+      "source": "github.com/KenneyNL/Starter-Kit-Match-3 @ 4ddb3d2a (see assets-cc0/SOURCE.md)",
+      "folder": "assets-cc0/kenney-match3",
+      "tagsFa": ["کاشی", "شخصیت", "افکت"],
+      "tagsEn": ["tile", "character", "particle"],
+      "sizeBudgetKb": 500
+    }
+  ]
+}

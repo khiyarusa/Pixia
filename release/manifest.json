@@ -2,13 +2,33 @@
   "name": "Pixia",
   "version": "1.0.0",
   "signed": false,
-  "note": "Unsigned builds; verify checksums manually before running.",
-  "generatedAt": "2026-12-30T13:19:38.094Z",
+  "note": "Unsigned builds; verify checksums manually before running. Signing keys are never stored in repo.",
+  "generatedAt": "2026-12-31T00:26:25.389163Z",
   "files": [
     {
-      "path": "templates-manifest.json",
+      "path": "templates/manifest.json",
       "sha256": "5f9cf3a38e7eab07d6a1fa0d68e6963896f26bf09540248928e808299e94539e",
       "bytes": 9291
+    },
+    {
+      "path": "site/presskit.json",
+      "sha256": "7ea8a3e5b18ce54be86b725ce3d580f18685254634ba1eca953c34ecaa129a87",
+      "bytes": 839
+    },
+    {
+      "path": "docs/release-notes-v1.0.0.md",
+      "sha256": "6ba950eb2cd733239da97c478064893059fcdae295927fc1b39c69f9a2c8684b",
+      "bytes": 1141
+    },
+    {
+      "path": "docs/security-audit.md",
+      "sha256": "7b3510cbbce61e8996323096a2042be7dc78f05f06f5440479399e76da99d142",
+      "bytes": 1709
+    },
+    {
+      "path": "docs/perf-report.md",
+      "sha256": "d25e24d65549cfd7b5f4de845ce69e0ea98f1dd579d158deca78130dec6564a2",
+      "bytes": 1583
     }
   ]
 }

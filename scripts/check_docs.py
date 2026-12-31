@@ -110,3 +110,25 @@ print(f"docs={len(docs)} stages={len(stages)} skills={len(skills)} md_lines={tot
 if errors:
     print("FAIL:"); [print(" -",e) for e in errors]; sys.exit(1)
 print("docs check OK")
+
+
+# Stage 51/52/57/58 checks: curated CC0 packs, help articles, site links.
+import subprocess as _sp
+_r = _sp.run([sys.executable, os.path.join(root, "scripts/check_library.py")], capture_output=True, text=True)
+if _r.returncode != 0:
+    errors.append("library check failed: " + (_r.stdout + _r.stderr).strip())
+help_path = os.path.join(root, "src/lib/helpArticles.ts")
+if not os.path.isfile(help_path):
+    errors.append("missing src/lib/helpArticles.ts")
+else:
+    htext = open(help_path, encoding="utf-8").read()
+    for token in ["jump-coyote", "ground-tiles", "behaviour-cards", "export-html5", "titleFa", "titleEn"]:
+        if token not in htext:
+            errors.append(f"help articles missing {token}")
+for pth in ["docs/security-audit.md", "docs/perf-report.md", "docs/postmortem.md",
+            "docs/announcement-fa-en.md", "site/index.html", "site/index-en.html"]:
+    if not os.path.isfile(os.path.join(root, pth)):
+        errors.append(f"missing {pth}")
+if errors:
+    print("\n".join(errors))
+    sys.exit(1)

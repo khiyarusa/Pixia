@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, untrack, type Component } from 'svelte';
   import Icon from './Icon.svelte';
+  import Tutorial from './Tutorial.svelte';
+  import HelpPanel from './HelpPanel.svelte';
   import EditorCanvas from './EditorCanvas.svelte';
 
   type LazyComp = Component<Record<string, unknown>>;
@@ -169,6 +171,8 @@
 
   let canvasApi = $state<EditorCanvasApi | null>(null);
   let activePanel = $state<RailSection | null>(null);
+  let tutorialOpen = $state(false);
+  let helpOpen = $state(false);
   let waypointEditing = $state(false);
   let lastPanel = $state<RailSection>('scene');
   let zoom = $state(1);
@@ -1579,6 +1583,13 @@
   }
 
   onMount(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('tutorial') === '1') tutorialOpen = true;
+      if (params.get('help') === '1') helpOpen = true;
+    } catch {
+      // ignore invalid location
+    }
     const boot = initialProject
       ? coreUseProject(initialProject)
       : (() => {
@@ -3001,6 +3012,20 @@
       onImportProject={importProject}
       onApply={applyCommands}
     ></ExportDialogComp>
+  {/if}
+
+  {#if helpOpen}
+    <HelpPanel {lang} onClose={() => (helpOpen = false)}></HelpPanel>
+  {/if}
+
+  {#if tutorialOpen && project}
+    <Tutorial
+      {lang}
+      {project}
+      playing={playing}
+      exporting={exportOpen}
+      onClose={() => (tutorialOpen = false)}
+    ></Tutorial>
   {/if}
 
   <div class="toast {toast !== '' ? 'show' : ''}" role="status" aria-live="polite">

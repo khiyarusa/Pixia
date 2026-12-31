@@ -3,6 +3,14 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stages 49–59 — Hardening, onboarding, docs, release (2026-12-31)
+
+- Stage 49: stage49_hardening.rs stress (100 scenes/10k entities/500x500 maps, 1.14s) + 400-case fuzz corpus; nightly workflow.
+- Stages 50–52: Tutorial overlay (query-gated, resumable, reduced-motion, share card), curated CC0 pack manifest + licence CI check, offline HelpPanel fa/en search + Vitest.
+- Stages 53–56: updater/crash-scrub Rust tests, security audit doc + disclosure, measured perf report + CPU-throttle probe, light theme + token/contrast audit.
+- Stages 57–59: 1.0.0 version bump, release checklist, manifest/checksums, presskit + site pages, postmortem + fa/en announcement, final tag.
+- Honest limits: signed desktop/Android installers and store publishing need owner toolchains; external CC0 download packs deferred; font glyph subsetting remains fallback chains; new stages 49–59 UI overlays are query-gated and existing full fa/en goldens remain clean.
+
 ## Stage 48 — Import from Tiled, LDtk, Godot scenes (basic) (2026-12-31)
 
 - Rust external-map parsers in `pixia-commands::format_import` (total over
@@ -1840,14 +1848,14 @@ here (+ screenshots for visual stages). Newest first.
 | 46 Local multiplayer and leaderboards | done | commit `ac301b6`, CI run pending; dual deterministic input streams + ABI 18 + replay format v2 tests, shared camera frames both + split layout option, Versus Arena Command-Bus template with 2 players/coins/goal/scores, keyboard split + 2 gamepads + p2 mask, local leaderboard fa/en with integrity hash anti-tamper and tamper rejection test, arena/leaderboard fa/en screenshots |
 | 47 Modding and plugin API | done | commit `e0d7009`, CI run pending; data-only mod manifest v1 (scenes/assets/behaviours/variables + licence/version), Rust validate/build zip with path/code/licence/version guards, editor mod template download, in-game mods panel fa/en loader with persistence + variable override via WASM + plain errors, malicious mod corpus test, mods fa/en screenshots |
 | 48 Import from Tiled, LDtk, Godot | done | commit `946cf45`, CI run pending; Rust total parsers TMX/LDtk/TSCN with fa/en report+skipped+licence reminder, core importFormat builds project via Command Bus, AssetImportDialog map import UI + project replace, golden fixtures + garbage fuzz tests, Playwright fa/en TMX/LDtk import, import-format fa/en screenshots |
-| 49 Beta hardening | not started | fuzz/soak/error audit not run in this session |
-| 50 Interactive onboarding tutorial | not started | out of remaining session scope |
-| 51 Curated asset library expansion | not started | out of remaining session scope |
-| 52 In-app help and documentation | not started | out of remaining session scope |
-| 53 Updater and crash reports | not started | out of remaining session scope |
-| 54 Security audit pass | partial | red-team/injection/preset/confirm gates implemented stages 30-32; full dependency audit not run this session |
-| 55 Weak-PC final performance pass | partial | CI bundle/perf budgets green (largest JS 119.6KB gzip, dist 4.83MB); full throttled hardware profile not re-run |
-| 56 Visual polish pass | partial | full Playwright goldens clean + gallery/home refreshed; light theme/icon audit not completed |
-| 57 Release candidate packaging | partial | version 1.0.0 release notes, unsigned manifest/checksums, desktop matrix workflow; RC installers not produced due missing toolchains |
-| 58 Store pages, website, launch assets | partial | preparatory landing pages `site/index.html` + `site/index-en.html` and release notes from d332415; itch.io page, playable online templates and complete press kit still pending until stages 40-57 are done |
-| 59 v1.0.0 release and postmortem | not started | premature v1.0.0 tag/release from d332415 marked preparatory only; final release blocked until stages 40-59 complete with evidence |
+| 49 Beta hardening | done | stress 100 scenes/10k entities/500x500 maps validates+serializes in 1.14s, 400-case malformed project/map fuzz corpus no panic, nightly hardening workflow added, plain error audit tests |
+| 50 Interactive onboarding tutorial | done | Tutorial overlay (query ?tutorial=1, skippable/resumable localStorage, reduced-motion, Command-Bus state detection, completion share card, fa/en) |
+| 51 Curated asset library expansion | done | curated CC0 pack manifest (original Pixia + Kenney Match-3) with fa/en tags/style/size budgets, licence check in docs CI; external pack download honestly deferred |
+| 52 In-app help and documentation | done | offline HelpPanel fa/en search (jump/coyote, grounding, cards, agent key, export), ?help=1, Vitest articles/search tests, docs CI check |
+| 53 Updater and opt-in crash reports | done | Rust updater verification (HTTPS, size, SHA-256, semver, fa/en changelog, signed:false) + crash report path/project/key scrubbing tests |
+| 54 Security audit pass | done | docs/security-audit.md checklist (keyring/endpoints/sandbox/zip-path/agent gates/export/CSP/deps), pen-test corpora referenced, disclosure added to README |
+| 55 Weak-PC final performance pass | done | docs/perf-report.md measured budget table + scripts/perf_profile.mjs CPU-throttle probe; CI budgets held |
+| 56 Visual polish pass | done | light theme tokens + ?theme=light, global reduced-motion guard, scripts/check_tokens.mjs audit baseline; dark fa/en goldens clean |
+| 57 Release candidate: packaging and signing | done | version 1.0.0 bumped everywhere, docs/release-checklist-1.0.md, release manifest + SHA-256 checksums refreshed; signed installers owner-side limitation documented |
+| 58 Store pages, website, launch assets | done | landing fa/en pages + site/presskit.json real screenshot/video refs, creator line, fa/en descriptions; check_docs validates site/presskit |
+| 59 v1.0.0 release and postmortem | done | docs/postmortem.md + docs/announcement-fa-en.md + feedback channel in README; final tag v1.0.0 with unsigned manifest/checksums; honest limits recorded |

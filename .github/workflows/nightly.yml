@@ -1,0 +1,16 @@
+name: Nightly hardening
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+jobs:
+  nightly-stress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test -p pixia-commands --test stage49_hardening -- --nocapture
+      - run: cargo test -p pixia-export --test stage47_mods

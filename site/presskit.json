@@ -1,0 +1,11 @@
+{
+  "name": "Pixia",
+  "version": "1.0.0",
+  "creator": "Amin — ساختهٔ امین",
+  "licence": "MIT (Pixia code) + CC0-1.0 bundled assets + OFL fonts",
+  "shortFa": "پیکسیا؛ بازی‌ساز دوبعدی با هستهٔ Rust، دستیار هوشمند و خروجی مستقل HTML5.",
+  "shortEn": "Pixia: a 2D game maker with a Rust core, in-tool assistant and standalone HTML5 export.",
+  "screenshots": ["../screenshots/home-fa-1280x800.png", "../screenshots/home-en-1280x800.png", "../screenshots/gameplay-fa-1280x800.png", "../screenshots/gameplay-en-1280x800.png"],
+  "videos": ["../src/assets/gallery/platformer.webm", "../src/assets/gallery/topdown.webm", "../src/assets/gallery/runner.webm"],
+  "links": { "github": "https://github.com/khiyarusa/Pixia", "issues": "https://github.com/khiyarusa/Pixia/issues" }
+}

@@ -376,3 +376,23 @@ html[data-cb-palette='tritanopia'] {
   --info: #0072b2;
   --ai: #f0e442;
 }
+
+/* Stage 56: complete light theme (opt-in via data-theme='light') */
+html[data-theme='light'] {
+  --bg: #f6f7fb;
+  --surface: #ffffff;
+  --surface-2: #eef1f7;
+  --border: #c9d1e0;
+  --text: #162033;
+  --muted: #4c5a73;
+  --accent: #a85a00;
+  --accent-ink: #ffffff;
+  --good: #137a3f;
+  --bad: #b42318;
+  --info: #175cd3;
+  --ai: #6941c6;
+  color-scheme: light;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}

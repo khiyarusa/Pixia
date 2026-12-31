@@ -1,7 +1,7 @@
 {
   "name": "pixia",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Pixia \u2014 2D game maker (Rust cores + Svelte 5 UI + Tauri 2 shell)",
   "type": "module",
   "scripts": {

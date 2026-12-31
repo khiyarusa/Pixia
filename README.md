@@ -46,3 +46,9 @@ Documentation and (future) code: see repository licence decision recorded in
 `docs/12-release-packaging.md` before v1.0. Third-party tools/assets keep
 their own licences, recorded in `docs/08-tools-versions-licenses.md` and
 `assets-cc0/SOURCE.md`. No copyrighted game assets are distributed.
+
+## Security / responsible disclosure
+Please report security issues privately via GitHub Security Advisory on `khiyarusa/Pixia` or open an issue without exploit details. See `docs/security-audit.md`.
+
+## Feedback
+Issues and ideas in Persian or English are welcome at https://github.com/khiyarusa/Pixia/issues.

@@ -12,6 +12,7 @@ use pixia_ir::Project;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+pub mod updater;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
