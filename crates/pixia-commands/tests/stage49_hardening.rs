@@ -83,9 +83,9 @@ fn fuzz_corpus_never_panics_and_errors_stay_plain() {
         state = state.wrapping_mul(1664525).wrapping_add(1013904223);
         let len = (state as usize % 600).max(1);
         let text: String = (0..len)
-            .map(|n| {
+            .map(|_| {
                 state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-                char::from_u32((state % 95 + 32) as u32).unwrap_or(' ')
+                char::from_u32(state % 95 + 32).unwrap_or(' ')
             })
             .collect();
         let _ = deserialize_project(&text);
