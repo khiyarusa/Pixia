@@ -1,22 +1,58 @@
 name: Release matrix (unsigned)
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
 jobs:
-  desktop-android:
-    strategy:
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            target: linux
-          - os: windows-latest
-            target: windows
-          - os: macos-latest
-            target: macos
-    runs-on: ${{ matrix.os }}
+  html5-editor:
+    name: Standalone offline HTML5 editor bundle
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - uses: dtolnay/rust-toolchain@stable
-      - run: npm ci && npm run build && npm run budget
-      - name: Honest unsigned desktop bundle
-        run: echo "Unsigned ${{ matrix.target }} build; signing keys are never stored in repo."
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install pinned dev tools
+        run: cd tools/devtools && npm ci
+      - name: Install Playwright Chromium headless shell
+        run: cd tools/devtools && npx playwright install --with-deps chromium-headless-shell
+      - name: Build real standalone offline HTML5 editor bundle (zip)
+        run: npm run release:html5
+      - name: Verify offline file:// boot, play and export
+        run: npm run release:verify
+      - name: Upload HTML5 zip + metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixia-html5-offline
+          path: |
+            release-out/pixia-1.0.0-html5.zip
+            release-out/html5-meta.json
+          if-no-files-found: error
+
+  desktop-wrapper:
+    name: Unsigned desktop wrapper (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Build unsigned desktop wrapper bundle (existing desktop matrix example)
+        run: cargo run -p pixia-export --example desktop_sample -- "${{ runner.temp }}/pixia-desktop-sample"
+      - name: Byte-identity vs HTML5 core + wrapper validation
+        run: node scripts/desktop_matrix.mjs "${{ runner.temp }}/pixia-desktop-sample"
+      - if: matrix.os == 'ubuntu-latest'
+        name: Upload unsigned desktop wrapper bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixia-desktop-unsigned
+          path: ${{ runner.temp }}/pixia-desktop-sample/sample-desktop.zip
+          if-no-files-found: error

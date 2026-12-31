@@ -15,7 +15,10 @@
     "tauri": "tauri",
     "shots:update": "node scripts/screenshots.mjs --update",
     "templates:matrix": "node scripts/template_matrix.mjs",
-    "gallery:capture": "node scripts/capture_gallery.mjs"
+    "gallery:capture": "node scripts/capture_gallery.mjs",
+    "shots:release": "node scripts/release_shots.mjs",
+    "release:html5": "node scripts/build_release_html5.mjs",
+    "release:verify": "node scripts/release_verify.mjs"
   },
   "dependencies": {
     "@codemirror/lang-javascript": "6.2.5",

@@ -87,6 +87,9 @@ jobs:
         name: Home screen screenshots + smoke checks (fa/en, 1280/1920)
         run: npm run shots
       - if: steps.check.outputs.run == 'true'
+        name: Stage 50/52/56 release screenshots (tutorial/help/light theme fa/en)
+        run: npm run shots:release
+      - if: steps.check.outputs.run == 'true'
         name: Template manifest + exported HTML5 playtest matrix
         run: npm run templates:matrix
       - if: steps.check.outputs.run == 'true'

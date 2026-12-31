@@ -256,7 +256,16 @@ async function runExport(
     assetFiles[path] = await fetchBase64(url);
   }
   const fonts: Record<string, string> = {};
+  const embeddedFonts =
+    typeof window !== 'undefined'
+      ? (window as unknown as { __PIXIA_EMBEDDED_FONTS__?: Record<string, string> })
+          .__PIXIA_EMBEDDED_FONTS__
+      : undefined;
   for (const name of FONT_FILES) {
+    if (embeddedFonts?.[name]) {
+      fonts[name] = embeddedFonts[name];
+      continue;
+    }
     const url = new URL(`fonts/${name}`, document.baseURI).href;
     fonts[name] = await fetchBase64(url);
   }
