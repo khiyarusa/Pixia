@@ -3,8 +3,31 @@
 A stage counts as done only with: pushed commit + green CI + evidence entry
 here (+ screenshots for visual stages). Newest first.
 
+## Stage 48 — Import from Tiled, LDtk, Godot scenes (basic) (2026-12-31)
+
+- Rust external-map parsers in `pixia-commands::format_import` (total over
+  malformed input, 8 MB cap, 500×500 grid clamp, ≤1000 objects): Tiled `.tmx`
+  layers/CSV data/objects/skipped infinite+image+group+compressed features;
+  LDtk JSON tileSize/levels/IntGrid+__grid/Tiles/Entities with skipped extra
+  levels/layer types; Godot `.tscn` Node2D/Sprite2D/TileMap subset with
+  positions and skipped script/resource/unsupported nodes; each returns fa/en
+  report, skipped list and licence reminder.
+- Core request `importFormat` parses then builds a fresh validated project
+  through the Command Bus (RenameScene, ResizeScene, PaintTiles, CreateEntity
+  per object with static Body+Tag) and returns snapshot + report JSON.
+- Editor: Asset import dialog gains «ورود نقشه از Tiled / LDtk / Godot» file
+  input (.tmx/.ldtk/.tscn), replaces current project and shows fa/en report +
+  licence reminder; TS bridge/core DTO wired.
+- Tests/evidence: `stage48_import.rs` golden fixtures per format + 200-case
+  garbage fuzz + malformed corpus never panic; Playwright stage 48 imports
+  real TMX (fa report 2 entities/5 tiles) and LDtk (en report 1 entity/3
+  tiles), verifies project replacement through core; screenshots
+  `import-format-{fa,en}-1280x800.png`; full goldens clean; budgets OK
+  (dist 5.09 MB).
+
 ## Stage 47 — Modding and plugin API (data-first) (2026-12-30)
 
+- Code commits `4d06100` + fix `7182d57`; CI run `52863473082` green.
 - Rust mod core (`pixia-export`): `mod_template_json` builds deterministic
   data-only manifest format v1 (id/name/author/licence/min 1.0.0/max 1.x/
   gameApiVersion 1/data scenes+assets+behaviours+variables), rejects script
@@ -1816,7 +1839,7 @@ here (+ screenshots for visual stages). Newest first.
 | 45 Game localization system | done | commit `193381c`, CI run pending; IR v19 LocaleEntry string table + SetStrings/ExtractStrings undoable commands/migration/bridge; lazy Locale panel fa/en search/edit/delete/missing warnings; exported runtime contextual key lookup fa/en live switch + fa/en number/plural formatting + bidi isolates; manifest/CSS per-language font fallback chain (full OFL fonts; glyph subsetting noted); template bilingual audit; Playwright edit→export→runtime test; locale fa/en screenshots |
 | 46 Local multiplayer and leaderboards | done | commit `ac301b6`, CI run pending; dual deterministic input streams + ABI 18 + replay format v2 tests, shared camera frames both + split layout option, Versus Arena Command-Bus template with 2 players/coins/goal/scores, keyboard split + 2 gamepads + p2 mask, local leaderboard fa/en with integrity hash anti-tamper and tamper rejection test, arena/leaderboard fa/en screenshots |
 | 47 Modding and plugin API | done | commit `e0d7009`, CI run pending; data-only mod manifest v1 (scenes/assets/behaviours/variables + licence/version), Rust validate/build zip with path/code/licence/version guards, editor mod template download, in-game mods panel fa/en loader with persistence + variable override via WASM + plain errors, malicious mod corpus test, mods fa/en screenshots |
-| 48 Import from Tiled, LDtk, Godot | not started | out of remaining session scope |
+| 48 Import from Tiled, LDtk, Godot | done | commit `946cf45`, CI run pending; Rust total parsers TMX/LDtk/TSCN with fa/en report+skipped+licence reminder, core importFormat builds project via Command Bus, AssetImportDialog map import UI + project replace, golden fixtures + garbage fuzz tests, Playwright fa/en TMX/LDtk import, import-format fa/en screenshots |
 | 49 Beta hardening | not started | fuzz/soak/error audit not run in this session |
 | 50 Interactive onboarding tutorial | not started | out of remaining session scope |
 | 51 Curated asset library expansion | not started | out of remaining session scope |

@@ -9,6 +9,7 @@
 
 mod bus;
 mod command;
+pub mod format_import;
 mod history;
 mod session;
 mod template;

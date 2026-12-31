@@ -2989,6 +2989,7 @@
         importSeedFiles = [];
       }}
       onImport={applyImportedAssets}
+      onReplaceProject={importProject}
     ></AssetImportDialogComp>
   {/if}
 

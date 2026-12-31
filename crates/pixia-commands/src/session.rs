@@ -259,6 +259,11 @@ pub enum CoreRequest {
         #[serde(default)]
         template: Option<String>,
     },
+    /// Stage 48: import Tiled/LDtk/Godot map data into a fresh project.
+    ImportFormat {
+        format: String,
+        content: String,
+    },
     UseProject {
         project: Project,
     },
@@ -295,6 +300,8 @@ pub struct CoreResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_json: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub import_report: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<BridgeErrorInfo>,
 }
 
@@ -305,6 +312,7 @@ impl CoreResponse {
             snapshot: None,
             bridge_info: None,
             history_json: None,
+            import_report: None,
             error: Some(error),
         }
     }
@@ -315,6 +323,7 @@ impl CoreResponse {
             snapshot: Some(snapshot),
             bridge_info: None,
             history_json: None,
+            import_report: None,
             error: None,
         }
     }
@@ -331,6 +340,7 @@ pub fn handle_core_request(
             snapshot: None,
             bridge_info: Some(BridgeInfo::current()),
             history_json: None,
+            import_report: None,
             error: None,
         },
         CoreRequest::NewProject { name } => {
@@ -360,6 +370,97 @@ pub fn handle_core_request(
                     CoreResponse::snapshot(snapshot)
                 }
                 Err(error) => CoreResponse::error(error.into()),
+            }
+        }
+        CoreRequest::ImportFormat { format, content } => {
+            match crate::format_import::parse_map(&format, &content) {
+                Ok(parsed) => {
+                    let mut bus = match CommandBus::new(starter_project("Imported Map")) {
+                        Ok(bus) => bus,
+                        Err(error) => return CoreResponse::error(error.into()),
+                    };
+                    let scene_id = bus.project().scenes[0].id;
+                    let ground_layer = bus.project().scenes[0].layers[0].id;
+                    let mut commands: Vec<Command> = vec![
+                        Command::RenameScene {
+                            scene: scene_id,
+                            name: format!("{} Import", parsed.format),
+                        },
+                        Command::ResizeScene {
+                            scene: scene_id,
+                            width: (parsed.width_tiles * parsed.tile_size).clamp(320, 16000),
+                            height: (parsed.height_tiles * parsed.tile_size).clamp(240, 16000),
+                        },
+                    ];
+                    if !parsed.tiles.is_empty() {
+                        commands.push(Command::PaintTiles {
+                            scene: scene_id,
+                            layer: ground_layer,
+                            cells: parsed
+                                .tiles
+                                .iter()
+                                .take(60_000)
+                                .map(|(x, y, tile)| pixia_ir::TileCell {
+                                    x: *x,
+                                    y: *y,
+                                    tile: *tile,
+                                })
+                                .collect(),
+                        });
+                    }
+                    let first_id = bus.project().next_id;
+                    for (next_id, object) in (first_id..).zip(parsed.objects.iter().take(500)) {
+                        let id = pixia_ir::Id(next_id);
+                        let mut entity = pixia_ir::Entity::new(
+                            id,
+                            &object.name,
+                            pixia_ir::Transform {
+                                x: object.x,
+                                y: object.y,
+                                ..pixia_ir::Transform::default()
+                            },
+                        );
+                        entity.components.push(Component::Body(pixia_ir::Body {
+                            kind: pixia_ir::BodyKind::Static,
+                            width: object.width.max(8.0),
+                            height: object.height.max(8.0),
+                            ..pixia_ir::Body::default()
+                        }));
+                        entity.components.push(Component::Tag(pixia_ir::Tag {
+                            tags: vec![object.kind.clone()],
+                        }));
+                        entity.components.sort_by_key(|component| component.kind());
+                        commands.push(Command::CreateEntity {
+                            scene: scene_id,
+                            entity,
+                        });
+                    }
+                    if let Err(error) = bus.execute_named(
+                        Actor::System,
+                        "ورود نقشهٔ بیرونی",
+                        "Import external map",
+                        commands,
+                    ) {
+                        return CoreResponse::error(error.into());
+                    }
+                    let project = bus.project().clone();
+                    match CommandSession::new(project) {
+                        Ok(new_session) => {
+                            let snapshot = new_session.snapshot();
+                            *session = Some(new_session);
+                            CoreResponse {
+                                ok: true,
+                                snapshot: Some(snapshot),
+                                bridge_info: None,
+                                history_json: None,
+                                import_report: Some(serde_json::json!(parsed)),
+                                error: None,
+                            }
+                        }
+                        Err(error) => CoreResponse::error(error.into()),
+                    }
+                }
+                Err(message) => CoreResponse::error(BridgeErrorInfo::new("import", message)),
             }
         }
         CoreRequest::UseProject { project } => match CommandSession::new(project) {
@@ -407,6 +508,7 @@ pub fn handle_core_request(
                     snapshot: None,
                     bridge_info: None,
                     history_json: Some(json),
+                    import_report: None,
                     error: None,
                 },
                 Err(error) => CoreResponse::error(error.into()),

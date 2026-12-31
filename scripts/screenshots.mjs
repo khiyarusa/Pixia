@@ -7901,6 +7901,72 @@ game.on('start', (ctx: EventCtx): void => {
     await gameCtx.close();
   }
 
+
+  // ---- Stage 48: import from Tiled / LDtk / Godot with fa/en report ----
+  {
+    writeFileSync(
+      '/tmp/opencode/stage48-map.tmx',
+      '<?xml version="1.0"?><map width="4" height="3" tilewidth="32" tileheight="32"><layer name="Ground" width="4" height="3"><data encoding="csv">1,2,0,0,0,3,0,0,4,0,0,5</data></layer><objectgroup><object name="Spawn" type="spawn" x="64" y="32" width="32" height="32"/><object name="Chest" x="96" y="64"/></objectgroup><imagelayer name="bg"/></map>',
+    );
+    writeFileSync(
+      '/tmp/opencode/stage48-map.ldtk',
+      JSON.stringify({
+        defs: { tileSize: 16 },
+        levels: [
+          {
+            pxWid: 64,
+            pxHei: 48,
+            layerInstances: [
+              { __type: 'IntGrid', __cWid: 4, __grid: [0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 3, 0] },
+              {
+                __type: 'Entities',
+                entityInstances: [{ __identifier: 'Player', px: [16, 8], width: 16, height: 16 }],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    const fmtCtx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    const fmtPage = await fmtCtx.newPage();
+    fmtPage.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(`import48: ${msg.text()}`);
+    });
+    fmtPage.on('pageerror', (err) => errors.push(`import48: ${err.message}`));
+    await fmtPage.goto('http://127.0.0.1:4173/', { waitUntil: 'networkidle' });
+    await waitForPaint(fmtPage);
+    await openEditorFromHome(fmtPage, 'template', 12);
+    await fmtPage.locator('[data-section="assets"]').click();
+    await fmtPage.locator('[data-testid="asset-import-open"]').click();
+    await fmtPage.waitForSelector('[data-testid="asset-import-dialog"]');
+    await fmtPage.locator('[data-testid="format-import-input"]').setInputFiles('/tmp/opencode/stage48-map.tmx');
+    await fmtPage.waitForSelector('[data-testid="format-import-report"]');
+    const tmxReport = await fmtPage.evaluate(() => ({
+      report: document.querySelector('[data-testid="format-import-report"]')?.textContent ?? '',
+      name: document.querySelector('[data-testid="project-name"]')?.textContent?.trim() ?? '',
+    }));
+    check(/Tiled/.test(tmxReport.report) && /2/.test(tmxReport.report), `Tiled import shows fa report with entities (${tmxReport.report.slice(0, 60)})`);
+    check(/Imported Map/.test(tmxReport.name), `imported Tiled project replaces current project through Command Bus (${tmxReport.name})`);
+    await waitForPaint(fmtPage);
+    captureAndCompare('import-format-fa-1280x800.png', await fmtPage.screenshot());
+    await fmtPage.locator('[data-testid="asset-import-close"]').click();
+    await fmtPage.locator('[data-testid="editor-lang-btn"]').click();
+    await fmtPage.waitForFunction(() => document.documentElement.lang === 'en');
+    await fmtPage.locator('[data-testid="asset-import-open"]').click();
+    await fmtPage.waitForSelector('[data-testid="asset-import-dialog"]');
+    await fmtPage.locator('[data-testid="format-import-input"]').setInputFiles('/tmp/opencode/stage48-map.ldtk');
+    await fmtPage.waitForSelector('[data-testid="format-import-report"]');
+    const ldtkReport = await fmtPage.evaluate(() => ({
+      report: document.querySelector('[data-testid="format-import-report"]')?.textContent ?? '',
+      name: document.querySelector('[data-testid="project-name"]')?.textContent?.trim() ?? '',
+    }));
+    check(/LDTK map/.test(ldtkReport.report) && /1 entities/.test(ldtkReport.report), `LDtk import shows en report (${ldtkReport.report.slice(0, 70)})`);
+    check(/Imported Map/.test(ldtkReport.name), 'LDtk import replaces current project through the core');
+    await waitForPaint(fmtPage);
+    captureAndCompare('import-format-en-1280x800.png', await fmtPage.screenshot());
+    await fmtCtx.close();
+  }
+
   // Canvas2D fallback path (forced via ?renderer=2d): renderer boots, paints grid, no errors.
   const fallbackContext = await browser.newContext({
     viewport: { width: 1280, height: 800 },

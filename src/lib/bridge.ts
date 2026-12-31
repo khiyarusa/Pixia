@@ -1020,6 +1020,7 @@ export type CoreRequestDto =
   | { method: 'bridgeInfo' }
   | { method: 'newProject'; name: string }
   | { method: 'newTemplateProject'; name: string; template?: string }
+  | { method: 'importFormat'; format: string; content: string }
   | { method: 'useProject'; project: ProjectDto }
   | { method: 'snapshot' }
   | {
@@ -1047,6 +1048,7 @@ export interface CoreResponseDto {
   snapshot?: SessionSnapshotDto;
   bridgeInfo?: BridgeInfoDto;
   historyJson?: string;
+  importReport?: Record<string, unknown>;
   error?: BridgeErrorDto;
 }
 

@@ -108,6 +108,17 @@ export async function coreNewTemplate(
   );
 }
 
+export async function coreImportFormat(
+  format: string,
+  content: string,
+): Promise<{ snapshot: SessionSnapshotDto; report: Record<string, unknown> }> {
+  const response = await coreCall({ method: 'importFormat', format, content });
+  if (!response.ok || !response.snapshot) {
+    throw new Error(response.error ? `${response.error.code}: ${response.error.message}` : 'import failed');
+  }
+  return { snapshot: response.snapshot, report: response.importReport ?? {} };
+}
+
 export async function coreSnapshot(): Promise<SessionSnapshotDto> {
   return requireSnapshot(await coreCall({ method: 'snapshot' }));
 }

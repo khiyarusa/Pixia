@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import { COPY, type Lang } from './i18n';
   import type { ProjectDto } from './bridge';
+  import { coreImportFormat } from './core';
   import {
     importImageBytes,
     type ImageImportResult,
@@ -15,9 +16,10 @@
     seedFiles?: File[];
     onClose: () => void;
     onImport: (entries: ImportEntry[]) => Promise<number>;
+    onReplaceProject?: (project: ProjectDto) => Promise<void>;
   }
 
-  let { lang, project, seedFiles = [], onClose, onImport }: Props = $props();
+  let { lang, project, seedFiles = [], onClose, onImport, onReplaceProject }: Props = $props();
   const ui = $derived(COPY[lang].editor.assetsUi);
 
   interface FileOutcome {
@@ -43,6 +45,41 @@
   let sheetText = $state<string | null>(null);
   let importError = $state('');
   let duplicates = $state(0);
+  let formatReport = $state<{ fa: string; en: string; skippedFa: string[]; skippedEn: string[]; licenceFa: string; licenceEn: string } | null>(null);
+  let formatError = $state('');
+  let formatBusy = $state(false);
+  const FORMAT_TEXT = {
+    fa: { title: 'ورود نقشه از Tiled / LDtk / Godot', pick: 'انتخاب فایل نقشه', rem: 'یادآوری مجوز' },
+    en: { title: 'Import map from Tiled / LDtk / Godot', pick: 'Choose map file', rem: 'Licence reminder' },
+  } as const;
+  const fcopy = $derived(FORMAT_TEXT[lang]);
+  async function importMapFile(file: File | undefined): Promise<void> {
+    if (!file || formatBusy) return;
+    formatBusy = true;
+    formatError = '';
+    formatReport = null;
+    try {
+      const name = file.name.toLowerCase();
+      const format = name.endsWith('.tmx') ? 'tmx' : name.endsWith('.ldtk') ? 'ldtk' : name.endsWith('.tscn') ? 'tscn' : '';
+      if (!format) throw new Error(lang === 'fa' ? 'فقط .tmx، .ldtk یا .tscn' : 'Only .tmx, .ldtk or .tscn files');
+      const content = await file.text();
+      const result = await coreImportFormat(format, content);
+      const rep = result.report as Record<string, unknown>;
+      formatReport = {
+        fa: String(rep.reportFa ?? ''),
+        en: String(rep.reportEn ?? ''),
+        skippedFa: Array.isArray(rep.skipped) ? (rep.skipped as string[]) : [],
+        skippedEn: Array.isArray(rep.skipped) ? (rep.skipped as string[]) : [],
+        licenceFa: String(rep.licenceReminderFa ?? ''),
+        licenceEn: String(rep.licenceReminderEn ?? ''),
+      };
+      await onReplaceProject?.(result.snapshot.project);
+    } catch (error) {
+      formatError = error instanceof Error ? error.message : String(error);
+    } finally {
+      formatBusy = false;
+    }
+  }
 
   const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;
 
@@ -524,6 +561,31 @@
         </section>
       {/if}
 
+      <section class="format-import" data-testid="format-import">
+        <span class="section-label">{fcopy.title}</span>
+        <label class="btn-secondary">
+          <span>{fcopy.pick}</span>
+          <input
+            type="file"
+            accept=".tmx,.ldtk,.tscn"
+            data-testid="format-import-input"
+            onchange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              void importMapFile(file);
+              event.currentTarget.value = '';
+            }}
+          />
+        </label>
+        {#if formatError}
+          <p class="err" role="alert" data-testid="format-import-error">{formatError}</p>
+        {/if}
+        {#if formatReport}
+          <div class="report" data-testid="format-import-report">
+            <p>{lang === 'fa' ? formatReport.fa : formatReport.en}</p>
+            <p class="licence-note">{fcopy.rem}: {lang === 'fa' ? formatReport.licenceFa : formatReport.licenceEn}</p>
+          </div>
+        {/if}
+      </section>
       {#if importError}
         <p class="err" role="alert">{importError}</p>
       {/if}
